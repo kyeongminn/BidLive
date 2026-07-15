@@ -1,0 +1,18 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor / IDE
+.vscode/
+.idea/
+*.iml
+
+# Logs
+*.log
+*.log.*.gz
+
+# Local environment overrides (frontend/.env 자체는 트래킹 대상이므로 제외하지 않음)
+.env.local
+.env.*.local
+
+# 백엔드/프론트엔드 하위 디렉터리의 상세 무시 규칙은 각각 backend/.gitignore, frontend/.gitignore 참고
