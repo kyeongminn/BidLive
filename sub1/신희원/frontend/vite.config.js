@@ -6,5 +6,10 @@ export default defineConfig({
   server: {
     port: 8084,
     open: false
+  },
+  build: {
+    outDir: '../backend/src/main/resources/dist',
+    emptyOutDir: true,
+    sourcemap: false
   }
 })
