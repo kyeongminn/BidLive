@@ -45,6 +45,12 @@
 ## 커밋
 
 - Conventional Commits 한국어: `feat:` `fix:` `chore:` `docs:` `refactor:` `style:` + 명사형 요약 한 줄.
+  - **브랜치·커밋에 Jira 이슈 키(`S15P11A704-<번호>`)를 넣는다.** GitLab에 "GitLab for Jira Cloud app" 연동이
+    켜져 있어서, 키가 있는 브랜치·커밋·MR만 해당 이슈의 Development 패널에 붙는다. 키가 없으면 연동이 무의미해진다.
+    - 브랜치: `<타입>/S15P11A704-<번호>` — 예 `feat/S15P11A704-152`. 뒤에 영문 요약을 덧붙여도 된다.
+    - 커밋: 제목 **끝**에 괄호로 — 예 `feat: 입찰 패널 구현 (S15P11A704-152)`.
+      앞에 붙이면 `feat:` 프리픽스가 깨지므로 끝에 둔다 (Jira는 메시지 어디에 있든 인식한다).
+    - 이슈가 없는 잡일(오타 수정, 설정 정리)은 키 없이 커밋한다.
 - 커밋 전 `npm run lint`와 `npm run build`(vue-tsc 타입체크 포함)가 통과해야 한다.
   서식은 `npm run format`으로 맞춘다 (CI가 `format:check`·`lint`·`build`를 모두 검사한다).
 - 커밋 메시지에 AI co-author 트레일러를 넣지 않는다. **PR 본문에도 AI 생성 표기를 넣지 않는다.**
