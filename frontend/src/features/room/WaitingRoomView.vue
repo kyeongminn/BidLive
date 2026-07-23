@@ -1,16 +1,16 @@
 <script setup lang="ts">
 // ROOM-07 대기방 (FE1) — 디자인 원본 `data-screen="wait"`.
 //
-// 이 화면이 지는 책임은 둘이다.
+// 이 화면이 지는 책임은 셋이다.
 //   ① ROOM-07 join 호출 → `permissions`·`destinations`·`scheduledAt`으로 화면을 구성한다.
 //      권한을 화면이 지어내지 않고 **서버 응답 그대로** 반영하는 것이 요점이다.
 //   ② 입찰·예측은 잠근다 (명세: "대기방에서는 입찰과 예측 베팅을 비활성화한다").
 //      숨기지 않고 안내로 덮는다 — docs/03 §4-1.
+//   ③ `AUCTION_STARTED` 수신 → 전원 라이브 전환 (S15P11A704-65).
+//      `endAt`은 live 스토어(`endsAt`)로 넘겨 서버 권위 타이머를 잇는다 (BID-05).
 //
-// **자동 시작은 없다.** `scheduledAt`은 안내용이고(명세 「대기방 입장 및 상태 조회」 검증 규칙:
-// "해당 시각 도달만으로 상태가 변경되지 않는다"), 실제 시작은 판매자의 ROOM-05 호출뿐이다.
-// 그래서 카운트다운이 0이 되어도 화면은 아무것도 하지 않는다.
-// 시작 신호(`AUCTION_STARTED`) 수신과 라이브 전환은 S15P11A704-65에서 잇는다.
+// **자동 시작은 없다.** `scheduledAt`은 안내용이고(명세 「대기방 입장 및 상태 조회」 검증 규칙),
+// 실제 시작은 판매자의 ROOM-05 호출뿐이다. 그래서 카운트다운이 0이 되어도 화면은 아무것도 하지 않는다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -25,7 +25,13 @@ import { toEpochMs } from '@/shared/api/types'
 import { extractApiErrorCode } from '@/shared/lib/apiError'
 import { formatPoint } from '@/shared/lib/point'
 import { useLiveStore } from '@/stores/live'
-import { makeMockJoinError } from '@/mocks/waitingRoom'
+import {
+  MOCK_DURATION_MINUTES,
+  makeMockJoinError,
+  subscribeMockWaitingRoom,
+  type MockWaitingRoomSubscription,
+  type WaitingRoomEvent,
+} from '@/mocks/waitingRoom'
 import WaitingStage from './WaitingStage.vue'
 import WaitingLockedDock from './WaitingLockedDock.vue'
 
@@ -47,18 +53,24 @@ const errorCode = ref<string | null>(null)
 const errorMessage = ref('')
 
 /**
- * 대기 인원.
+ * 대기 인원. `VIEWER_COUNT`(LIVE-03)로 갱신된다.
  *
  * ⚠️ `stores/live.ts`(FE2 소유)에는 아직 이 값이 없어 화면 로컬로 들고 있다.
  * `auctionStatus`·`participantCount`와 함께 스토어로 올리는 것이 맞다 — 최종 보고 참조.
  */
 const waitingCount = ref<number | null>(null)
 
+/** `AUCTION_STARTED`를 받아 라이브로 넘어가는 중 — 중복 트리거와 스토어 초기화를 막는다 */
+const transitioning = ref(false)
+
+let subscription: MockWaitingRoomSubscription | null = null
+let transitionTimer: ReturnType<typeof setTimeout> | null = null
+
 const scheduledAtMs = computed(() =>
   toEpochMs(join.value?.scheduledAt ?? detail.value?.scheduledAt),
 )
 const reservePrice = computed(() => detail.value?.reservePrice ?? 0)
-const durationMinutes = computed(() => detail.value?.durationMinutes ?? 0)
+const durationMinutes = computed(() => detail.value?.durationMinutes ?? MOCK_DURATION_MINUTES)
 const productTitle = computed(() => detail.value?.product.title ?? detail.value?.title ?? '')
 const productImage = computed(() => detail.value?.product.imageUrl || null)
 const sellerName = computed(() => detail.value?.seller.nickname ?? '')
@@ -68,7 +80,7 @@ const permissions = computed(
   () => join.value?.permissions ?? { chat: false, bid: false, prediction: false },
 )
 
-/** 시연 컨트롤은 목 모드에서만 */
+/** 시연 컨트롤은 목 모드에서만. 실 서버가 붙으면 판매자 콘솔의 시작 버튼이 그 자리를 대신한다 */
 const showDemoControls = computed(() => isMockApi() && phase.value === 'waiting')
 
 // ── 오류 문구 ──
@@ -124,6 +136,41 @@ function failWith(error: unknown) {
   phase.value = 'error'
 }
 
+// ── 소켓 이벤트 (지금은 목 드라이버) ──
+
+/**
+ * 실소켓 전환 시 그대로 재사용할 핸들러 (docs/03 §6-6).
+ * 이벤트 모양은 `{ type, data }` 래핑이 전제다 (AGENTS.md 규칙 9).
+ */
+function handleRoomEvent(event: WaitingRoomEvent) {
+  switch (event.type) {
+    case 'AUCTION_STARTED':
+      onAuctionStarted(event)
+      break
+    case 'VIEWER_COUNT':
+      waitingCount.value = event.data.viewerCount
+      break
+  }
+}
+
+/**
+ * ROOM-05 → 대기방 전원 라이브 전환 (S15P11A704-65).
+ *
+ * `endAt`은 **서버가 확정한 절대 마감 시각**이다. 클라이언트가 `startedAt + durationMinutes`로
+ * 다시 계산하지 않고 그대로 live 스토어에 넣는다 (BID-05, AGENTS.md 규칙 5).
+ */
+function onAuctionStarted(event: Extract<WaitingRoomEvent, { type: 'AUCTION_STARTED' }>) {
+  if (transitioning.value) return
+  transitioning.value = true
+
+  live.$patch({ roomId: auctionId.value || null, endsAt: toEpochMs(event.data.endAt) })
+
+  // 화면이 왜 바뀌는지 먼저 알리고 넘어간다 (디자인 원본도 토스트 후 650ms 뒤 전환한다)
+  transitionTimer = setTimeout(() => {
+    void router.replace({ name: 'live', params: { id: String(auctionId.value) } })
+  }, 700)
+}
+
 // ── 진입 ──
 
 async function enter() {
@@ -161,8 +208,18 @@ async function enter() {
 
   phase.value = 'waiting'
 
-  // 대기 인원 기준값. 실시간 갱신(`VIEWER_COUNT`)은 S15P11A704-65에서 잇는다.
-  waitingCount.value = detail.value?.viewerCount ?? 0
+  // 대기 인원 초기값은 상세의 `viewerCount`. 이후로는 VIEWER_COUNT 이벤트가 덮는다.
+  const seedViewerCount = detail.value?.viewerCount ?? 0
+  waitingCount.value = seedViewerCount
+
+  // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
+  // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
+  const roomDestination = joined.destinations?.room ?? `/topic/auctions/${auctionId.value}`
+  subscription = subscribeMockWaitingRoom(
+    { room: roomDestination, viewers: `${roomDestination}/viewers` },
+    handleRoomEvent,
+    { seedViewerCount },
+  )
 }
 
 onMounted(() => {
@@ -171,7 +228,12 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  live.$reset()
+  if (transitionTimer !== null) clearTimeout(transitionTimer)
+  transitionTimer = null
+  subscription?.unsubscribe()
+  subscription = null
+  // 라이브로 넘어가는 중이면 방금 넣은 endsAt을 지우면 안 된다 — 그게 전환의 목적이다.
+  if (!transitioning.value) live.$reset()
 })
 
 function goToList() {
@@ -182,11 +244,18 @@ function goToResult() {
   void router.push({ name: 'result', params: { id: String(auctionId.value) } })
 }
 
+/** 시연 — 판매자가 ROOM-05를 호출했을 때 방 전체에 도착하는 이벤트를 그대로 흘려보낸다 */
+function demoStart() {
+  subscription?.emitAuctionStarted(durationMinutes.value)
+}
+
 /**
  * 시연 — join 실패 분기. 목 어댑터가 항상 성공을 돌려주기 때문에 넣어 둔 확인용 경로다.
  * 실제 실패와 **같은 함수**(`failWith`)를 타므로 분기 로직 자체는 그대로 검증된다.
  */
 function demoFail(code: string, status: number) {
+  subscription?.unsubscribe()
+  subscription = null
   failWith(makeMockJoinError(code, status))
 }
 </script>
@@ -250,7 +319,16 @@ function demoFail(code: string, status: number) {
             :scheduled-at="scheduledAtMs"
             :image-url="productImage"
             @back="goToList"
-          />
+          >
+            <template v-if="transitioning" #overlay>
+              <div class="px-6 text-center" role="status" aria-live="assertive">
+                <p class="text-[22px] font-bold tracking-[-0.028em] text-white">
+                  판매자가 방송을 시작했어요
+                </p>
+                <p class="text-on-dark-dim mt-2 text-[13px]">라이브 화면으로 넘어가는 중…</p>
+              </div>
+            </template>
+          </WaitingStage>
         </div>
 
         <!-- 상품 정보 바 — 하한가는 공개 조건이라 시작 전에도 보여 준다 (규칙 6에 걸리지 않는다) -->
@@ -312,7 +390,8 @@ function demoFail(code: string, status: number) {
       </div>
     </div>
 
-    <!-- 시연 컨트롤 — 디자인 원본의 `.live-ctrl`(bottom:100px, 가운데 정렬)과 같은 자리다. 목 모드 전용. -->
+    <!-- 시연 컨트롤 — 디자인 원본의 `.live-ctrl`(bottom:100px, 가운데 정렬)과 같은 자리다.
+         목 모드 전용이고, 실 연동 후에는 판매자 콘솔(ROOM-05)이 시작 버튼을 대신한다. -->
     <div
       v-if="showDemoControls"
       class="border-line bg-surface/95 fixed bottom-24 left-1/2 z-[12] flex -translate-x-1/2 items-center gap-[3px] rounded-full border p-[5px] shadow-xl backdrop-blur"
@@ -320,17 +399,27 @@ function demoFail(code: string, status: number) {
       <span class="text-faint pr-2 pl-2.5 text-[10.5px]">시연</span>
       <button
         type="button"
-        class="text-dim hover:bg-cream rounded-full px-3 py-[7px] text-[12px] font-medium transition motion-reduce:transition-none"
+        class="text-dim hover:bg-cream rounded-full px-3 py-[7px] text-[12px] font-medium transition disabled:opacity-50 motion-reduce:transition-none"
+        :disabled="transitioning"
         @click="demoFail(API_ERROR_CODE.ROOM_ACCESS_DENIED, 403)"
       >
         입장 거부
       </button>
       <button
         type="button"
-        class="text-dim hover:bg-cream rounded-full px-3 py-[7px] text-[12px] font-medium transition motion-reduce:transition-none"
+        class="text-dim hover:bg-cream rounded-full px-3 py-[7px] text-[12px] font-medium transition disabled:opacity-50 motion-reduce:transition-none"
+        :disabled="transitioning"
         @click="demoFail(API_ERROR_CODE.AUCTION_ALREADY_ENDED, 409)"
       >
         종료된 방
+      </button>
+      <button
+        type="button"
+        class="bg-ink rounded-full px-3.5 py-[7px] text-[12px] font-semibold text-white transition hover:opacity-90 disabled:opacity-50 motion-reduce:transition-none"
+        :disabled="transitioning"
+        @click="demoStart"
+      >
+        판매자가 방송 시작
       </button>
     </div>
   </div>
