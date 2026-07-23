@@ -1,0 +1,180 @@
+// API 에러 정규화 (S15P11A704-58)
+//
+// 화면이 `axios.isAxiosError()` + `err.response?.data?.code` 체이닝을 반복하지 않도록
+// 이 레이어에서 한 번만 정규화한다. `http.ts`의 응답 인터셉터가 모든 실패를 ApiError로 바꿔 reject한다.
+//
+// 근거: 「최종(종합) 명세서」 각 엔드포인트 문서의 "오류 응답" 표 (HTTP + 코드 문자열)
+
+import axios from 'axios'
+
+/**
+ * 명세서에 실제로 적혀 있는 에러 코드.
+ * **닫힌 목록이 아니다** — 78개 문서에 흩어져 있고 계속 늘어나므로 `ApiErrorCode`는 string으로 두고,
+ * 여기 있는 값은 화면 분기용 상수로만 쓴다.
+ */
+export const API_ERROR_CODE = {
+  // ── FE가 붙이는 코드 (서버 코드가 아니다) ──
+  /** 응답 자체가 없음 (오프라인·CORS·서버 다운) */
+  NETWORK_ERROR: 'NETWORK_ERROR',
+  /** axios timeout */
+  TIMEOUT: 'TIMEOUT',
+  /** 분류 실패 */
+  UNKNOWN: 'UNKNOWN',
+  /** 401 이후 refresh까지 실패해 세션이 끊어졌다 */
+  AUTH_REFRESH_FAILED: 'AUTH_REFRESH_FAILED',
+
+  // ── 인증·회원 (MEM-01·MEM-02) ──
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  REFRESH_TOKEN_MISSING: 'REFRESH_TOKEN_MISSING',
+  REFRESH_TOKEN_INVALID: 'REFRESH_TOKEN_INVALID',
+  REFRESH_TOKEN_EXPIRED: 'REFRESH_TOKEN_EXPIRED',
+  MEMBER_UNAVAILABLE: 'MEMBER_UNAVAILABLE',
+  MEMBER_NOT_FOUND: 'MEMBER_NOT_FOUND',
+  INVALID_LOGIN_CODE: 'INVALID_LOGIN_CODE',
+  LOGIN_CODE_ALREADY_USED: 'LOGIN_CODE_ALREADY_USED',
+  LOGIN_CODE_EXPIRED: 'LOGIN_CODE_EXPIRED',
+  ONBOARDING_NOT_COMPLETED: 'ONBOARDING_NOT_COMPLETED',
+  NICKNAME_ALREADY_EXISTS: 'NICKNAME_ALREADY_EXISTS',
+  INVALID_NICKNAME: 'INVALID_NICKNAME',
+  EMPTY_UPDATE_REQUEST: 'EMPTY_UPDATE_REQUEST',
+
+  // ── 경매방 (ROOM) ──
+  AUCTION_NOT_FOUND: 'AUCTION_NOT_FOUND',
+  AUCTION_ROOM_NOT_FOUND: 'AUCTION_ROOM_NOT_FOUND',
+  AUCTION_DELETED: 'AUCTION_DELETED',
+  INVALID_AUCTION_ID: 'INVALID_AUCTION_ID',
+  INVALID_AUCTION_STATUS: 'INVALID_AUCTION_STATUS',
+  INVALID_AUCTION_REQUEST: 'INVALID_AUCTION_REQUEST',
+  INVALID_PRODUCT_REQUEST: 'INVALID_PRODUCT_REQUEST',
+  INVALID_SCHEDULE_TIME: 'INVALID_SCHEDULE_TIME',
+  INVALID_CURSOR: 'INVALID_CURSOR',
+  CATEGORY_NOT_FOUND: 'CATEGORY_NOT_FOUND',
+  NOT_AUCTION_SELLER: 'NOT_AUCTION_SELLER',
+  AUCTION_START_NOT_ALLOWED: 'AUCTION_START_NOT_ALLOWED',
+  AUCTION_ALREADY_STARTED: 'AUCTION_ALREADY_STARTED',
+  AUCTION_UPDATE_NOT_ALLOWED: 'AUCTION_UPDATE_NOT_ALLOWED',
+  AUCTION_HAS_PARTICIPATION: 'AUCTION_HAS_PARTICIPATION',
+  AUCTION_MODERATION_BLOCKED: 'AUCTION_MODERATION_BLOCKED',
+  ROOM_ACCESS_DENIED: 'ROOM_ACCESS_DENIED',
+  AUCTION_STATE_UNAVAILABLE: 'AUCTION_STATE_UNAVAILABLE',
+
+  // ── 입찰 (BID-06·BID-03) ──
+  INVALID_BID_AMOUNT: 'INVALID_BID_AMOUNT',
+  SELLER_CANNOT_BID: 'SELLER_CANNOT_BID',
+  AUCTION_NOT_LIVE: 'AUCTION_NOT_LIVE',
+  AUCTION_ALREADY_ENDED: 'AUCTION_ALREADY_ENDED',
+  BID_BELOW_RESERVE_PRICE: 'BID_BELOW_RESERVE_PRICE',
+  BID_NOT_HIGHER_THAN_PREVIOUS: 'BID_NOT_HIGHER_THAN_PREVIOUS',
+  /** 이미 예측자로 참여한 방에서 입찰을 시도했다 (docs/03 §4-1 배타 참여) */
+  PREDICTION_ALREADY_JOINED: 'PREDICTION_ALREADY_JOINED',
+  INSUFFICIENT_AVAILABLE_BALANCE: 'INSUFFICIENT_AVAILABLE_BALANCE',
+  EXTENSION_LIMIT_EXCEEDED: 'EXTENSION_LIMIT_EXCEEDED',
+  EXTENSION_TOO_LATE: 'EXTENSION_TOO_LATE',
+
+  // ── 예측 (PRED-02) ──
+  PREDICTION_RESULT_NOT_AVAILABLE: 'PREDICTION_RESULT_NOT_AVAILABLE',
+
+  // ── 포인트 (PNT-01·PNT-02) ──
+  WALLET_NOT_FOUND: 'WALLET_NOT_FOUND',
+  TRADE_WALLET_NOT_FOUND: 'TRADE_WALLET_NOT_FOUND',
+  INVALID_CHARGE_AMOUNT: 'INVALID_CHARGE_AMOUNT',
+  CHARGE_LIMIT_EXCEEDED: 'CHARGE_LIMIT_EXCEEDED',
+  INVALID_REFUND_AMOUNT: 'INVALID_REFUND_AMOUNT',
+  INSUFFICIENT_AVAILABLE_AMOUNT: 'INSUFFICIENT_AVAILABLE_AMOUNT',
+  INVALID_LEDGER_FILTER: 'INVALID_LEDGER_FILTER',
+  DUPLICATE_REQUEST: 'DUPLICATE_REQUEST',
+} as const
+
+export type KnownApiErrorCode = (typeof API_ERROR_CODE)[keyof typeof API_ERROR_CODE]
+
+/** 서버 에러 코드. 목록이 닫혀 있지 않아 string으로 둔다 (알려진 값은 `API_ERROR_CODE` 참조). */
+export type ApiErrorCode = string
+
+/**
+ * 서버 에러 본문의 후보 모양.
+ * ⚠️ **공통 에러 응답 래퍼 규격이 명세서에 없다** — 각 문서가 "HTTP + 코드" 표만 주고
+ * 실제 JSON 본문 예시는 주지 않는다. 그래서 흔한 키를 방어적으로 훑는다.
+ */
+interface ErrorBodyShape {
+  code?: unknown
+  errorCode?: unknown
+  message?: unknown
+  error?: unknown
+  details?: unknown
+}
+
+export interface ApiErrorOptions {
+  status?: number | null
+  code?: ApiErrorCode
+  details?: unknown
+  cause?: unknown
+}
+
+/** 화면이 다루는 단일 에러 타입. HTTP 상태·서버 코드·원본을 모두 들고 있다. */
+export class ApiError extends Error {
+  /** HTTP 상태 코드. 응답 자체가 없었으면 null */
+  readonly status: number | null
+  readonly code: ApiErrorCode
+  /** 서버가 준 부가 정보(필드 검증 오류 등). 규격 미확정이라 unknown */
+  readonly details: unknown
+
+  constructor(message: string, options: ApiErrorOptions = {}) {
+    super(message, { cause: options.cause })
+    this.name = 'ApiError'
+    this.status = options.status ?? null
+    this.code = options.code ?? API_ERROR_CODE.UNKNOWN
+    this.details = options.details ?? null
+  }
+}
+
+export function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError
+}
+
+/** 특정 코드인지 확인 — `if (hasErrorCode(e, API_ERROR_CODE.BID_BELOW_RESERVE_PRICE))` */
+export function hasErrorCode(error: unknown, ...codes: ApiErrorCode[]): boolean {
+  return isApiError(error) && codes.includes(error.code)
+}
+
+function pickString(...candidates: unknown[]): string | null {
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate
+  }
+  return null
+}
+
+/**
+ * 무엇이 오든 ApiError로 정규화한다.
+ * @param overrideCode 호출부가 아는 맥락이 서버 코드보다 우선할 때 (예: refresh 실패)
+ */
+export function toApiError(error: unknown, overrideCode?: ApiErrorCode): ApiError {
+  if (isApiError(error)) return error
+
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status ?? null
+    const body = (error.response?.data ?? null) as ErrorBodyShape | null
+
+    let code: ApiErrorCode
+    if (overrideCode) {
+      code = overrideCode
+    } else if (status === null) {
+      code = error.code === 'ECONNABORTED' ? API_ERROR_CODE.TIMEOUT : API_ERROR_CODE.NETWORK_ERROR
+    } else {
+      code =
+        pickString(body?.code, body?.errorCode) ??
+        (status === 401 ? API_ERROR_CODE.UNAUTHORIZED : API_ERROR_CODE.UNKNOWN)
+    }
+
+    const message =
+      pickString(body?.message, body?.error) ??
+      (status === null ? '서버에 연결하지 못했어요' : error.message)
+
+    return new ApiError(message, { status, code, details: body?.details ?? null, cause: error })
+  }
+
+  if (error instanceof Error) {
+    return new ApiError(error.message, { code: overrideCode, cause: error })
+  }
+
+  return new ApiError('알 수 없는 오류가 발생했어요', { code: overrideCode, cause: error })
+}
