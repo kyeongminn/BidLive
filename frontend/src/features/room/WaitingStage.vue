@@ -7,6 +7,7 @@
 // prodbar hover)를 하드코딩하고 있어서다 — 대기방을 끼우려면 프레임을 고쳐야 하는데
 // 그 파일은 지금 다른 작업이 함께 잡고 있다.
 import { computed } from 'vue'
+import { cssUrl } from '@/shared/lib/cssUrl'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 
@@ -47,15 +48,32 @@ const { display, remainingMs } = useCountdown(() => props.scheduledAt, {
 /** 예정 시각을 이미 지났는데도 시작되지 않은 상태 — 흔한 정상 상황이다 */
 const overdue = computed(() => remainingMs.value !== null && remainingMs.value <= 0)
 
+/**
+ * "판매자 서연 · 12명 대기 중". 두 값의 출처가 다르므로(상세 ROOM-03 / `VIEWER_COUNT`)
+ * 하나가 비어도 나머지는 남는다 — 상세 조회가 실패해도 대기 인원은 계속 보여야 한다.
+ */
+const sellerMeta = computed(() => {
+  const parts: string[] = []
+  if (props.sellerName) parts.push(`판매자 ${props.sellerName}`)
+  if (props.waitingCount !== null) parts.push(`${props.waitingCount}명 대기 중`)
+  return parts.join(' · ')
+})
+
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
-/** "오늘 20:20" / "내일 20:20" / "7월 25일 20:20" — 서버는 시각을 주고 포맷은 FE가 한다 */
+/**
+ * "오늘 20:20" / "내일 20:20" / "7월 25일 20:20" — 서버는 시각을 주고 포맷은 FE가 한다.
+ *
+ * "오늘/내일" 판정의 기준 시각도 카운트다운과 같은 서버 시계(`serverOffset` 보정)를 쓴다.
+ * 단말 시계로 판정하면 기기 시각이 하루 어긋난 사용자에게 "시작까지 03:12"와
+ * "내일 20:20 시작 예정"이 동시에 뜬다.
+ */
 const scheduledLabel = computed(() => {
   if (props.scheduledAt === null) return ''
   const date = new Date(props.scheduledAt)
   const hhmm = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
 
-  const startOfToday = new Date()
+  const startOfToday = new Date(Date.now() + live.serverOffset)
   startOfToday.setHours(0, 0, 0, 0)
   const dayDiff = Math.floor((date.getTime() - startOfToday.getTime()) / 86_400_000)
 
@@ -73,7 +91,7 @@ const scheduledLabel = computed(() => {
     <div
       v-if="imageUrl"
       class="absolute inset-0 bg-cover bg-center"
-      :style="{ backgroundImage: `url(${imageUrl})` }"
+      :style="{ backgroundImage: cssUrl(imageUrl) }"
       aria-hidden="true"
     />
     <div class="from-stage/70 to-stage/90 absolute inset-0 bg-gradient-to-b" aria-hidden="true" />
@@ -102,14 +120,10 @@ const scheduledLabel = computed(() => {
       <!-- 기능색 2(슬레이트) = 예정된 일. 대기 상태에 레드를 쓰지 않는다 (AGENTS.md 규칙 1) -->
       <span class="bg-slate rounded-full px-2.5 py-1 text-[11px] font-bold text-white">대기</span>
       <span
-        v-if="sellerName"
-        class="text-on-dark rounded-full bg-white/10 px-3 py-[5px] text-xs backdrop-blur-sm"
+        v-if="sellerMeta"
+        class="text-on-dark rounded-full bg-white/10 px-3 py-[5px] text-xs tabular-nums backdrop-blur-sm"
       >
-        판매자 {{ sellerName
-        }}<template v-if="waitingCount !== null">
-          · <span class="tabular-nums">{{ waitingCount }}</span
-          >명 대기 중</template
-        >
+        {{ sellerMeta }}
       </span>
     </div>
 
@@ -141,11 +155,10 @@ const scheduledLabel = computed(() => {
         시작 시각 미정
       </p>
 
-      <!-- ROOM-05/ROOM-07 핵심 안내: 예약 시각은 안내용이고 자동 시작이 아니다.
-           이 문장을 빼면 사용자가 예정 시각에 자동으로 열린다고 오해한다. -->
+      <!-- 디자인 원본 `.wsub`의 문장 그대로다. "예약 시각은 안내용이고 자동 시작이 아니다"라는
+           ROOM-05/ROOM-07 핵심 안내는 위 칩의 `overdue` 분기(`판매자 시작 대기 중`)가 진다. -->
       <p class="text-on-dark-dim mt-2.5 max-w-[38ch] text-[13px] leading-relaxed">
-        <template v-if="scheduledLabel">예정 시각이 되어도 자동으로 시작하지 않아요 — </template
-        >판매자가 시작하면 라이브 화면으로 자동 전환돼요
+        판매자가 시작하면 자동으로 라이브 화면으로 넘어가요
       </p>
 
       <p

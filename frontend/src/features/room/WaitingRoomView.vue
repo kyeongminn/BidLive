@@ -23,6 +23,7 @@ import { API_ERROR_CODE, isApiError } from '@/shared/api/errors'
 import { isMockApi } from '@/shared/api/mock'
 import { toEpochMs } from '@/shared/api/types'
 import { extractApiErrorCode } from '@/shared/lib/apiError'
+import { cssUrl } from '@/shared/lib/cssUrl'
 import { formatPoint } from '@/shared/lib/point'
 import { useLiveStore } from '@/stores/live'
 import {
@@ -65,6 +66,12 @@ const transitioning = ref(false)
 
 let subscription: MockWaitingRoomSubscription | null = null
 let transitionTimer: ReturnType<typeof setTimeout> | null = null
+/**
+ * 언마운트 여부. `enter()`가 await로 멈춘 사이 라우트를 벗어나면 `onUnmounted`가 **먼저** 돌기
+ * 때문에, 재개된 `enter()`가 정리 주체 없는 구독을 새로 만들고 뒤이어 `AUCTION_STARTED`가
+ * 도착하면 이미 떠난 방으로 사용자를 되돌려 보낸다. 그 경로를 막는 플래그다.
+ */
+let disposed = false
 
 const scheduledAtMs = computed(() =>
   toEpochMs(join.value?.scheduledAt ?? detail.value?.scheduledAt),
@@ -178,6 +185,10 @@ async function enter() {
   errorCode.value = null
   errorMessage.value = ''
 
+  // 재시도로 다시 들어올 수 있다 — 이전 구독이 남아 있으면 먼저 끊는다
+  subscription?.unsubscribe()
+  subscription = null
+
   let joined: JoinAuctionRoomResponse
   try {
     // 상세(ROOM-03)는 화면 표시용이라 실패해도 입장을 막지 않는다 — join만 치명적이다.
@@ -187,8 +198,10 @@ async function enter() {
     ])
     if (joinResult.status === 'rejected') throw joinResult.reason
     joined = joinResult.value
+    if (disposed) return
     detail.value = detailResult.status === 'fulfilled' ? detailResult.value : null
   } catch (error) {
+    if (disposed) return
     failWith(error)
     return
   }
@@ -228,6 +241,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  disposed = true
   if (transitionTimer !== null) clearTimeout(transitionTimer)
   transitionTimer = null
   subscription?.unsubscribe()
@@ -337,7 +351,7 @@ function demoFail(code: string, status: number) {
         >
           <div
             class="bg-line h-[46px] w-[46px] flex-none rounded-[9px] bg-cover bg-center"
-            :style="productImage ? { backgroundImage: `url(${productImage})` } : undefined"
+            :style="productImage ? { backgroundImage: cssUrl(productImage) } : undefined"
             aria-hidden="true"
           />
           <div class="min-w-0 flex-1">
@@ -358,8 +372,11 @@ function demoFail(code: string, status: number) {
 
       <!-- 오른쪽 레일: 잠긴 dock + 대기 채팅 -->
       <div class="flex w-full flex-none flex-col gap-3 lg:min-h-0 lg:w-[344px]">
-        <!-- 서버가 권한을 열어 준 적이 없는데 화면이 먼저 여는 일이 없도록 permissions로 판단한다 -->
-        <div v-if="!permissions.bid && !permissions.prediction" class="flex-none">
+        <!-- 대기방에서는 **항상** 잠긴 dock을 그린다 (규칙 7: 잠긴 쪽은 숨기지 않고 안내로 덮는다).
+             디자인 원본도 `.dock.locked`를 조건 없이 렌더하고 CSS로만 흐리며,
+             화면설계서 S-08이 이 패널의 목적을 "학습용"(무엇이 열릴지 미리 보여 준다)으로 적었다.
+             권한으로 렌더 여부를 가르면 서버가 값을 하나만 열어 줘도 패널이 통째로 사라진다. -->
+        <div class="flex-none">
           <WaitingLockedDock :reserve-price="reservePrice" />
         </div>
 
