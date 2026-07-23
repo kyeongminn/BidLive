@@ -16,9 +16,14 @@ import type { ParticipationType } from '@/shared/lib/participation'
 import { formatAmount } from '@/shared/lib/point'
 import BidDock from '@/features/bid/BidDock.vue'
 import PredictionDock from '@/features/prediction/PredictionDock.vue'
+import LockNote from '@/shared/ui/LockNote.vue'
+import RevealOverlay from '@/features/result/RevealOverlay.vue'
+import { useRevealState } from '@/features/result/revealState'
 import type { BidResult } from '@/features/bid/api'
 import { mockRealtimeState } from '@/mocks/liveActions'
 import { makeBidAcceptedEvent, startMockBidFeed, type BidAcceptedEvent } from '@/mocks/bidFeed'
+import { asRevealScenario, startMockRevealFeed } from '@/mocks/resultReveal'
+import { isMockApi } from '@/shared/api/mock'
 import LiveLayout from './LiveLayout.vue'
 
 const route = useRoute()
@@ -49,6 +54,28 @@ const vibeMessage = ref('')
 
 const bidLocked = computed(() => participationType.value === 'PREDICTION')
 const predictionLocked = computed(() => participationType.value === 'BID')
+
+/**
+ * BID-10 마감·집계·공개 오버레이 (S15P11A704-66).
+ *
+ * ⚠️ `stores/live.ts`(FE2 소유)에 `auctionStatus`가 없어 여기서도 화면 로컬이다.
+ * 마감 신호는 **서버 이벤트뿐**이다 — 남은 시간으로 클라이언트가 마감을 판정하지 않는다(규칙 5).
+ */
+const reveal = useRevealState()
+// 템플릿에서 자동 언랩되도록 top-level ref로 꺼내 둔다
+const revealPhase = reveal.phase
+const revealWinnerLabel = reveal.winnerLabel
+const revealFinalPrice = reveal.finalPrice
+const revealHighestBid = reveal.highestBidAmount
+const revealReasonText = reveal.reasonText
+/** 마감 이후에는 입찰·예측 제출을 받지 않는다 (AUCTION_ENDED, BID-10) */
+const auctionEnded = reveal.isEnded
+let stopRevealFeed: (() => void) | null = null
+
+function goResultDetail() {
+  reveal.dismiss()
+  router.push({ name: reveal.detailRouteName.value, params: { id: String(auctionId.value) } })
+}
 
 // 방 정보 — 하한가(`auction_room.reserve_price`)는 입찰 검증의 1단계 기준값이다.
 const currentRoom = computed(() => room.rooms.find((r) => r.id === auctionId.value))
@@ -93,11 +120,21 @@ onMounted(async () => {
     { bidCount: bidCount.value, participantCount: participantCount.value },
     applyBidAccepted,
   )
+
+  // TODO: FE2 실소켓 연결 시 제거 — `/topic/auctions/{id}` 구독으로 대체한다.
+  // 실서버에서는 마감이 오면 이벤트가 저절로 오지만, 목에는 마감을 발행할 주체가 없어서
+  // `?reveal=sold|nosale|canceled`로만 연출을 재생한다(목 모드 한정).
+  const scenario = asRevealScenario(route.query.reveal)
+  if (isMockApi() && scenario !== null) {
+    stopRevealFeed = startMockRevealFeed(auctionId.value, scenario, reveal.apply)
+  }
 })
 
 onUnmounted(() => {
   stopFeed?.()
   stopFeed = null
+  stopRevealFeed?.()
+  stopRevealFeed = null
   live.$reset()
   prediction.$reset()
 })
@@ -184,26 +221,36 @@ function onBack() {
           <span v-if="vibeMessage" class="text-terra truncate text-[11px]">{{ vibeMessage }}</span>
         </div>
 
-        <BidDock
-          v-show="mode === 'bid'"
-          :auction-id="auctionId"
-          :reserve-price="reservePrice"
-          :my-bid="live.myBid"
-          :available-balance="wallet.tradeWallet.availableBalance"
-          :locked="bidLocked"
-          :role-confirmed="participationType === 'BID'"
-          @submitted="onBidSubmitted"
-          @locked-by-server="participationType = 'PREDICTION'"
-        />
+        <!-- 마감되면 제출 경로를 통째로 막는다.
+             `pointer-events-none`만으로는 키보드로 우회되므로 `inert`를 함께 건다. -->
+        <div :class="auctionEnded && 'opacity-45 grayscale'" :inert="auctionEnded">
+          <BidDock
+            v-show="mode === 'bid'"
+            :auction-id="auctionId"
+            :reserve-price="reservePrice"
+            :my-bid="live.myBid"
+            :available-balance="wallet.tradeWallet.availableBalance"
+            :locked="bidLocked"
+            :role-confirmed="participationType === 'BID'"
+            @submitted="onBidSubmitted"
+            @locked-by-server="participationType = 'PREDICTION'"
+          />
 
-        <PredictionDock
-          v-show="mode === 'bet'"
-          :auction-id="auctionId"
-          :available-betting-point="wallet.bettingWallet.availableBalance"
-          :locked="predictionLocked"
-          :role-confirmed="participationType === 'PREDICTION'"
-          @submitted="onPredictionSubmitted"
-          @locked-by-server="participationType = 'BID'"
+          <PredictionDock
+            v-show="mode === 'bet'"
+            :auction-id="auctionId"
+            :available-betting-point="wallet.bettingWallet.availableBalance"
+            :locked="predictionLocked"
+            :role-confirmed="participationType === 'PREDICTION'"
+            @submitted="onPredictionSubmitted"
+            @locked-by-server="participationType = 'BID'"
+          />
+        </div>
+
+        <!-- 잠긴 쪽은 숨기지 말고 안내 문구로 덮는다 (docs/03 §4-1과 같은 원칙) -->
+        <LockNote
+          v-if="auctionEnded"
+          text="🔒 경매가 마감돼 더 이상 입찰·예측을 받지 않아요. 결과가 정산되면 공개됩니다."
         />
       </div>
     </template>
@@ -217,4 +264,18 @@ function onBack() {
       </div>
     </template>
   </LiveLayout>
+
+  <!-- BID-10 집계 → 낙찰 공개 오버레이. 스테이지가 아니라 화면 전체 위에 얹는다
+       (LiveLayout 확장은 별도 이슈다). -->
+  <RevealOverlay
+    v-if="revealPhase !== 'hidden'"
+    :phase="revealPhase"
+    :bid-count="bidCount"
+    :winner-label="revealWinnerLabel"
+    :final-price="revealFinalPrice"
+    :highest-bid-amount="revealHighestBid"
+    :reason-text="revealReasonText"
+    @close="reveal.dismiss()"
+    @detail="goResultDetail"
+  />
 </template>
