@@ -1,6 +1,443 @@
+<script setup lang="ts">
+// ROOM-07 대기방 (FE1) — 디자인 원본 `data-screen="wait"`.
+//
+// 이 화면이 지는 책임은 셋이다.
+//   ① ROOM-07 join 호출 → `permissions`·`destinations`·`scheduledAt`으로 화면을 구성한다.
+//      권한을 화면이 지어내지 않고 **서버 응답 그대로** 반영하는 것이 요점이다.
+//   ② 입찰·예측은 잠근다 (명세: "대기방에서는 입찰과 예측 베팅을 비활성화한다").
+//      숨기지 않고 안내로 덮는다 — docs/03 §4-1.
+//   ③ `AUCTION_STARTED` 수신 → 전원 라이브 전환 (S15P11A704-65).
+//      `endAt`은 live 스토어(`endsAt`)로 넘겨 서버 권위 타이머를 잇는다 (BID-05).
+//
+// **자동 시작은 없다.** `scheduledAt`은 안내용이고(명세 「대기방 입장 및 상태 조회」 검증 규칙),
+// 실제 시작은 판매자의 ROOM-05 호출뿐이다. 그래서 카운트다운이 0이 되어도 화면은 아무것도 하지 않는다.
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  getAuctionRoom,
+  joinAuctionRoom,
+  type AuctionRoomDetail,
+  type JoinAuctionRoomResponse,
+} from '@/shared/api/rooms'
+import { API_ERROR_CODE, isApiError } from '@/shared/api/errors'
+import { isMockApi } from '@/shared/api/mock'
+import { toEpochMs } from '@/shared/api/types'
+import { extractApiErrorCode } from '@/shared/lib/apiError'
+import { cssUrl } from '@/shared/lib/cssUrl'
+import { formatPoint } from '@/shared/lib/point'
+import { useLiveStore } from '@/stores/live'
+import {
+  MOCK_DURATION_MINUTES,
+  makeMockJoinError,
+  subscribeMockWaitingRoom,
+  type MockWaitingRoomSubscription,
+  type WaitingRoomEvent,
+} from '@/mocks/waitingRoom'
+import WaitingStage from './WaitingStage.vue'
+import WaitingLockedDock from './WaitingLockedDock.vue'
+
+const route = useRoute()
+const router = useRouter()
+const live = useLiveStore()
+
+const auctionId = computed(() => Number(route.params.id) || 0)
+
+type Phase = 'loading' | 'waiting' | 'error'
+const phase = ref<Phase>('loading')
+
+const join = ref<JoinAuctionRoomResponse | null>(null)
+const detail = ref<AuctionRoomDetail | null>(null)
+
+/** 서버 오류 코드. 문구 분기의 유일한 근거다 */
+const errorCode = ref<string | null>(null)
+/** 서버가 준 문장 — 코드에 매칭되는 안내가 없을 때 그대로 보여 준다 */
+const errorMessage = ref('')
+
+/**
+ * 대기 인원. `VIEWER_COUNT`(LIVE-03)로 갱신된다.
+ *
+ * ⚠️ `stores/live.ts`(FE2 소유)에는 아직 이 값이 없어 화면 로컬로 들고 있다.
+ * `auctionStatus`·`participantCount`와 함께 스토어로 올리는 것이 맞다 — 최종 보고 참조.
+ */
+const waitingCount = ref<number | null>(null)
+
+/** `AUCTION_STARTED`를 받아 라이브로 넘어가는 중 — 중복 트리거와 스토어 초기화를 막는다 */
+const transitioning = ref(false)
+
+let subscription: MockWaitingRoomSubscription | null = null
+let transitionTimer: ReturnType<typeof setTimeout> | null = null
+/**
+ * 언마운트 여부. `enter()`가 await로 멈춘 사이 라우트를 벗어나면 `onUnmounted`가 **먼저** 돌기
+ * 때문에, 재개된 `enter()`가 정리 주체 없는 구독을 새로 만들고 뒤이어 `AUCTION_STARTED`가
+ * 도착하면 이미 떠난 방으로 사용자를 되돌려 보낸다. 그 경로를 막는 플래그다.
+ */
+let disposed = false
+
+const scheduledAtMs = computed(() =>
+  toEpochMs(join.value?.scheduledAt ?? detail.value?.scheduledAt),
+)
+const reservePrice = computed(() => detail.value?.reservePrice ?? 0)
+const durationMinutes = computed(() => detail.value?.durationMinutes ?? MOCK_DURATION_MINUTES)
+const productTitle = computed(() => detail.value?.product.title ?? detail.value?.title ?? '')
+const productImage = computed(() => detail.value?.product.imageUrl || null)
+const sellerName = computed(() => detail.value?.seller.nickname ?? '')
+
+/** 서버 권한. 응답이 없으면 "아무것도 못 한다"가 안전한 기본값이다 */
+const permissions = computed(
+  () => join.value?.permissions ?? { chat: false, bid: false, prediction: false },
+)
+
+/** 시연 컨트롤은 목 모드에서만. 실 서버가 붙으면 판매자 콘솔의 시작 버튼이 그 자리를 대신한다 */
+const showDemoControls = computed(() => isMockApi() && phase.value === 'waiting')
+
+// ── 오류 문구 ──
+
+const ERROR_TITLE: Record<string, string> = {
+  [API_ERROR_CODE.ROOM_ACCESS_DENIED]: '이 방에는 입장할 수 없어요',
+  [API_ERROR_CODE.AUCTION_ALREADY_ENDED]: '이미 종료된 경매예요',
+  [API_ERROR_CODE.AUCTION_ROOM_NOT_FOUND]: '방을 찾을 수 없어요',
+  [API_ERROR_CODE.AUCTION_NOT_FOUND]: '방을 찾을 수 없어요',
+  [API_ERROR_CODE.UNAUTHORIZED]: '로그인이 필요해요',
+  [API_ERROR_CODE.NETWORK_ERROR]: '서버에 연결하지 못했어요',
+}
+
+const ERROR_DESCRIPTION: Record<string, string> = {
+  [API_ERROR_CODE.ROOM_ACCESS_DENIED]:
+    '회원 상태나 방 정책 때문에 입장이 제한됐어요. 자세한 사유는 고객센터로 문의해 주세요.',
+  [API_ERROR_CODE.AUCTION_ALREADY_ENDED]:
+    '종료된 경매방에는 새로 입장할 수 없어요. 결과는 결과 화면에서 확인할 수 있어요.',
+  [API_ERROR_CODE.AUCTION_ROOM_NOT_FOUND]: '삭제됐거나 잘못된 주소예요.',
+  [API_ERROR_CODE.AUCTION_NOT_FOUND]: '삭제됐거나 잘못된 주소예요.',
+  [API_ERROR_CODE.UNAUTHORIZED]: '대기방 입장은 로그인 후에 가능해요.',
+  [API_ERROR_CODE.NETWORK_ERROR]: '네트워크 상태를 확인하고 다시 시도해 주세요.',
+}
+
+const errorTitle = computed(() => ERROR_TITLE[errorCode.value ?? ''] ?? '대기방을 열지 못했어요')
+const errorDescription = computed(
+  () =>
+    (ERROR_DESCRIPTION[errorCode.value ?? ''] ?? errorMessage.value) ||
+    '잠시 후 다시 시도해 주세요.',
+)
+/** 종료된 방은 되돌아갈 곳이 결과 화면이다 */
+const showResultLink = computed(() => errorCode.value === API_ERROR_CODE.AUCTION_ALREADY_ENDED)
+const showRetry = computed(
+  () =>
+    errorCode.value !== API_ERROR_CODE.AUCTION_ALREADY_ENDED &&
+    errorCode.value !== API_ERROR_CODE.ROOM_ACCESS_DENIED,
+)
+
+/**
+ * 오류 코드 추출. 두 경로를 모두 본다 —
+ * `http.ts` 인터셉터를 지나온 것은 정규화된 `ApiError`(`.code`)지만,
+ * 그 앞에서 던져진 것은 아직 axios 원형이라 `shared/lib/apiError.ts`로 훑어야 한다.
+ * (오류 응답 봉투 규격이 명세에 없어서 생긴 이중 방어다.)
+ */
+function resolveErrorCode(error: unknown): string | null {
+  if (isApiError(error)) return error.code
+  return extractApiErrorCode(error)
+}
+
+function failWith(error: unknown) {
+  errorCode.value = resolveErrorCode(error)
+  errorMessage.value = error instanceof Error ? error.message : ''
+  phase.value = 'error'
+}
+
+// ── 소켓 이벤트 (지금은 목 드라이버) ──
+
+/**
+ * 실소켓 전환 시 그대로 재사용할 핸들러 (docs/03 §6-6).
+ * 이벤트 모양은 `{ type, data }` 래핑이 전제다 (AGENTS.md 규칙 9).
+ */
+function handleRoomEvent(event: WaitingRoomEvent) {
+  switch (event.type) {
+    case 'AUCTION_STARTED':
+      onAuctionStarted(event)
+      break
+    case 'VIEWER_COUNT':
+      waitingCount.value = event.data.viewerCount
+      break
+  }
+}
+
+/**
+ * ROOM-05 → 대기방 전원 라이브 전환 (S15P11A704-65).
+ *
+ * `endAt`은 **서버가 확정한 절대 마감 시각**이다. 클라이언트가 `startedAt + durationMinutes`로
+ * 다시 계산하지 않고 그대로 live 스토어에 넣는다 (BID-05, AGENTS.md 규칙 5).
+ */
+function onAuctionStarted(event: Extract<WaitingRoomEvent, { type: 'AUCTION_STARTED' }>) {
+  if (transitioning.value) return
+  transitioning.value = true
+
+  live.$patch({ roomId: auctionId.value || null, endsAt: toEpochMs(event.data.endAt) })
+
+  // 화면이 왜 바뀌는지 먼저 알리고 넘어간다 (디자인 원본도 토스트 후 650ms 뒤 전환한다)
+  transitionTimer = setTimeout(() => {
+    void router.replace({ name: 'live', params: { id: String(auctionId.value) } })
+  }, 700)
+}
+
+// ── 진입 ──
+
+async function enter() {
+  phase.value = 'loading'
+  errorCode.value = null
+  errorMessage.value = ''
+
+  // 재시도로 다시 들어올 수 있다 — 이전 구독이 남아 있으면 먼저 끊는다
+  subscription?.unsubscribe()
+  subscription = null
+
+  let joined: JoinAuctionRoomResponse
+  try {
+    // 상세(ROOM-03)는 화면 표시용이라 실패해도 입장을 막지 않는다 — join만 치명적이다.
+    const [joinResult, detailResult] = await Promise.allSettled([
+      joinAuctionRoom(auctionId.value),
+      getAuctionRoom(auctionId.value),
+    ])
+    if (joinResult.status === 'rejected') throw joinResult.reason
+    joined = joinResult.value
+    if (disposed) return
+    detail.value = detailResult.status === 'fulfilled' ? detailResult.value : null
+  } catch (error) {
+    if (disposed) return
+    failWith(error)
+    return
+  }
+
+  join.value = joined
+
+  // 상태별 분기 — join 응답의 `roomStatus`가 단일 소스다.
+  // 이미 시작된 방의 /waiting URL을 열었거나(공유 링크·새로고침) 종료된 방이면 제자리로 보낸다.
+  if (joined.roomStatus === 'LIVE') {
+    void router.replace({ name: 'live', params: { id: String(auctionId.value) } })
+    return
+  }
+  if (joined.roomStatus === 'ENDED') {
+    void router.replace({ name: 'result', params: { id: String(auctionId.value) } })
+    return
+  }
+
+  phase.value = 'waiting'
+
+  // 대기 인원 초기값은 상세의 `viewerCount`. 이후로는 VIEWER_COUNT 이벤트가 덮는다.
+  const seedViewerCount = detail.value?.viewerCount ?? 0
+  waitingCount.value = seedViewerCount
+
+  // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
+  // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
+  const roomDestination = joined.destinations?.room ?? `/topic/auctions/${auctionId.value}`
+  subscription = subscribeMockWaitingRoom(
+    { room: roomDestination, viewers: `${roomDestination}/viewers` },
+    handleRoomEvent,
+    { seedViewerCount },
+  )
+}
+
+onMounted(() => {
+  live.$patch({ roomId: auctionId.value || null })
+  void enter()
+})
+
+onUnmounted(() => {
+  disposed = true
+  if (transitionTimer !== null) clearTimeout(transitionTimer)
+  transitionTimer = null
+  subscription?.unsubscribe()
+  subscription = null
+  // 라이브로 넘어가는 중이면 방금 넣은 endsAt을 지우면 안 된다 — 그게 전환의 목적이다.
+  if (!transitioning.value) live.$reset()
+})
+
+function goToList() {
+  void router.push({ name: 'room-list' })
+}
+
+function goToResult() {
+  void router.push({ name: 'result', params: { id: String(auctionId.value) } })
+}
+
+/** 시연 — 판매자가 ROOM-05를 호출했을 때 방 전체에 도착하는 이벤트를 그대로 흘려보낸다 */
+function demoStart() {
+  subscription?.emitAuctionStarted(durationMinutes.value)
+}
+
+/**
+ * 시연 — join 실패 분기. 목 어댑터가 항상 성공을 돌려주기 때문에 넣어 둔 확인용 경로다.
+ * 실제 실패와 **같은 함수**(`failWith`)를 타므로 분기 로직 자체는 그대로 검증된다.
+ */
+function demoFail(code: string, status: number) {
+  subscription?.unsubscribe()
+  subscription = null
+  failWith(makeMockJoinError(code, status))
+}
+</script>
+
 <template>
-  <main class="min-h-screen p-8">
-    <h1 class="text-2xl font-bold">대기방</h1>
-    <p class="text-dim mt-2">구현 예정 — ROOM-07 (FE1)</p>
-  </main>
+  <!-- 오류·로딩은 스테이지 레이아웃(높이 고정 + overflow 숨김)을 쓰지 않는다.
+       그 안에 넣으면 카드가 고정 높이 컨테이너 기준으로 밀려 가운데 정렬이 깨진다. -->
+
+  <!-- ── 오류 ── -->
+  <div v-if="phase === 'error'" class="bg-cream flex min-h-dvh items-center justify-center p-6">
+    <div class="border-line bg-surface w-full max-w-[420px] rounded-2xl border p-7 text-center">
+      <h1 class="text-ink text-lg font-bold">{{ errorTitle }}</h1>
+      <p class="text-dim mt-2.5 text-[13px] leading-relaxed">{{ errorDescription }}</p>
+      <p v-if="errorCode" class="text-faint mt-2 font-mono text-[11px]">{{ errorCode }}</p>
+
+      <div class="mt-5 flex justify-center gap-2">
+        <button
+          type="button"
+          class="border-line text-dim bg-surface hover:bg-cream rounded-full border px-4 py-2 text-[13px] font-medium transition motion-reduce:transition-none"
+          @click="goToList"
+        >
+          목록으로
+        </button>
+        <button
+          v-if="showResultLink"
+          type="button"
+          class="bg-slate rounded-full px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 motion-reduce:transition-none"
+          @click="goToResult"
+        >
+          결과 보기
+        </button>
+        <button
+          v-else-if="showRetry"
+          type="button"
+          class="bg-terra hover:bg-terra-d rounded-full px-4 py-2 text-[13px] font-semibold text-white transition motion-reduce:transition-none"
+          @click="enter"
+        >
+          다시 시도
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 로딩 ── -->
+  <div
+    v-else-if="phase === 'loading'"
+    class="bg-cream flex min-h-dvh items-center justify-center p-6"
+  >
+    <p class="text-dim text-[13px]" role="status">대기방에 들어가는 중…</p>
+  </div>
+
+  <!-- ── 대기방 ── -->
+  <div v-else class="bg-cream min-h-dvh lg:h-dvh lg:overflow-hidden">
+    <div class="flex flex-col gap-3.5 p-3 lg:h-full lg:flex-row lg:p-[18px]">
+      <!-- 왼쪽: 스테이지 + 상품 정보 바 -->
+      <div class="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1">
+        <div class="min-h-0 lg:flex-1">
+          <WaitingStage
+            :seller-name="sellerName"
+            :waiting-count="waitingCount"
+            :scheduled-at="scheduledAtMs"
+            :image-url="productImage"
+            @back="goToList"
+          >
+            <template v-if="transitioning" #overlay>
+              <div class="px-6 text-center" role="status" aria-live="assertive">
+                <p class="text-[22px] font-bold tracking-[-0.028em] text-white">
+                  판매자가 방송을 시작했어요
+                </p>
+                <p class="text-on-dark-dim mt-2 text-[13px]">라이브 화면으로 넘어가는 중…</p>
+              </div>
+            </template>
+          </WaitingStage>
+        </div>
+
+        <!-- 상품 정보 바 — 하한가는 공개 조건이라 시작 전에도 보여 준다 (규칙 6에 걸리지 않는다) -->
+        <div
+          class="border-line bg-surface flex flex-none items-center gap-3.5 rounded-xl border px-4 py-3"
+        >
+          <div
+            class="bg-line h-[46px] w-[46px] flex-none rounded-[9px] bg-cover bg-center"
+            :style="productImage ? { backgroundImage: cssUrl(productImage) } : undefined"
+            aria-hidden="true"
+          />
+          <div class="min-w-0 flex-1">
+            <p class="text-ink truncate text-[13.5px] font-semibold">{{ productTitle }}</p>
+            <p class="text-faint mt-[3px] text-[12px] tabular-nums">
+              하한가 {{ formatPoint(reservePrice) }} · 진행 {{ durationMinutes }}분 예정
+            </p>
+          </div>
+          <button
+            type="button"
+            class="border-line text-dim bg-surface hover:bg-cream flex-none rounded-[10px] border px-4 py-[9px] text-[13px] font-medium transition motion-reduce:transition-none"
+            @click="goToList"
+          >
+            목록으로
+          </button>
+        </div>
+      </div>
+
+      <!-- 오른쪽 레일: 잠긴 dock + 대기 채팅 -->
+      <div class="flex w-full flex-none flex-col gap-3 lg:min-h-0 lg:w-[344px]">
+        <!-- 대기방에서는 **항상** 잠긴 dock을 그린다 (규칙 7: 잠긴 쪽은 숨기지 않고 안내로 덮는다).
+             디자인 원본도 `.dock.locked`를 조건 없이 렌더하고 CSS로만 흐리며,
+             화면설계서 S-08이 이 패널의 목적을 "학습용"(무엇이 열릴지 미리 보여 준다)으로 적었다.
+             권한으로 렌더 여부를 가르면 서버가 값을 하나만 열어 줘도 패널이 통째로 사라진다. -->
+        <div class="flex-none">
+          <WaitingLockedDock :reserve-price="reservePrice" />
+        </div>
+
+        <!-- FE2 — ChatPanel(features/chat/) 자리. 대기방 채팅은 `destinations.chat` 구독이다 -->
+        <div class="h-[320px] lg:h-auto lg:min-h-0 lg:flex-1">
+          <div
+            class="border-line bg-surface flex h-full flex-col overflow-hidden rounded-[20px] border"
+          >
+            <div
+              class="border-line text-ink flex-none border-b px-4 py-3 text-[13px] font-semibold"
+            >
+              대기 채팅
+            </div>
+            <p
+              v-if="permissions.chat"
+              class="border-line bg-terra-tint text-terra-tint-text flex-none border-b px-4 py-2.5 text-[12px]"
+            >
+              시작 전에도 질문을 남길 수 있어요 · 부적절한 채팅은 자동 검열됩니다
+            </p>
+            <div
+              class="text-dim flex flex-1 items-center justify-center px-4 text-center text-[13px]"
+            >
+              <span v-if="permissions.chat">FE2 — 채팅 패널 영역</span>
+              <span v-else>이 방에서는 채팅이 제한됐어요</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 시연 컨트롤 — 디자인 원본의 `.live-ctrl`(bottom:100px, 가운데 정렬)과 같은 자리다.
+         목 모드 전용이고, 실 연동 후에는 판매자 콘솔(ROOM-05)이 시작 버튼을 대신한다. -->
+    <div
+      v-if="showDemoControls"
+      class="border-line bg-surface/95 fixed bottom-24 left-1/2 z-[12] flex -translate-x-1/2 items-center gap-[3px] rounded-full border p-[5px] shadow-xl backdrop-blur"
+    >
+      <span class="text-faint pr-2 pl-2.5 text-[10.5px]">시연</span>
+      <button
+        type="button"
+        class="text-dim hover:bg-cream rounded-full px-3 py-[7px] text-[12px] font-medium transition disabled:opacity-50 motion-reduce:transition-none"
+        :disabled="transitioning"
+        @click="demoFail(API_ERROR_CODE.ROOM_ACCESS_DENIED, 403)"
+      >
+        입장 거부
+      </button>
+      <button
+        type="button"
+        class="text-dim hover:bg-cream rounded-full px-3 py-[7px] text-[12px] font-medium transition disabled:opacity-50 motion-reduce:transition-none"
+        :disabled="transitioning"
+        @click="demoFail(API_ERROR_CODE.AUCTION_ALREADY_ENDED, 409)"
+      >
+        종료된 방
+      </button>
+      <button
+        type="button"
+        class="bg-ink rounded-full px-3.5 py-[7px] text-[12px] font-semibold text-white transition hover:opacity-90 disabled:opacity-50 motion-reduce:transition-none"
+        :disabled="transitioning"
+        @click="demoStart"
+      >
+        판매자가 방송 시작
+      </button>
+    </div>
+  </div>
 </template>
