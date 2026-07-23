@@ -1,0 +1,130 @@
+# BidLive Backend
+
+BidLive 서비스의 Spring Boot 백엔드 프로젝트입니다. 도메인별 패키지와 계층별
+`package-info.java`를 통해 코드의 배치 기준과 의존성 원칙을 관리합니다.
+
+## 기술 스택
+
+- Java 21
+- Spring Boot 3.5.16
+- Gradle
+- Spring Web, Validation
+- Spring Security, OAuth2 Client
+- Spring Data JPA, PostgreSQL
+- Spring Data Redis
+- WebSocket/STOMP
+- Lombok
+
+## 실행 전 준비
+
+다음 프로그램이 필요합니다.
+
+- JDK 21
+- PostgreSQL
+- Redis를 사용하는 기능을 개발하거나 실행하는 경우 Redis
+
+기본 데이터베이스 연결 정보는 다음과 같습니다.
+
+- URL: `jdbc:postgresql://localhost:5432/bidlive`
+- 사용자명: `root`
+- 비밀번호: 환경변수 `DB_PASSWORD`로 반드시 지정
+
+## 환경변수
+
+| 변수 | 필수 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- |
+| `DB_URL` | 선택 | `jdbc:postgresql://localhost:5432/bidlive` | PostgreSQL JDBC URL |
+| `DB_USERNAME` | 선택 | `root` | PostgreSQL 사용자명 |
+| `DB_PASSWORD` | 필수 | 없음 | PostgreSQL 비밀번호 |
+
+저장소의 `.env.example`을 복사하여 로컬 설정 파일을 만듭니다.
+
+```bash
+cp .env.example .env
+```
+
+`.env`의 값을 로컬 환경에 맞게 수정한 후 환경변수로 로드합니다.
+
+```bash
+set -a
+source .env
+set +a
+```
+
+Spring Boot는 별도 라이브러리 없이 `.env` 파일을 자동으로 읽지 않습니다.
+따라서 위와 같이 셸에 로드하거나 IntelliJ IDEA의 Run/Debug Configuration에서
+Environment variables에 직접 등록해야 합니다.
+
+`.env`는 Git에서 제외되며 실제 비밀번호, JWT Secret, OAuth Client Secret 등의
+비밀정보를 저장소에 커밋하면 안 됩니다. `.env.example`에는 변수명과 안전한 예시만
+작성합니다.
+
+## 실행
+
+```bash
+./gradlew bootRun
+```
+
+Windows에서는 다음 명령을 사용합니다.
+
+```powershell
+.\gradlew.bat bootRun
+```
+
+## 테스트
+
+```bash
+./gradlew test
+```
+
+## 빌드
+
+```bash
+./gradlew clean build
+```
+
+빌드 결과는 `build/`에 생성되며 Git에서 제외됩니다.
+
+## 패키지 구조
+
+기능별 최상위 패키지는 `src/main/java/com/ssafy/bidlive/` 아래에 위치합니다.
+
+```text
+com.ssafy.bidlive
+├── auction
+├── auth
+├── bid
+├── chat
+├── deal
+├── media
+├── member
+├── prediction
+├── product
+├── report
+├── wallet
+└── common
+```
+
+각 기능 패키지는 다음 계층을 기준으로 구성합니다.
+
+| 패키지 | 역할 |
+| --- | --- |
+| `api` | REST 및 WebSocket 요청을 받는 진입점 |
+| `api.dto` | 요청·응답 및 메시지 전달 객체 |
+| `application` | 유스케이스 실행과 트랜잭션 흐름 조율 |
+| `domain` | 핵심 상태, 행위 및 비즈니스 규칙 |
+| `infrastructure` | DB, Redis, OpenVidu 등 외부 기술 구현 |
+
+`common`에는 특정 도메인 하나에 속하지 않고 여러 도메인이 함께 사용하는 설정,
+예외, 응답, 보안, 이벤트 및 보조 코드만 배치합니다.
+
+각 패키지의 상세 배치 기준은 해당 디렉터리의 `package-info.java`에서 확인할 수
+있습니다. IntelliJ IDEA에서는 Javadoc 왼쪽의 Toggle Rendered View를 누르거나
+`Ctrl+Alt+Q`를 사용하면 HTML 태그 없이 렌더링된 문서로 볼 수 있습니다.
+
+## 설정 파일 관리 원칙
+
+- `application.yml`은 공통 설정과 환경변수 참조만 포함하여 Git에 커밋합니다.
+- 실제 비밀값은 환경변수 또는 배포 환경의 Secret 관리 기능으로 주입합니다.
+- 개인용 Spring 설정은 Git에서 제외된 `application-local.yml` 등에 둘 수 있습니다.
+- 비밀값이 저장소에 커밋되었다면 파일에서 삭제하는 것만으로 끝내지 말고 해당 값을 즉시 교체합니다.
