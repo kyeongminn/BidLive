@@ -13,6 +13,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { useRoomStore } from '@/stores/room'
+import { MY_BID_LABEL } from '@/shared/api/bids'
 import { isSoldResult, type ResultViewerRole, type SoldAuctionResult } from '@/shared/api/results'
 import type { PredictionBandResult } from '@/shared/api/predictions'
 import type { MyPredictionFixture } from '@/mocks/resultFixtures'
@@ -59,7 +60,23 @@ const ROLE_BADGE: Record<ResultViewerRole, { text: string; className: string }> 
   SPECTATOR: { text: '방송 종료', className: 'bg-faint' },
 }
 
-const badge = computed(() => ROLE_BADGE[viewerRole.value])
+/**
+ * `viewerRole` 값 목록은 아직 서버 확인 전이다(`shared/api/results.ts` 주석).
+ * 유니온 밖 문자열이 오면 인덱싱이 `undefined`가 되고 템플릿의 `badge.className`에서
+ * 화면 전체가 죽으므로, 모르는 값은 관전자로 떨어뜨린다.
+ */
+const badge = computed(() => ROLE_BADGE[viewerRole.value] ?? ROLE_BADGE.SPECTATOR)
+
+/** 낙찰자 아바타 이니셜. 라벨은 이미 서버가 마스킹한 값이라 첫 글자만 써도 새로 드러나는 게 없다 */
+const winnerInitial = computed(() => result.value?.winnerLabel.trim().charAt(0) ?? '')
+
+/** 단독 입찰이면 낙찰가가 2등가가 아니라 하한가로 결정된다 — 문구가 갈린다 */
+const isSecondPrice = computed(() => result.value?.priceDecisionType === 'SECOND_PRICE')
+
+const finalPriceLabel = computed(() => {
+  const basis = isSecondPrice.value ? '2등 입찰가' : '하한가'
+  return isWinner.value ? `내가 지불한 금액 (${basis})` : `최종 낙찰가 (${basis} 지불)`
+})
 
 // ── 금액 ──
 
@@ -74,14 +91,14 @@ const highestBidAmount = computed(() => {
 
 /** 홀드된 내 입찰가 — 응답의 `mySettlement`에는 없고 마스킹 원장의 `"나"` 행이 유일한 출처다 */
 const myBidAmount = computed(
-  () => result.value?.bids.find((bid) => bid.bidderLabel === '나')?.amount ?? null,
+  () => result.value?.bids.find((bid) => bid.bidderLabel === MY_BID_LABEL)?.amount ?? null,
 )
 
 const myRank = computed(() => {
   const sorted = [...(result.value?.bids ?? [])].sort(
     (a, b) => b.amount - a.amount || Date.parse(a.submittedAt) - Date.parse(b.submittedAt),
   )
-  const index = sorted.findIndex((bid) => bid.bidderLabel === '나')
+  const index = sorted.findIndex((bid) => bid.bidderLabel === MY_BID_LABEL)
   return index >= 0 ? { rank: index + 1, total: sorted.length } : null
 })
 
@@ -255,11 +272,26 @@ function goShipping() {
 
             <div class="p-5">
               <div class="flex items-center gap-2.5">
+                <!-- 디자인 원본: 본인이면 이니셜 아바타, 타인이면 익명 아이콘 -->
                 <div
-                  class="bg-line text-dim flex h-9 w-9 flex-none items-center justify-center rounded-full text-[13px] font-semibold"
+                  class="flex h-9 w-9 flex-none items-center justify-center rounded-full text-[13px] font-semibold"
+                  :class="isWinner ? 'bg-terra-tint text-terra-tint-text' : 'bg-line text-faint'"
                   aria-hidden="true"
                 >
-                  🏆
+                  <span v-if="isWinner">{{ winnerInitial }}</span>
+                  <svg
+                    v-else
+                    class="h-[18px] w-[18px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="8" r="3.4" />
+                    <path d="M5 20c0-3.6 3.1-5.6 7-5.6s7 2 7 5.6" />
+                  </svg>
                 </div>
                 <div class="min-w-0 flex-1">
                   <p class="text-dim text-[12px]">낙찰자</p>
@@ -283,9 +315,7 @@ function goShipping() {
                 class="bg-terra-tint mt-4 flex items-baseline justify-between gap-3 rounded-xl px-4 py-3.5"
               >
                 <div class="min-w-0">
-                  <p class="text-terra-tint-text text-[12px]">
-                    {{ isWinner ? '내가 지불한 금액 (2등 입찰가)' : '최종 낙찰가 (2등가 지불)' }}
-                  </p>
+                  <p class="text-terra-tint-text text-[12px]">{{ finalPriceLabel }}</p>
                   <p class="text-terra text-[36px] leading-tight font-semibold tabular-nums">
                     {{ formatPoint(displayedPrice) }}
                   </p>
@@ -326,6 +356,7 @@ function goShipping() {
             <ResultSettlementCard
               v-if="settlement !== null"
               :variant="settlement.variant"
+              :is-second-price="isSecondPrice"
               :held-amount="settlement.heldAmount"
               :paid-amount="settlement.paidAmount"
               :restored-amount="settlement.restoredAmount"
@@ -354,7 +385,7 @@ function goShipping() {
           <ResultBidLedger
             :bids="result.bids"
             :final-price="result.finalPrice"
-            :is-second-price="result.priceDecisionType === 'SECOND_PRICE'"
+            :is-second-price="isSecondPrice"
           />
         </div>
       </template>

@@ -6,7 +6,7 @@
 // 낙찰자도 예외 없이 마스킹 대상이다(금액이 함께 붙는 만큼 오히려 더 민감하다).
 import { computed } from 'vue'
 import { formatPoint } from '@/shared/lib/point'
-import type { MaskedBidEntry } from '@/shared/api/bids'
+import { MY_BID_LABEL, type MaskedBidEntry } from '@/shared/api/bids'
 
 const props = defineProps<{
   bids: MaskedBidEntry[]
@@ -28,7 +28,7 @@ const rows = computed(() =>
       isWinner: index === 0,
       // 낙찰가와 같은 금액의 2등 행 — "이 금액을 낙찰자가 낸다"가 비크리 설명의 핵심이다
       isFinalPrice: props.isSecondPrice && index === 1 && bid.amount === props.finalPrice,
-      isMine: bid.bidderLabel === '나',
+      isMine: bid.bidderLabel === MY_BID_LABEL,
       label: bid.bidderLabel,
       amount: bid.amount,
       time: formatClock(bid.submittedAt),
@@ -50,7 +50,11 @@ function formatClock(iso: string): string {
   <section class="border-line bg-surface rounded-[16px] border p-5" aria-label="전체 입찰 내역">
     <h3 class="text-ink mb-3 text-[13px] font-semibold">전체 입찰 내역 (종료 후 공개 · 마스킹)</h3>
 
-    <div class="overflow-x-auto">
+    <p v-if="rows.length === 0" class="text-dim py-6 text-center text-[13px]">
+      공개할 입찰 내역이 없어요.
+    </p>
+
+    <div v-else class="overflow-x-auto">
       <div class="flex min-w-[420px] flex-col gap-1.5 text-[13px]">
         <div
           class="text-faint grid grid-cols-[40px_1fr_110px_92px] gap-2.5 px-3 text-[11.5px]"

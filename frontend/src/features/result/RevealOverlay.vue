@@ -27,8 +27,12 @@ const props = withDefaults(
     finalPrice?: number
     /** 최고 입찰가 — 낙찰가와 다르다는 것이 비크리의 핵심이라 함께 보여준다 */
     highestBidAmount?: number | null
-    /** 강제 종료 사유 문구 */
+    /** 종료 사유. `nosale`이면 `NoSaleReason`, `canceled`면 자유 문자열이다 */
     reasonText?: string
+    /** 하한가. 낙찰이 하한가 이상임을 / 유찰이 하한가 미달임을 설명하는 데 쓴다 */
+    reservePrice?: number | null
+    /** 홀드된 내 입찰가. 종료 시 전액 해제된다는 개인 안내에 쓴다 */
+    myHoldAmount?: number | null
   }>(),
   {
     bidCount: 0,
@@ -36,6 +40,8 @@ const props = withDefaults(
     finalPrice: 0,
     highestBidAmount: null,
     reasonText: '',
+    reservePrice: null,
+    myHoldAmount: null,
   },
 )
 
@@ -44,11 +50,25 @@ const emit = defineEmits<{
   close: []
   /** 결과/유찰 화면으로 이동 */
   detail: []
+  /**
+   * 목록으로 이탈. 강제 종료에서만 쓴다 — 방송 자체가 사라진 상태라
+   * 유찰처럼 "창 닫고 이 방을 계속 본다"가 성립하지 않는다(디자인 원본 `.forced-over`).
+   */
+  leave: []
 }>()
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 const primaryButton = ref<HTMLButtonElement | null>(null)
 let stopConfetti: (() => void) | null = null
+/** 컨페티 발사 지연 타이머. 발사 전에 언마운트되면 취소해야 detached canvas에 rAF 루프가 남지 않는다 */
+let confettiTimer: number | null = null
+
+function stopConfettiEffects() {
+  if (confettiTimer !== null) window.clearTimeout(confettiTimer)
+  confettiTimer = null
+  stopConfetti?.()
+  stopConfetti = null
+}
 
 const tallyCount = useCountUp(() => (props.phase === 'settling' ? props.bidCount : 0), {
   durationMs: 1760,
@@ -77,7 +97,41 @@ const REASON_LABEL: Record<string, string> = {
   NO_BID: '입찰 없음',
 }
 
-const reasonLabel = computed(() => REASON_LABEL[props.reasonText] ?? '운영 검토')
+// 모르는 값에 "운영 검토"를 붙이면 서버가 말한 적 없는 신고·제재를 함의하게 된다 — 중립 문구로 둔다
+const reasonLabel = computed(() => REASON_LABEL[props.reasonText] ?? '운영 종료')
+
+/**
+ * 유찰 헤드라인·부연. `AUCTION_NO_SALE.reason`은 `NoSaleReason` 3값이고,
+ * `HOST_LEFT`는 **입찰이 여러 건 있는 상태에서도** 발생한다 —
+ * 사유와 무관하게 "유효 입찰 0건"으로 단정하면 그 참여자 전원에게 거짓말이 된다.
+ */
+const NOSALE_COPY: Record<string, { head: string; metric: string; value: string }> = {
+  NO_BID: { head: '낙찰 없이 종료됐어요', metric: '유효 입찰', value: '0건' },
+  HOST_LEFT: { head: '판매자 이탈로 종료됐어요', metric: '종료 사유', value: '판매자 이탈' },
+  FORCED: { head: '운영팀이 이 방송을 종료했어요', metric: '종료 사유', value: '운영 검토' },
+}
+
+const nosaleCopy = computed(
+  () =>
+    NOSALE_COPY[props.reasonText] ?? {
+      head: '낙찰 없이 종료됐어요',
+      metric: '종료 사유',
+      value: reasonLabel.value,
+    },
+)
+
+/** "하한가 30,000P 이상 입찰이 없었어요" — 왜 0건인지는 사유가 `NO_BID`일 때만 이 문장이 답한다 */
+const nosaleDetail = computed(() => {
+  if (props.reasonText !== 'NO_BID' || props.reservePrice === null) return ''
+  return `하한가 ${formatPoint(props.reservePrice)} 이상 입찰이 없었어요`
+})
+
+/** 홀드 해제 안내. 개인 금액이 있으면 그것이 가장 궁금한 정보다 */
+const holdNote = computed(() =>
+  props.myHoldAmount !== null && props.myHoldAmount > 0
+    ? `내 입찰 홀드 ${formatPoint(props.myHoldAmount)} · 전액 해제 완료`
+    : '홀드된 내 입찰이 없어 해제할 금액이 없어요',
+)
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && props.phase !== 'settling') emit('close')
@@ -86,13 +140,13 @@ function onKeydown(event: KeyboardEvent) {
 watch(
   () => props.phase,
   (phase) => {
-    stopConfetti?.()
-    stopConfetti = null
+    stopConfettiEffects()
     if (phase === 'sold' && canvas.value !== null) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
       if (!reduced) {
         const target = canvas.value
-        window.setTimeout(() => {
+        confettiTimer = window.setTimeout(() => {
+          confettiTimer = null
           stopConfetti = fireConfetti(target)
         }, 500)
       }
@@ -107,8 +161,7 @@ watch(
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
-  stopConfetti?.()
-  stopConfetti = null
+  stopConfettiEffects()
 })
 </script>
 
@@ -158,7 +211,10 @@ onBeforeUnmount(() => {
           {{ formatPoint(revealedPrice) }}
         </p>
         <p v-if="highestBidAmount !== null" class="text-faint mt-1.5 text-[12px] tabular-nums">
-          최고 입찰 {{ formatPoint(highestBidAmount) }} · 2등가로 확정
+          최고 입찰 {{ formatPoint(highestBidAmount)
+          }}<template v-if="reservePrice !== null">
+            · 하한가 {{ formatPoint(reservePrice) }} 이상 확정</template
+          >
         </p>
       </div>
       <p class="text-on-dark-dim mt-3 text-[12.5px]">
@@ -185,25 +241,44 @@ onBeforeUnmount(() => {
 
     <!-- ③ 유찰 · 강제 종료 — 낙찰자가 없으므로 가격 카드 대신 해제 안내 -->
     <div v-else class="reveal-card text-on-dark relative z-[3] text-center">
-      <p class="text-on-dark-dim text-[13px] tracking-[0.2em]">＼ 마감 ／</p>
+      <p class="text-on-dark-dim text-[13px] tracking-[0.2em]">
+        {{ phase === 'canceled' ? '＼ 운영 종료 ／' : '＼ 마감 ／' }}
+      </p>
       <p class="mt-3.5 text-[34px] leading-tight font-bold tracking-tight">
-        {{ phase === 'canceled' ? '운영팀이 방송을 종료했어요' : '낙찰 없이 종료됐어요' }}
+        {{ phase === 'canceled' ? '운영팀이 이 방송을 종료했어요' : nosaleCopy.head }}
+      </p>
+      <p v-if="phase === 'canceled'" class="text-on-dark-dim mt-2.5 text-[13px] leading-relaxed">
+        신고가 누적되어 부적절한 방송으로 확인됐어요.<br />낙찰 없이 끝나므로 차감은 발생하지
+        않아요.
       </p>
       <div
         class="mx-auto mt-[22px] w-[320px] max-w-full rounded-[22px] bg-white/10 p-6 backdrop-blur-sm"
       >
         <p class="text-on-dark-dim text-[13px]">
-          {{ phase === 'canceled' ? '종료 사유' : '유효 입찰' }}
+          {{ phase === 'canceled' ? '종료 사유' : nosaleCopy.metric }}
         </p>
         <p class="text-on-dark mt-1 text-[24px] leading-snug font-bold tabular-nums">
-          {{ phase === 'canceled' ? reasonLabel : '0건' }}
+          {{ phase === 'canceled' ? reasonLabel : nosaleCopy.value }}
+        </p>
+        <p v-if="phase !== 'canceled' && nosaleDetail" class="text-on-dark-dim mt-1.5 text-[12px]">
+          {{ nosaleDetail }}
         </p>
       </div>
       <p class="text-on-dark-dim mt-3 text-[12.5px] tabular-nums">
-        참여자 홀드 전액 즉시 해제 · 예측 베팅 전액 환불
+        {{ holdNote }}<template v-if="phase !== 'canceled'"> · 예측 베팅 전액 환불</template>
       </p>
       <div class="mt-5 flex justify-center gap-2.5">
+        <!-- 강제 종료는 방송 자체가 사라진 상태다 — 창만 닫고 남아 있을 화면이 없다 -->
         <button
+          v-if="phase === 'canceled'"
+          type="button"
+          class="text-on-dark rounded-[10px] border border-white/40 px-[22px] py-3 text-[14px] font-medium transition active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+          @click="emit('leave')"
+        >
+          다른 라이브 보기
+        </button>
+        <button
+          v-else
           type="button"
           class="text-on-dark rounded-[10px] border border-white/40 px-[22px] py-3 text-[14px] font-medium transition active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
           @click="emit('close')"

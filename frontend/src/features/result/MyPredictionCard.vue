@@ -38,10 +38,13 @@ const multiplier = computed(() => PREDICTION_BAND_MULTIPLIER[band.value])
 const payout = computed(() => props.stakeAmount * multiplier.value)
 const isHit = computed(() => band.value !== 'MISS')
 
+/** ×1은 스테이크를 그대로 돌려받는 것(순손익 0)이라 `+`를 붙이면 번 것처럼 읽힌다 */
+const netAmount = computed(() => payout.value - props.stakeAmount)
+
 const BAND_LABEL: Record<PredictionBand, string> = {
   WITHIN_1: '적중 · 오차 1% 이내 ×5',
   WITHIN_3: '적중 · 오차 3% 이내 ×3',
-  WITHIN_5: '적중 · 오차 5% 이내 ×1',
+  WITHIN_5: '적중 · 오차 5% 이내 ×1 (원금 반환)',
   MISS: '미적중 · 오차 5% 초과',
 }
 
@@ -75,7 +78,7 @@ const rateLabel = computed(() =>
         <span
           class="text-[20px] font-bold tabular-nums"
           :class="isHit ? 'text-slate' : 'text-faint'"
-          >{{ isHit ? '+' : '' }}{{ formatPoint(payout, 'BETTING') }}</span
+          >{{ netAmount > 0 ? '+' : '' }}{{ formatPoint(payout, 'BETTING') }}</span
         >
       </div>
       <p class="text-slate-tint-text/80 mt-1.5 text-[11.5px] tabular-nums">

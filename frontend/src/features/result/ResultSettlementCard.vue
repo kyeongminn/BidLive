@@ -13,6 +13,12 @@ import { formatPoint, formatSignedPoint } from '@/shared/lib/point'
 const props = defineProps<{
   /** 낙찰자면 차감이 생기고, 미낙찰자는 전액 복구뿐이다 */
   variant: 'WINNER' | 'LOSING_BIDDER'
+  /**
+   * 낙찰가 결정 방식. `false`(= `RESERVE_PRICE`)면 단독 입찰이라 2등 입찰가가 **존재하지 않는다**.
+   * 이때 "2등가만 지불한다"고 설명하면 지불 근거를 잘못 알려주는 것이고,
+   * 같은 화면 원장에서 2등가 강조 행이 사라지는 것과도 모순된다.
+   */
+  isSecondPrice: boolean
   /** 홀드된 내 최종 입찰가 */
   heldAmount: number
   /** 실제 차감액 (= 최종 낙찰가). 미낙찰자는 0 */
@@ -22,6 +28,11 @@ const props = defineProps<{
 }>()
 
 const isWinner = computed(() => props.variant === 'WINNER')
+
+const deductionLabel = computed(() => {
+  if (!isWinner.value) return '최종 차감'
+  return props.isSecondPrice ? '최종 차감 (2등가)' : '최종 차감 (하한가)'
+})
 </script>
 
 <template>
@@ -34,7 +45,7 @@ const isWinner = computed(() => props.variant === 'WINNER')
         <dd class="text-ink">{{ formatPoint(heldAmount) }}</dd>
       </div>
       <div class="flex justify-between">
-        <dt class="text-dim">{{ isWinner ? '최종 차감 (2등가)' : '최종 차감' }}</dt>
+        <dt class="text-dim">{{ deductionLabel }}</dt>
         <dd :class="isWinner ? 'text-terra-d' : 'text-ink'">
           {{ isWinner ? formatSignedPoint(-paidAmount) : formatPoint(0) }}
         </dd>
@@ -55,8 +66,11 @@ const isWinner = computed(() => props.variant === 'WINNER')
     </dl>
 
     <p class="text-dim mt-[11px] text-[11.5px] leading-relaxed">
-      <template v-if="isWinner">
+      <template v-if="isWinner && isSecondPrice">
         2등가 방식이라 최고가로 입찰해도 <b class="text-ink">2등 입찰가만</b> 지불해요.
+      </template>
+      <template v-else-if="isWinner">
+        경쟁 입찰이 없어 <b class="text-ink">하한가</b>로 낙찰됐어요.
       </template>
       <template v-else> 미낙찰 홀드는 종료 즉시 전액 풀립니다. 차감된 포인트는 없어요. </template>
     </p>

@@ -6,7 +6,7 @@
 //   ① 모드 토글 — 보는 건 언제나 자유다. 역할이 확정돼도 전환 버튼은 계속 동작한다.
 //   ② 배타 잠금 상태(`myParticipationType`) 보유 + 재접속 복원 (WS-03)
 //   ③ BID_ACCEPTED 수신 → 집계값·Vibe 갱신 (지금은 목 드라이버)
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLiveStore } from '@/stores/live'
 import { useWalletStore } from '@/stores/wallet'
@@ -77,6 +77,12 @@ function goResultDetail() {
   router.push({ name: reveal.detailRouteName.value, params: { id: String(auctionId.value) } })
 }
 
+/** 강제 종료 — 방송이 사라졌으므로 이 방에 남는 선택지 자체가 없다 */
+function goRoomList() {
+  reveal.dismiss()
+  router.push({ name: 'room-list' })
+}
+
 // 방 정보 — 하한가(`auction_room.reserve_price`)는 입찰 검증의 1단계 기준값이다.
 const currentRoom = computed(() => room.rooms.find((r) => r.id === auctionId.value))
 const reservePrice = computed(() => currentRoom.value?.startPrice ?? 30_000)
@@ -93,6 +99,17 @@ function applyBidAccepted(event: BidAcceptedEvent) {
   // vibeFeed는 live 스토어에 이미 있는 필드다 (BID-04). 화면이 길게 붙들지 않도록 최근 것만 남긴다.
   live.vibeFeed = [...live.vibeFeed, event.data.vibeMessage].slice(-8)
 }
+
+/**
+ * 마감되면 목 입찰 피드를 멈춘다.
+ * 도메인상 마감 뒤 입찰이 들어올 수 없을뿐더러, `bidCount`가 계속 갱신되면
+ * 오버레이의 집계 카운트업이 갱신될 때마다 0부터 다시 올라가 연출 내내 숫자가 튄다.
+ */
+watch(auctionEnded, (ended) => {
+  if (!ended) return
+  stopFeed?.()
+  stopFeed = null
+})
 
 onMounted(async () => {
   if (!wallet.loaded) wallet.loadWallet()
@@ -275,7 +292,10 @@ function onBack() {
     :final-price="revealFinalPrice"
     :highest-bid-amount="revealHighestBid"
     :reason-text="revealReasonText"
+    :reserve-price="reservePrice"
+    :my-hold-amount="live.myBid"
     @close="reveal.dismiss()"
+    @leave="goRoomList"
     @detail="goResultDetail"
   />
 </template>

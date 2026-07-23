@@ -82,29 +82,40 @@ function soldResult(auctionId: number, viewerRole: ResultViewerRole): SoldAuctio
   return { ...base, mySettlement: null, bids: ledger(null) }
 }
 
-/** 와이어프레임 NOSALE 맵 — 정산 결과는 셋 다 같고 "왜 끝났는지"와 그 뒤 안내만 갈린다 */
+/**
+ * 와이어프레임 NOSALE 맵 — 정산 결과는 셋 다 같고 "왜 끝났는지"와 그 뒤 안내만 갈린다.
+ *
+ * `holdReleaseAmount`·`predictionRefundAmount`는 **조회자 본인 금액**이다 — 디자인 원본의
+ * `61,000P`가 원장 3위 행이자 결과 화면의 "홀드된 내 입찰가"와 같은 값이고, 원본은 집계값에는
+ * 반드시 인원 라벨("참여 50명")을 붙이는데 이 카드에는 없다.
+ *
+ * 따라서 한 픽스처에 홀드와 예측 환불이 **동시에** 잡히면 안 된다 —
+ * 입찰과 예측은 배타적이라(AGENTS.md 규칙 7) 한 사람은 둘 중 하나로만 참여한다.
+ * 역할도 금액에 맞춰 둔다(홀드가 있으면 입찰자, 환불이 있으면 예측자).
+ */
 function noSaleResult(auctionId: number, reason: NoSaleReason): NoSaleAuctionResult {
   const byReason: Record<NoSaleReason, Omit<NoSaleAuctionResult, 'auctionId' | 'resultType'>> = {
+    // 입찰이 한 건도 없었던 방 — 조회자는 예측만 걸었다
     NO_BID: {
-      viewerRole: 'SPECTATOR',
+      viewerRole: 'PREDICTOR',
       message: '낙찰 없이 종료됐어요',
       holdReleaseAmount: 0,
       predictionRefundAmount: 300,
       canRelist: true,
     },
     HOST_LEFT: {
-      viewerRole: 'SPECTATOR',
+      viewerRole: 'LOSING_BIDDER',
       message: '판매자 이탈로 종료됐어요',
       holdReleaseAmount: 61_000,
-      predictionRefundAmount: 300,
+      predictionRefundAmount: 0,
       canRelist: true,
     },
     // 제재 검토 중인 상품을 그 자리에서 다시 올리게 두면 안내와 모순된다 — 재등록 CTA를 숨긴다
     FORCED: {
-      viewerRole: 'SPECTATOR',
+      viewerRole: 'LOSING_BIDDER',
       message: '운영팀이 방송을 종료했어요',
       holdReleaseAmount: 45_000,
-      predictionRefundAmount: 300,
+      predictionRefundAmount: 0,
       canRelist: false,
     },
   }

@@ -52,12 +52,18 @@ const REASON_COPY: Record<
     badge: '강제 종료',
     badgeClass: 'bg-terra',
     head: '운영팀이 방송을 종료했어요',
-    detail: '접수된 신고를 확인해 방송을 종료했어요',
+    // 하단 "운영 검토 결과 안내" 박스와 같은 문장을 쓰면 한 화면에 같은 말이 두 번 나온다
+    detail: '신고가 누적되어 부적절한 방송으로 확인됐어요',
   },
 }
 
 const reason = computed<NoSaleReason>(() => result.value?.resultType ?? 'NO_BID')
-const copy = computed(() => REASON_COPY[reason.value])
+/**
+ * `resultType` 값 목록은 아직 서버 확인 전이고, DEAL-09 강제 종료는 WS에서 `AUCTION_CANCELED`인데
+ * REST `NoSaleReason`에는 대응 값이 없다. 유니온 밖 값이 오면 인덱싱이 `undefined`가 되어
+ * 템플릿의 `copy.badgeClass`에서 화면 전체가 죽으므로 기본 사유로 떨어뜨린다.
+ */
+const copy = computed(() => REASON_COPY[reason.value] ?? REASON_COPY.NO_BID)
 const isForced = computed(() => reason.value === 'FORCED')
 
 const currentRoom = computed(() => room.rooms.find((entry) => entry.id === auctionId.value))
@@ -74,6 +80,13 @@ const detailText = computed(() => {
 
 const holdReleaseAmount = computed(() => result.value?.holdReleaseAmount ?? 0)
 const hasHold = computed(() => holdReleaseAmount.value > 0)
+
+/**
+ * 예측 환불 카드는 **실제로 건 사람에게만** 보여 준다.
+ * 예측에 참여하지 않았으면 "전액 환불 +0BP"는 사실이 아니라 빈 카드일 뿐이다.
+ */
+const predictionRefundAmount = computed(() => result.value?.predictionRefundAmount ?? 0)
+const hasRefund = computed(() => predictionRefundAmount.value > 0)
 
 /**
  * 재등록 CTA. 명세는 "판매자에게만 재등록 가능 여부를 제공한다"고만 하고
@@ -164,7 +177,7 @@ function goRelist() {
           </div>
         </div>
 
-        <div class="mt-4 grid gap-3.5 sm:grid-cols-2">
+        <div class="mt-4 grid gap-3.5" :class="hasRefund && 'sm:grid-cols-2'">
           <!-- 포인트 정산 — 낙찰이 없으므로 차감은 항상 0이다 -->
           <section
             class="border-line bg-surface rounded-[16px] border p-[18px]"
@@ -199,7 +212,11 @@ function goRelist() {
           </section>
 
           <!-- 예측 베팅 — 낙찰가가 없어 판정 불가 → 전액 환불 (PRED-03 §REFUNDED) -->
-          <PredictionBandChart variant="refund" :refund-amount="result.predictionRefundAmount" />
+          <PredictionBandChart
+            v-if="hasRefund"
+            variant="refund"
+            :refund-amount="predictionRefundAmount"
+          />
         </div>
 
         <div class="mt-5 flex flex-wrap items-center gap-2.5">
