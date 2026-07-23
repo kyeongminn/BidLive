@@ -54,7 +54,9 @@
 - 커밋 전 `npm run lint`와 `npm run build`(vue-tsc 타입체크 포함)가 통과해야 한다.
   서식은 `npm run format`으로 맞춘다 (CI가 `format:check`·`lint`·`build`를 모두 검사한다).
 - 커밋 메시지에 AI co-author 트레일러를 넣지 않는다. **PR 본문에도 AI 생성 표기를 넣지 않는다.**
-- 기능 브랜치는 `dev`를 base로 PR을 만든다. `main`은 데모 가능한 안정 상태로 두고 `dev`에서 주기적으로 머지한다.
+- 기능 브랜치는 `dev`를 base로 MR을 만든다. `master`는 데모 가능한 안정 상태로 두고 `dev`에서 주기적으로 머지한다.
+  모노레포지만 통합 브랜치는 **`dev` 하나뿐이다** — 영역별(`dev/frontend` 등)로 쪼개지 않는다.
+  git 브랜치는 레포 전체 단위라 쪼개면 각 브랜치가 상대 영역의 낡은 사본을 안고 가게 된다.
 
 ## 도메인 용어 (기능 ID)
 
