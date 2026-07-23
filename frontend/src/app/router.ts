@@ -34,6 +34,14 @@ const router = createRouter({
       component: () => import('@/features/result/ResultView.vue'),
     },
     {
+      // DEAL-08 유찰·강제 종료 안내(S-12). 결과와 별도 라우트다 —
+      // 낙찰자·미낙찰자가 없어 역할 분기 자체가 없고 정산 카드 구성도 다르다 (docs/02 「라우트 설계 판단」).
+      // 두 화면은 서로의 결과를 받으면 상대 라우트로 replace한다.
+      path: '/rooms/:id/nosale',
+      name: 'nosale',
+      component: () => import('@/features/result/NoSaleView.vue'),
+    },
+    {
       path: '/wallet',
       name: 'wallet',
       component: () => import('@/features/wallet/WalletView.vue'),

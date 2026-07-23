@@ -49,8 +49,17 @@ export interface ExtendAuctionResponse {
 
 // ── 입찰 흐름 (BID-08) ──
 
+/**
+ * 본인 행을 가리키는 `bidderLabel` 값.
+ *
+ * 화면 여러 곳이 이 문자열로 "내 입찰"을 골라내고, 그중 하나는 정산 카드의 홀드 금액으로
+ * 직결된다. 리터럴을 흩어 두면 서버가 표기를 바꿨을 때 타입 에러 없이 금액만 조용히 틀리므로
+ * 한 곳에서만 정의한다.
+ */
+export const MY_BID_LABEL = '나'
+
 export interface MaskedBidEntry {
-  /** 서버가 마스킹한 라벨. 본인 행은 `"나"`로 내려온다 */
+  /** 서버가 마스킹한 라벨. 본인 행은 `MY_BID_LABEL`로 내려온다 */
   bidderLabel: string
   amount: number
   submittedAt: IsoDateTime

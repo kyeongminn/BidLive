@@ -1,6 +1,394 @@
+<script setup lang="ts">
+// DEAL-06·DEAL-08 낙찰 결과 화면 (S15P11A704-67 · 68). 디자인 원본 `data-screen="result"`.
+//
+// 이 화면이 지는 책임은 넷이다.
+//   ① `viewerRole` 4분기 렌더 — 역할은 **서버가 판정하는 사실**이라 쿼리로 지정할 수 없다(docs/02).
+//   ② 낙찰자 정산 카드 — 홀드(내 입찰가) → 2등가 차감 → 차액 즉시 복구
+//   ③ 전체 입찰 원장 — 전원 마스킹, 본인 행만 "나", 2등가 행 강조 (AGENTS.md 규칙 6)
+//   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 (규칙 7, 신 설계)
+//
+// 유찰·강제 종료는 역할 분기 자체가 없고 정산 카드 구성도 달라 별도 라우트다(docs/02) —
+// 결과가 `SOLD`가 아니면 `/rooms/:id/nosale`로 넘긴다.
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { formatAmount, formatPoint } from '@/shared/lib/point'
+import { useRoomStore } from '@/stores/room'
+import { MY_BID_LABEL } from '@/shared/api/bids'
+import { isSoldResult, type ResultViewerRole, type SoldAuctionResult } from '@/shared/api/results'
+import type { PredictionBandResult } from '@/shared/api/predictions'
+import type { MyPredictionFixture } from '@/mocks/resultFixtures'
+import MyPredictionCard from './MyPredictionCard.vue'
+import PredictionBandChart from './PredictionBandChart.vue'
+import ResultBidLedger from './ResultBidLedger.vue'
+import ResultSettlementCard from './ResultSettlementCard.vue'
+import { useCountUp } from './useCountUp'
+import {
+  isResultNotReady,
+  loadAuctionResult,
+  loadMyPrediction,
+  loadPredictionResults,
+} from './resultSource'
+
+const route = useRoute()
+const router = useRouter()
+const room = useRoomStore()
+
+const auctionId = computed(() => Number(route.params.id) || 0)
+
+const result = ref<SoldAuctionResult | null>(null)
+const loading = ref(true)
+/** 결과 확정 전에는 조회 자체가 막힌다 (명세 「경매 결과 조회」 §규칙) */
+const notReady = ref(false)
+const errorText = ref('')
+
+const bands = ref<PredictionBandResult[]>([])
+const bandsLoading = ref(false)
+const bandsError = ref('')
+const myPrediction = ref<MyPredictionFixture | null>(null)
+
+// ── 역할 분기 ──
+
+const viewerRole = computed<ResultViewerRole>(() => result.value?.viewerRole ?? 'SPECTATOR')
+const isWinner = computed(() => viewerRole.value === 'WINNER')
+const isLosingBidder = computed(() => viewerRole.value === 'LOSING_BIDDER')
+const isPredictor = computed(() => viewerRole.value === 'PREDICTOR')
+
+const ROLE_BADGE: Record<ResultViewerRole, { text: string; className: string }> = {
+  WINNER: { text: '낙찰 완료', className: 'bg-success' },
+  LOSING_BIDDER: { text: '입찰 마감', className: 'bg-slate' },
+  PREDICTOR: { text: '예측 결과 공개', className: 'bg-slate' },
+  SPECTATOR: { text: '방송 종료', className: 'bg-faint' },
+}
+
+/**
+ * `viewerRole` 값 목록은 아직 서버 확인 전이다(`shared/api/results.ts` 주석).
+ * 유니온 밖 문자열이 오면 인덱싱이 `undefined`가 되고 템플릿의 `badge.className`에서
+ * 화면 전체가 죽으므로, 모르는 값은 관전자로 떨어뜨린다.
+ */
+const badge = computed(() => ROLE_BADGE[viewerRole.value] ?? ROLE_BADGE.SPECTATOR)
+
+/** 낙찰자 아바타 이니셜. 라벨은 이미 서버가 마스킹한 값이라 첫 글자만 써도 새로 드러나는 게 없다 */
+const winnerInitial = computed(() => result.value?.winnerLabel.trim().charAt(0) ?? '')
+
+/** 단독 입찰이면 낙찰가가 2등가가 아니라 하한가로 결정된다 — 문구가 갈린다 */
+const isSecondPrice = computed(() => result.value?.priceDecisionType === 'SECOND_PRICE')
+
+const finalPriceLabel = computed(() => {
+  const basis = isSecondPrice.value ? '2등 입찰가' : '하한가'
+  return isWinner.value ? `내가 지불한 금액 (${basis})` : `최종 낙찰가 (${basis} 지불)`
+})
+
+// ── 금액 ──
+
+const finalPrice = computed(() => result.value?.finalPrice ?? 0)
+const displayedPrice = useCountUp(() => finalPrice.value, { durationMs: 1000, delayMs: 200 })
+
+/** 원장 1위 = 최고 입찰가. 낙찰가(2등가)와 다르다는 것이 비크리의 요점이다 */
+const highestBidAmount = computed(() => {
+  const amounts = (result.value?.bids ?? []).map((bid) => bid.amount)
+  return amounts.length > 0 ? Math.max(...amounts) : null
+})
+
+/** 홀드된 내 입찰가 — 응답의 `mySettlement`에는 없고 마스킹 원장의 `"나"` 행이 유일한 출처다 */
+const myBidAmount = computed(
+  () => result.value?.bids.find((bid) => bid.bidderLabel === MY_BID_LABEL)?.amount ?? null,
+)
+
+const myRank = computed(() => {
+  const sorted = [...(result.value?.bids ?? [])].sort(
+    (a, b) => b.amount - a.amount || Date.parse(a.submittedAt) - Date.parse(b.submittedAt),
+  )
+  const index = sorted.findIndex((bid) => bid.bidderLabel === MY_BID_LABEL)
+  return index >= 0 ? { rank: index + 1, total: sorted.length } : null
+})
+
+const settlement = computed(() => {
+  const my = result.value?.mySettlement
+  if (my === null || my === undefined) return null
+
+  if (isWinner.value) {
+    const paid = my.paidAmount ?? finalPrice.value
+    const held = myBidAmount.value ?? paid + (my.releasedAmount ?? 0)
+    return {
+      variant: 'WINNER' as const,
+      heldAmount: held,
+      paidAmount: paid,
+      restoredAmount: my.releasedAmount ?? Math.max(0, held - paid),
+    }
+  }
+  if (isLosingBidder.value) {
+    const released = my.releasedAmount ?? myBidAmount.value ?? 0
+    return {
+      variant: 'LOSING_BIDDER' as const,
+      heldAmount: myBidAmount.value ?? released,
+      paidAmount: 0,
+      restoredAmount: released,
+    }
+  }
+  return null
+})
+
+const roomTitle = computed(
+  () => room.rooms.find((entry) => entry.id === auctionId.value)?.title ?? '경매 결과',
+)
+
+// ── 로드 ──
+
+async function loadBands() {
+  bandsLoading.value = true
+  bandsError.value = ''
+  try {
+    // PRED-02는 종료 + 예측 정산 완료 후에만 열린다. 화면당 1회만 부른다(폴링 금지).
+    const response = await loadPredictionResults(auctionId.value)
+    bands.value = response.bands
+  } catch (error) {
+    bandsError.value = isResultNotReady(error)
+      ? '예측 정산이 끝나면 밴드별 결과가 공개돼요.'
+      : '예측 결과를 불러오지 못했어요.'
+  } finally {
+    bandsLoading.value = false
+  }
+}
+
+async function load() {
+  loading.value = true
+  notReady.value = false
+  errorText.value = ''
+  try {
+    const response = await loadAuctionResult(auctionId.value)
+    if (!isSoldResult(response)) {
+      // 유찰·강제 종료는 별도 화면이다 — 뒤로가기로 다시 여기 오지 않게 replace
+      await router.replace({ name: 'nosale', params: { id: String(auctionId.value) } })
+      return
+    }
+    result.value = response
+    void loadBands()
+    if (response.viewerRole === 'PREDICTOR') {
+      myPrediction.value = await loadMyPrediction()
+    }
+  } catch (error) {
+    if (isResultNotReady(error)) notReady.value = true
+    else errorText.value = '결과를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(() => {
+  if (!room.loaded) room.loadRooms()
+  void load()
+})
+
+function goRoomList() {
+  router.push({ name: 'room-list' })
+}
+
+/**
+ * DEAL-07 배송지 입력.
+ * 와이어프레임은 이 자리에서 모달을 열지만 배송 플로우는 이 이슈 범위 밖이라
+ * 지금은 마이페이지 "지금 할 일"로 넘긴다 — 에스크로 전이가 거기서 이어진다(docs/02).
+ */
+function goShipping() {
+  router.push({ name: 'my-page' })
+}
+</script>
+
 <template>
-  <main class="min-h-screen p-8">
-    <h1 class="text-2xl font-bold">경매 결과</h1>
-    <p class="text-dim mt-2">구현 예정 — 입찰 내역(마스킹) · 베팅 구간 비율 공개 (FE1)</p>
+  <main class="bg-cream min-h-dvh px-4 py-8 lg:px-8">
+    <div class="mx-auto w-full max-w-[1100px]">
+      <!-- 로딩 -->
+      <p v-if="loading" class="text-dim py-20 text-center text-[14px]" role="status">
+        결과를 불러오는 중…
+      </p>
+
+      <!-- 결과 확정 전 — 조회 자체가 막힌다. 폴링하지 않고 사용자가 다시 확인하게 둔다 -->
+      <section
+        v-else-if="notReady"
+        class="border-line bg-surface mx-auto max-w-[520px] rounded-[16px] border p-8 text-center"
+      >
+        <h1 class="text-ink text-[20px] font-semibold">아직 집계 중이에요</h1>
+        <p class="text-dim mt-2.5 text-[13px] leading-relaxed">
+          2등가 판정과 포인트 정산이 끝나면 결과가 공개돼요. 잠시 후 다시 확인해 주세요.
+        </p>
+        <div class="mt-5 flex justify-center gap-2">
+          <button
+            type="button"
+            class="border-line text-dim bg-surface hover:bg-cream rounded-[10px] border px-4 py-2.5 text-[13px] font-medium transition motion-reduce:transition-none"
+            @click="goRoomList"
+          >
+            다른 방송 보러 가기
+          </button>
+          <button
+            type="button"
+            class="bg-terra hover:bg-terra-d rounded-[10px] px-4 py-2.5 text-[13px] font-bold text-white transition motion-reduce:transition-none"
+            @click="load"
+          >
+            다시 확인
+          </button>
+        </div>
+      </section>
+
+      <!-- 조회 실패 -->
+      <section
+        v-else-if="errorText !== '' || result === null"
+        class="border-line bg-surface mx-auto max-w-[520px] rounded-[16px] border p-8 text-center"
+      >
+        <p class="text-ink text-[15px] font-semibold" role="alert">
+          {{ errorText || '결과를 찾을 수 없어요.' }}
+        </p>
+        <button
+          type="button"
+          class="bg-terra hover:bg-terra-d mt-5 rounded-[10px] px-4 py-2.5 text-[13px] font-bold text-white transition motion-reduce:transition-none"
+          @click="load"
+        >
+          다시 시도
+        </button>
+      </section>
+
+      <template v-else>
+        <!-- 헤더 -->
+        <header class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <span
+              class="inline-block rounded-full px-3 py-1 text-[12px] font-semibold text-white"
+              :class="badge.className"
+              >{{ badge.text }}</span
+            >
+            <h1 class="text-ink mt-2 text-[30px] leading-tight font-semibold">{{ roomTitle }}</h1>
+          </div>
+        </header>
+
+        <div class="mt-5 grid gap-4 lg:grid-cols-[1.1fr_1fr]">
+          <!-- ── 낙찰 요약 ── -->
+          <section class="border-line bg-surface overflow-hidden rounded-[16px] border">
+            <!-- LIVE-04 낙찰 순간 스냅샷 자리. 캡처 URL이 결과 응답에 없어 지금은 플레이스홀더다 -->
+            <div class="bg-stage relative flex h-[190px] items-center justify-center">
+              <span
+                class="text-on-dark-dim absolute bottom-3 left-3 rounded-full bg-white/10 px-3 py-1 text-[11px] backdrop-blur-sm"
+                >낙찰 순간 스냅샷</span
+              >
+              <span class="text-on-dark-dim text-[13px]">스냅샷 준비 중</span>
+            </div>
+
+            <div class="p-5">
+              <div class="flex items-center gap-2.5">
+                <!-- 디자인 원본: 본인이면 이니셜 아바타, 타인이면 익명 아이콘 -->
+                <div
+                  class="flex h-9 w-9 flex-none items-center justify-center rounded-full text-[13px] font-semibold"
+                  :class="isWinner ? 'bg-terra-tint text-terra-tint-text' : 'bg-line text-faint'"
+                  aria-hidden="true"
+                >
+                  <span v-if="isWinner">{{ winnerInitial }}</span>
+                  <svg
+                    v-else
+                    class="h-[18px] w-[18px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="12" cy="8" r="3.4" />
+                    <path d="M5 20c0-3.6 3.1-5.6 7-5.6s7 2 7 5.6" />
+                  </svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <p class="text-dim text-[12px]">낙찰자</p>
+                  <p class="text-ink truncate text-[17px] font-semibold tabular-nums">
+                    {{ result.winnerLabel
+                    }}<span v-if="isWinner" class="text-success ml-1.5 text-[12px] font-semibold"
+                      >· 나</span
+                    >
+                  </p>
+                </div>
+                <div v-if="isLosingBidder && myRank !== null" class="flex-none text-right">
+                  <p class="text-dim text-[11.5px]">내 순위</p>
+                  <p class="text-ink text-[17px] font-semibold tabular-nums">
+                    {{ myRank.rank }}위
+                    <span class="text-dim text-[12px]">/ {{ formatAmount(myRank.total) }}명</span>
+                  </p>
+                </div>
+              </div>
+
+              <div
+                class="bg-terra-tint mt-4 flex items-baseline justify-between gap-3 rounded-xl px-4 py-3.5"
+              >
+                <div class="min-w-0">
+                  <p class="text-terra-tint-text text-[12px]">{{ finalPriceLabel }}</p>
+                  <p class="text-terra text-[36px] leading-tight font-semibold tabular-nums">
+                    {{ formatPoint(displayedPrice) }}
+                  </p>
+                </div>
+                <div
+                  v-if="highestBidAmount !== null"
+                  class="text-dim flex-none text-right text-[12px]"
+                >
+                  최고 입찰<br /><b class="text-ink text-[14px] tabular-nums">{{
+                    formatPoint(highestBidAmount)
+                  }}</b>
+                </div>
+              </div>
+
+              <div class="mt-3.5 flex gap-2">
+                <button
+                  v-if="isWinner"
+                  type="button"
+                  class="bg-terra hover:bg-terra-d flex-1 rounded-[10px] px-3 py-2.5 text-[13px] font-bold text-white transition motion-reduce:transition-none"
+                  @click="goShipping"
+                >
+                  배송 정보 입력하기
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="border-line text-ink bg-surface hover:bg-cream flex-1 rounded-[10px] border px-3 py-2.5 text-[13px] font-medium transition motion-reduce:transition-none"
+                  @click="goRoomList"
+                >
+                  다른 방송 보러 가기 →
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ── 정산 · 예측 카드 ── -->
+          <div class="flex flex-col gap-3.5">
+            <ResultSettlementCard
+              v-if="settlement !== null"
+              :variant="settlement.variant"
+              :is-second-price="isSecondPrice"
+              :held-amount="settlement.heldAmount"
+              :paid-amount="settlement.paidAmount"
+              :restored-amount="settlement.restoredAmount"
+            />
+
+            <MyPredictionCard
+              v-if="isPredictor && myPrediction !== null"
+              :predicted-price="myPrediction.predictedPrice"
+              :stake-amount="myPrediction.stakeAmount"
+              :final-price="finalPrice"
+            />
+
+            <!-- 예측자인데 내 예측 값을 못 받았을 때 (조회 API 미확정) -->
+            <p
+              v-else-if="isPredictor"
+              class="border-line bg-surface text-dim rounded-[16px] border p-[18px] text-[12.5px] leading-relaxed"
+            >
+              내 예측 결과는 정산이 반영된 뒤 베팅 포인트 내역에서 확인할 수 있어요.
+            </p>
+
+            <PredictionBandChart :bands="bands" :loading="bandsLoading" :error-text="bandsError" />
+          </div>
+        </div>
+
+        <div class="mt-4">
+          <ResultBidLedger
+            :bids="result.bids"
+            :final-price="result.finalPrice"
+            :is-second-price="isSecondPrice"
+          />
+        </div>
+      </template>
+    </div>
   </main>
 </template>
