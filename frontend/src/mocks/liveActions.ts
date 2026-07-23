@@ -6,6 +6,7 @@
 
 import type { BidResult } from '@/features/bid/api'
 import type { PredictionResult } from '@/features/prediction/api'
+import type { RealtimeState } from '@/features/bid/realtimeState'
 
 /** 네트워크 왕복 흉내 — 제출 중 상태(pending)가 화면에서 보이게 하는 최소 지연 */
 function delay(ms: number): Promise<void> {
@@ -49,5 +50,29 @@ export async function mockSubmitPrediction(
     stakeAmount,
     status: 'PLACED',
     submittedAt: new Date().toISOString(),
+  }
+}
+
+/**
+ * WS-03 재접속 스냅샷 목 응답.
+ * `myParticipationType`은 `NONE`으로 둔다 — 목 화면은 "구경 중"에서 시작해야
+ * 첫 액션으로 역할이 확정되는 흐름(§4-1)을 그대로 시연할 수 있다.
+ */
+export async function mockRealtimeState(): Promise<RealtimeState> {
+  await delay(120)
+  const endAt = new Date(Date.now() + 4 * 60_000 + 12_000)
+  return {
+    stateVersion: 184,
+    auctionStatus: 'OPEN',
+    endAt: endAt.toISOString(),
+    remainingSeconds: 252,
+    extendCount: 1,
+    bidCount: 12,
+    bidParticipantCount: 9,
+    viewerCount: 24,
+    myBidAmount: null,
+    myParticipationType: 'NONE',
+    pinnedNotice: null,
+    amIMuted: false,
   }
 }
