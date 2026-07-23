@@ -5,6 +5,7 @@
 // 목이 만든 값이라도 **명세에 없는 필드를 지어내지 않는다** — 붙일 때 계약이 어긋나기 때문이다.
 
 import type { BidResult } from '@/features/bid/api'
+import type { PredictionResult } from '@/features/prediction/api'
 
 /** 네트워크 왕복 흉내 — 제출 중 상태(pending)가 화면에서 보이게 하는 최소 지연 */
 function delay(ms: number): Promise<void> {
@@ -30,6 +31,23 @@ export async function mockSubmitBid(
     additionalHoldAmount,
     totalHeldAmount: amount,
     availableBalance: availableBalance - additionalHoldAmount,
+    submittedAt: new Date().toISOString(),
+  }
+}
+
+/** PRED-01 목 응답. 방당 1회뿐이므로(`prediction.auction_participant_id` UNIQUE) 재제출 흐름은 없다. */
+export async function mockSubmitPrediction(
+  auctionId: number,
+  predictedPrice: number,
+  stakeAmount: number,
+): Promise<PredictionResult> {
+  await delay(320)
+  return {
+    predictionId: Date.now(),
+    auctionId,
+    predictedPrice,
+    stakeAmount,
+    status: 'PLACED',
     submittedAt: new Date().toISOString(),
   }
 }
