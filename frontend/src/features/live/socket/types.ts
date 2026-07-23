@@ -135,6 +135,11 @@ export interface PredictionSettledData {
 }
 export type PredictionSettledEvent = SocketEvent<'PREDICTION_SETTLED', PredictionSettledData>
 
+// ⚠️ 아래 두 가지는 이 토픽으로 오지만 명세 미확정이라 정의하지 않는다 — §6-8 BE 확정 대기:
+//   1) BID-10 집계중(SETTLING) 상태: destination·설명만 있고 type 문자열이 명세에 없다.
+//   2) stateVersion: 상태 변경 이벤트가 실어야 하는 값이지만 아직 각 data에 없다.
+//      §6-5 재접속 버퍼 재생에서 event.stateVersion <= snapshot.stateVersion 폐기 판정의 전제라,
+//      확정되면 각 *Data에 필드를 추가한다.
 /** 메인 토픽으로 오는 모든 이벤트의 판별 유니온 — 핸들러가 `event.type`으로 좁힌다 */
 export type AuctionTopicEvent =
   | TimeSyncEvent
@@ -182,7 +187,9 @@ export interface NoticeData {
   messageId: Id | null
   content: string | null
 }
-export type NoticeEvent = SocketEvent<string, NoticeData> // type이 'NOTICE_'로 시작
+// 판별자를 살리려 템플릿 리터럴을 쓴다 — TType이 `string`이면 유니온에서 좁혀지지 않아
+// 채팅 토픽에서 CHAT_MESSAGE와 섞인다(리뷰 반영). 이제 'NOTICE_' 프리픽스가 타입으로 강제된다.
+export type NoticeEvent = SocketEvent<`NOTICE_${string}`, NoticeData>
 
 // ─────────────────────────────────────────────────────────────
 // 질문 큐 토픽  /topic/auctions/{auctionId}/questions   (CHAT-06)
@@ -237,9 +244,5 @@ export interface WsErrorData {
   code: string
   message: string | null
 }
+// ⚠️ 타입명 'ERROR'도 명세에 없는 FE 가정이다(필드뿐 아니라 이름까지) — BE 확정 시 교체.
 export type WsErrorEvent = SocketEvent<'ERROR', WsErrorData>
-
-// ─────────────────────────────────────────────────────────────
-// 참여 역할 재수출 — 스냅샷 복원(WS-03)에서 쓰는 값. 정의 원본은 participation.ts
-// ─────────────────────────────────────────────────────────────
-export type { ParticipationType } from '@/shared/lib/participation'
