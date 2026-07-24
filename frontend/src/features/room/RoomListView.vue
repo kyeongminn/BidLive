@@ -52,7 +52,8 @@ function openRoom(room: Room) {
 </script>
 
 <template>
-  <main class="bg-cream min-h-screen">
+  <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
+  <main class="bg-cream min-h-[calc(100dvh-var(--header-h))]">
     <div class="mx-auto max-w-7xl px-6 py-10">
       <!-- 헤더 + 검색바 (검색은 UI만, 동작 미구현) -->
       <div class="flex flex-wrap items-end justify-between gap-4">

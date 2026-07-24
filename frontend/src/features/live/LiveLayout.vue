@@ -31,7 +31,10 @@ const { display, urgent } = useCountdown(() => live.endsAt, {
 
 <template>
   <!-- 데스크톱: 디자인 live-wrap(스테이지 + 344px 레일, 화면 고정) / 모바일: 세로 스택 페이지 스크롤 -->
-  <div class="bg-cream min-h-dvh lg:h-dvh lg:overflow-hidden">
+  <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
+  <div
+    class="bg-cream min-h-[calc(100dvh-var(--header-h))] lg:h-[calc(100dvh-var(--header-h))] lg:overflow-hidden"
+  >
     <div class="flex flex-col gap-3.5 p-3 lg:h-full lg:flex-row lg:p-[18px]">
       <!-- ── 스테이지 (시네마틱 다크) — #video 슬롯 + 헤더 오버레이 ── -->
       <div class="min-w-0 lg:min-h-0 lg:flex-1">
