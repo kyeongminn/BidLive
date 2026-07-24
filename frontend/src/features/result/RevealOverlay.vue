@@ -12,7 +12,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { fireConfetti } from './confetti'
-import { useCountUp } from './useCountUp'
+import { useCountUp } from '@/shared/lib/useCountUp'
 import type { RevealPhase } from './revealState'
 
 const props = withDefaults(

@@ -21,7 +21,7 @@ import MyPredictionCard from './MyPredictionCard.vue'
 import PredictionBandChart from './PredictionBandChart.vue'
 import ResultBidLedger from './ResultBidLedger.vue'
 import ResultSettlementCard from './ResultSettlementCard.vue'
-import { useCountUp } from './useCountUp'
+import { useCountUp } from '@/shared/lib/useCountUp'
 import {
   isResultNotReady,
   loadAuctionResult,
