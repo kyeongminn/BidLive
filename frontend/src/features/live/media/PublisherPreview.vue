@@ -1,0 +1,164 @@
+<script setup lang="ts">
+// 송출 미리보기 서브컴포넌트 (S15P11A704-211) — 진행 콘솔 ④ (docs/03 §2-1).
+//
+// 콘솔 화면은 FE1이 만들고, 이 송출 프리뷰 블록만 FE2가 제공해 FE1이 꽂는다(#video 슬롯과 같은 패턴).
+// 프리뷰는 **로컬 카메라**(OpenVidu initPublisher = getUserMedia)라 미디어 서버 없이도 동작한다 —
+// 실제 방송(session.publish)은 판매자 "방송 시작"(FE1 콘솔) 흐름에서 이 publisher를 넘겨 붙이는 후속 작업이다.
+//
+// ⚠️ SDK(값)는 동적 import(목 모드/초기 번들에서 제외, 210·208 패턴). 카메라 권한 거부·부재 시 플레이스홀더로 폴백.
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { OpenVidu, Publisher } from 'openvidu-browser'
+
+type PreviewStatus = 'starting' | 'ready' | 'denied'
+const status = ref<PreviewStatus>('starting')
+const cameraOn = ref(true)
+const micOn = ref(true)
+
+const videoRef = ref<HTMLVideoElement | null>(null)
+let ov: OpenVidu | null = null
+let publisher: Publisher | null = null
+let disposed = false
+
+const overlayText = computed(() => {
+  if (status.value === 'starting') return '카메라 준비 중…'
+  if (status.value === 'denied') return '카메라를 사용할 수 없어요 — 권한을 허용해 주세요'
+  return '' // ready
+})
+
+async function startPreview(): Promise<void> {
+  status.value = 'starting'
+  try {
+    const { OpenVidu } = await import('openvidu-browser')
+    if (disposed) return
+    ov = new OpenVidu()
+    // targetElement 없이 로컬 publisher 생성 → 세션 연결 없이 카메라 프리뷰만(getUserMedia)
+    publisher = await ov.initPublisherAsync(undefined, {
+      publishAudio: micOn.value,
+      publishVideo: cameraOn.value,
+      resolution: '640x480',
+      mirror: true,
+    })
+    if (disposed) {
+      stopTracks()
+      return
+    }
+    if (videoRef.value) publisher.addVideoElement(videoRef.value)
+    status.value = 'ready'
+  } catch (error) {
+    // 권한 거부·카메라 부재 등 — 콘솔이 죽지 않도록 플레이스홀더로 떨어진다
+    console.warn('[live/media] 송출 프리뷰 시작 실패:', error)
+    if (!disposed) status.value = 'denied'
+  }
+}
+
+function toggleCamera(): void {
+  cameraOn.value = !cameraOn.value
+  publisher?.publishVideo(cameraOn.value)
+}
+
+function toggleMic(): void {
+  micOn.value = !micOn.value
+  publisher?.publishAudio(micOn.value)
+}
+
+/** 로컬 카메라·마이크 트랙 해제 — 세션이 없으므로 트랙을 직접 멈춰야 장치가 풀린다 */
+function stopTracks(): void {
+  publisher?.stream
+    ?.getMediaStream?.()
+    ?.getTracks()
+    .forEach((track) => track.stop())
+}
+
+onMounted(startPreview)
+
+onUnmounted(() => {
+  disposed = true
+  stopTracks()
+  publisher = null
+  ov = null
+})
+</script>
+
+<template>
+  <div class="flex flex-col gap-2">
+    <!-- 프리뷰 박스 (다크 스테이지) -->
+    <div class="bg-stage relative aspect-video w-full overflow-hidden rounded-xl">
+      <!-- 로컬 프리뷰는 반드시 muted (자기 마이크 하울링 방지) -->
+      <video
+        v-show="status === 'ready' && cameraOn"
+        ref="videoRef"
+        class="h-full w-full object-cover"
+        autoplay
+        playsinline
+        muted
+      ></video>
+      <div
+        v-if="status !== 'ready' || !cameraOn"
+        class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center"
+        role="status"
+      >
+        <svg
+          class="h-8 w-8 opacity-70"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M23 7l-6 4 6 4V7Z" />
+          <rect x="1" y="5.5" width="15" height="13" rx="2.5" />
+        </svg>
+        <p class="text-[12.5px]">
+          {{ !cameraOn && status === 'ready' ? '카메라 꺼짐' : overlayText }}
+        </p>
+      </div>
+    </div>
+
+    <!-- 카메라·마이크 토글 -->
+    <div class="flex gap-2">
+      <button
+        type="button"
+        class="border-line flex flex-1 items-center justify-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium transition-colors motion-reduce:transition-none"
+        :class="cameraOn ? 'text-ink bg-surface' : 'text-faint bg-line/40'"
+        :aria-pressed="cameraOn"
+        @click="toggleCamera"
+      >
+        <svg
+          class="h-4 w-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M23 7l-6 4 6 4V7Z" />
+          <rect x="1" y="5.5" width="15" height="13" rx="2.5" />
+        </svg>
+        카메라 {{ cameraOn ? '켜짐' : '꺼짐' }}
+      </button>
+      <button
+        type="button"
+        class="border-line flex flex-1 items-center justify-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium transition-colors motion-reduce:transition-none"
+        :class="micOn ? 'text-ink bg-surface' : 'text-faint bg-line/40'"
+        :aria-pressed="micOn"
+        @click="toggleMic"
+      >
+        <svg
+          class="h-4 w-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <rect x="9" y="2.5" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
+        마이크 {{ micOn ? '켜짐' : '꺼짐' }}
+      </button>
+    </div>
+  </div>
+</template>
