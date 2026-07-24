@@ -1,11 +1,16 @@
 <script setup lang="ts">
 // 전역 헤더 (FE1 앱셸). 와이어프레임 <header> 블록 대응 — 로고·nav·지갑 칩·인증 토글.
 // 로그인 상태(h-in)/비로그인(h-out)으로 우측 영역이 통째로 교체된다.
-// 지갑 금액·아바타는 틀 단계의 자리표시다 — PNT 연동은 후속.
+// 지갑 금액은 아직 틀 단계의 자리표시다 — PNT 연동은 후속.
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+
+// `member.nickname`은 nullable이다(온보딩 미완료). 그 상태는 가드가 /onboarding에 붙잡아
+// 헤더가 보이지 않지만, 방어적으로 물음표를 둔다.
+const avatarInitial = computed(() => auth.user?.nickname?.[0] ?? '?')
 </script>
 
 <template>
@@ -50,7 +55,7 @@ const auth = useAuthStore()
         aria-label="마이페이지"
         class="bg-terra-tint text-terra-tint-text flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold"
       >
-        준
+        {{ avatarInitial }}
       </RouterLink>
     </div>
 
