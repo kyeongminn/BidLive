@@ -4,14 +4,34 @@ import { useAuthStore } from '@/stores/auth'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'room-list', component: () => import('@/features/room/RoomListView.vue') },
-    { path: '/login', name: 'login', component: () => import('@/features/auth/LoginView.vue') },
+    // `/`는 세션에 따라 landing(비로그인)/main(로그인)이 된다 — 경로를 나누지 않는다 (docs/02).
+    { path: '/', name: 'home', component: () => import('@/features/home/HomeGate.vue') },
+    {
+      // 전체 방 목록. 이름 `room-list`는 기존 호출부(features/live 등)가 쓰므로 유지한다.
+      path: '/rooms',
+      name: 'room-list',
+      component: () => import('@/features/room/RoomListView.vue'),
+    },
+    {
+      path: '/login',
+      name: 'login',
+      component: () => import('@/features/auth/LoginView.vue'),
+      meta: { chrome: false },
+    },
+    {
+      // MEM-01 회원가입 — login과 별도 화면이다 (docs/02 라우트 표).
+      path: '/signup',
+      name: 'signup',
+      component: () => import('@/features/auth/SignupView.vue'),
+      meta: { chrome: false },
+    },
     {
       // MEM 온보딩 — 닉네임(nullable)·필수 약관 동의를 받는 게이트.
       // 약관이 개정되면 로그인한 회원도 다시 여기로 온다 (docs/04 §5.1).
       path: '/onboarding',
       name: 'onboarding',
       component: () => import('@/features/auth/OnboardingView.vue'),
+      meta: { chrome: false },
     },
     {
       path: '/rooms/new',
@@ -29,6 +49,12 @@ const router = createRouter({
       component: () => import('@/features/live/LiveView.vue'),
     },
     {
+      // 판매자 진행 콘솔. 구매자(live)와 완전히 다른 화면이라 별도 라우트다 (docs/02).
+      path: '/rooms/:id/console',
+      name: 'console',
+      component: () => import('@/features/console/ConsoleView.vue'),
+    },
+    {
       path: '/rooms/:id/result',
       name: 'result',
       component: () => import('@/features/result/ResultView.vue'),
@@ -41,10 +67,22 @@ const router = createRouter({
       name: 'nosale',
       component: () => import('@/features/result/NoSaleView.vue'),
     },
+    // PNT-02 원장. 표의 정본 경로는 /wallet/ledger이고 /wallet은 그리로 보낸다.
+    { path: '/wallet', redirect: { name: 'wallet' } },
     {
-      path: '/wallet',
+      path: '/wallet/ledger',
       name: 'wallet',
       component: () => import('@/features/wallet/WalletView.vue'),
+    },
+    {
+      path: '/wallet/charge',
+      name: 'wallet-charge',
+      component: () => import('@/features/wallet/ChargeView.vue'),
+    },
+    {
+      path: '/wallet/withdraw',
+      name: 'wallet-withdraw',
+      component: () => import('@/features/wallet/WithdrawView.vue'),
     },
     { path: '/me', name: 'my-page', component: () => import('@/features/auth/MyPageView.vue') },
   ],
@@ -59,7 +97,12 @@ router.beforeEach((to) => {
   if (to.path === '/onboarding' && !auth.isLoggedIn) {
     return { path: '/login', query: { redirect: to.query.redirect ?? '/' } }
   }
-  if (auth.needsOnboarding && to.path !== '/onboarding' && to.path !== '/login') {
+  if (
+    auth.needsOnboarding &&
+    to.path !== '/onboarding' &&
+    to.path !== '/login' &&
+    to.path !== '/signup'
+  ) {
     return { path: '/onboarding', query: { redirect: to.fullPath } }
   }
   return true
