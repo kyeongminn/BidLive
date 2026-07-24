@@ -1,24 +1,108 @@
 import { defineStore } from 'pinia'
+import type { ParticipationType } from '@/shared/lib/participation'
 
 // 오너: FE2 — 소켓(STOMP) 이벤트로 갱신되는 라이브 상태.
-// state 모양은 FE1·FE2 합의 초안이며, 실소켓 연결 시 FE2가 구체화한다.
-// FE1 화면(예측 베팅·결과)도 이 스토어를 구독하므로 구조 변경은 상호 공유 후 진행.
+//
+// state 모양은 FE1·FE2 합의(docs/03-역할-경계-합의.md §3)를 단일 소스로 하고, WS-03 스냅샷
+// (features/bid/realtimeState.ts)·소켓 이벤트(features/live/socket/types.ts)가 실어오는 값을 담는다.
+// FE1 화면(입찰·예측 패널·타이머·결과)도 구독하므로 state·action 시그니처 변경은
+// 반드시 상호 공유 후 진행한다(AGENTS.md 규칙 4).
+//
+// 이 커밋은 **state 계약만 확정**한다. connect/disconnect/sendChat 액션은 전송 계층(STOMP 클라이언트)이
+// 필요해 후속 티켓이고, placeBid는 §6-9(입찰=REST 201 동기 반환) 미해결(S15P11A704-224)이라 결론 후 반영한다.
+// state 갱신 주체는 소켓 이벤트 핸들러(features/live/socket/handlers.ts, S15P11A704-202)다.
+//
+// 초기값 규칙: 서버 스냅샷/이벤트를 아직 못 받은 값은 null로 둔다 — 0/false는 "서버가 그렇게 말함"과
+// "아직 못 받음"을 구분하지 못해 화면이 거짓값(0건 0명, 시계 동기화됨)을 사실처럼 그린다.
 
+/** 소켓 연결 상태 (WS-01) */
+export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'closed'
+
+/**
+ * 고정 공지 (CHAT-02). 갱신 주체인 NOTICE_* 이벤트(socket/types.ts `NoticeData`)의 필드형에 맞춘다 —
+ * messageId는 Id(number)|null, content는 string|null.
+ * (realtimeState.ts의 동명 타입은 messageId가 string이라 형이 달라 재사용하지 않는다 — 스냅샷 복원 시
+ *  핸들러가 변환한다, S15P11A704-202.)
+ */
+export interface PinnedNotice {
+  messageId: number | null
+  content: string | null
+}
+
+/**
+ * 채팅 메시지 (CHAT-01). 소켓 `CHAT_MESSAGE.data`(socket/types.ts)를 화면용으로 정규화한 모양이다.
+ * 발신자는 탈퇴 회원이면 null이라 렌더러가 반드시 null을 처리한다.
+ */
 export interface ChatMessage {
+  /** chat_message PK (messageId) */
   id: number
-  nickname: string
+  /** 발신자 닉네임 — 탈퇴 회원이면 null */
+  nickname: string | null
   text: string
-  isQuestion: boolean // CHAT-06 질문 채팅
+  /** CHAT-06 질문 채팅 여부 */
+  isQuestion: boolean
+  /** 멱등 처리용 — 내가 보낸 메시지가 브로드캐스트로 돌아온 것을 걸러낸다 */
+  clientMessageId: string | null
+  /** 검열 상태 — 가림 처리 조건(AI-05) */
+  moderationStatus: string | null
+  /** 삭제(검열/판매자) 여부 — docs/04 §3.7 is_deleted */
+  isDeleted: boolean
+  /** 수신 시각 (ISO 8601) — 타임스탬프 표시·재접속 병합 정렬 기준 */
+  createdAt: string
 }
 
 export const useLiveStore = defineStore('live', {
   state: () => ({
+    // ── 연결·방 ──
     roomId: null as number | null,
+    connectionStatus: 'idle' as ConnectionStatus,
+    /**
+     * WS-03 단조 증가 버전 — 재접속 시 이벤트 역전·누락 판정에 쓸 값.
+     * ⚠️ 아직 각 이벤트 data에 stateVersion이 없고(socket/types.ts §6-8) 버퍼 재생도 미구현이라,
+     * 현재는 스냅샷에서만 채워진다. null = 스냅샷 미수신 (버전 0 스냅샷과 구분).
+     */
+    stateVersion: null as number | null,
+
+    // ── 경매 상태·타이머 (BID-05) ──
+    /**
+     * 경매 진행 상태 문자열. 대기/라이브/종료는 rooms.ts의 AuctionStatus(WAITING|LIVE|ENDED)와 같은 개념이나,
+     * 스냅샷·소켓엔 SETTLING/SETTLED/NO_SALE 등 진행 세부 상태가 더 온다(목록 API 3값과 동일 개념인지
+     * S15P11A704-227 확인 대기) → 좁히지 않고 string으로 둔다.
+     */
+    auctionStatus: 'WAITING' as string,
+    // 소켓 SETTLED/NO_SALE 이벤트는 winner·finalPrice·secondHighestBidAmount·resultType을 실어오지만
+    // (socket/types.ts) 스토어엔 보관하지 않는다 — 결과 화면(FE1)이 종료 후 REST 결과 조회
+    // (DEAL-06 GET /auction-rooms/{id}/result)로 가져가 표시하고, 스토어는 상태 전이만 추적한다.
     endsAt: null as number | null, // 서버 권위 마감 시각 (epoch ms, BID-05)
-    serverOffset: 0, // 서버-클라이언트 시각 보정값
-    extensionCount: 0, // 판매자 연장 횟수 (최대 3회, BID-03)
-    myBid: null as number | null, // 비크리 — 내 입찰가만 보임 (BID-06)
-    vibeFeed: [] as string[], // "누군가 베팅 중...🔥" (BID-04)
+    /**
+     * 서버-클라이언트 시각 보정값 (ms). TIME_SYNC로만 갱신.
+     * null = TIME_SYNC 미수신 — 이때 남은 시간을 계산하면 Date.now() 단독이 되어 규칙 5 위반이므로,
+     * useCountdown이 null이면 표시를 비운다('--:--').
+     */
+    serverOffset: null as number | null,
+    extensionCount: 0, // 판매자 연장 횟수 (BID-03)
+    remainingExtensions: null as number | null, // 남은 연장 횟수 (스냅샷엔 extendCount만 → 재접속 정합은 후속)
+
+    // ── 비크리 공개 집계 (규칙 6 — 공개 허용값은 이 둘뿐) ──
+    // null = 스냅샷/이벤트 미수신. "0건 0명"을 사실로 렌더하지 않기 위함.
+    // 갱신 주체는 핸들러(handlers.ts, 202)의 BID_ACCEPTED·스냅샷이며, FE1 LiveView가 로컬 ref 대신
+    // 이 값을 읽도록 바꾸는 것은 후속 필수 작업이다(현재 LiveView는 로컬 ref 사용).
+    bidCount: null as number | null, // 누적 입찰 건수
+    participantCount: null as number | null, // 입찰 참여자 수 (고유성은 스냅샷 bidParticipantCount만 문서 보장, BID_ACCEPTED엔 명시 없음)
+    viewerCount: null as number | null, // LIVE-03 활성 STOMP 세션 수 (멀티탭 중복)
+
+    // ── 내 입찰 (BID-06) ──
+    myBid: null as number | null, // 비크리 — 내 입찰가만 보임
+    /** 배타 잠금(규칙 7) 복원 근거 — WS-03 스냅샷 myParticipationType. 첫 액션 시 확정, 이후 불변 */
+    myParticipationType: 'NONE' as ParticipationType,
+
+    // ── Vibe (BID-04) ──
+    vibeFeed: [] as string[], // "누군가 베팅 중...🔥". 상한 유지는 핸들러(202)가 한다 — 실소켓이면 무한 증가 주의
+
+    // ── 채팅 (CHAT) ──
     chat: [] as ChatMessage[],
+    pinnedNotice: null as PinnedNotice | null, // CHAT-02 고정 공지
+    muted: false, // AI-05 CHAT_MUTED (muted/mutedUntil 정합·영구제한 의미는 후속)
+    mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
   }),
 })
