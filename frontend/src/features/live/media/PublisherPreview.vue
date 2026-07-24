@@ -61,6 +61,13 @@ function toggleMic(): void {
   publisher?.publishAudio(micOn.value)
 }
 
+/** 권한 거부 후 사용자가 브라우저 설정에서 허용했을 때 재마운트 없이 복구하는 경로(리뷰 1) */
+function retry(): void {
+  stopTracks()
+  publisher = null
+  void startPreview()
+}
+
 /** 로컬 카메라·마이크 트랙 해제 — 세션이 없으므로 트랙을 직접 멈춰야 장치가 풀린다 */
 function stopTracks(): void {
   publisher?.stream
@@ -112,6 +119,14 @@ onUnmounted(() => {
         <p class="text-[12.5px]">
           {{ !cameraOn && status === 'ready' ? '카메라 꺼짐' : overlayText }}
         </p>
+        <button
+          v-if="status === 'denied'"
+          type="button"
+          class="text-on-dark rounded-full border border-white/20 px-4 py-1.5 text-[12px] font-medium transition-colors hover:bg-white/10 motion-reduce:transition-none"
+          @click="retry"
+        >
+          다시 시도
+        </button>
       </div>
     </div>
 
@@ -119,9 +134,10 @@ onUnmounted(() => {
     <div class="flex gap-2">
       <button
         type="button"
-        class="border-line flex flex-1 items-center justify-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium transition-colors motion-reduce:transition-none"
+        class="border-line flex flex-1 items-center justify-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium transition-colors disabled:opacity-50 motion-reduce:transition-none"
         :class="cameraOn ? 'text-ink bg-surface' : 'text-faint bg-line/40'"
         :aria-pressed="cameraOn"
+        :disabled="status !== 'ready'"
         @click="toggleCamera"
       >
         <svg
@@ -140,9 +156,10 @@ onUnmounted(() => {
       </button>
       <button
         type="button"
-        class="border-line flex flex-1 items-center justify-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium transition-colors motion-reduce:transition-none"
+        class="border-line flex flex-1 items-center justify-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium transition-colors disabled:opacity-50 motion-reduce:transition-none"
         :class="micOn ? 'text-ink bg-surface' : 'text-faint bg-line/40'"
         :aria-pressed="micOn"
+        :disabled="status !== 'ready'"
         @click="toggleMic"
       >
         <svg
