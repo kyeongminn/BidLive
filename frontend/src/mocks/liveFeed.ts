@@ -62,10 +62,16 @@ export function startMockLiveFeed(store: LiveStore, options: MockLiveFeedOptions
   let msgIndex = 0
   let vibeIndex = 0
 
-  // TIME_SYNC — 목은 서버 시각이 곧 로컬 시각이라 serverOffset ≈ 0 이 된다(데모상 무방).
+  // 시작부에서 라이브로 전환 — 이게 없으면 스토어 기본값 'WAITING'이 남아 라이브 화면이 대기 상태로 뜬다.
+  const endAtMs = Date.now() + durationSec * 1000
+  dispatchAuctionTopic(store, {
+    type: 'AUCTION_STARTED',
+    data: { startedAt: iso(), endAt: toIsoDateTime(endAtMs) },
+  })
+  // TIME_SYNC — serverOffset은 이 이벤트가 소유. 목은 서버 시각이 곧 로컬 시각이라 offset ≈ 0(데모상 무방).
   dispatchAuctionTopic(store, {
     type: 'TIME_SYNC',
-    data: { serverTime: iso(), endAt: toIsoDateTime(Date.now() + durationSec * 1000) },
+    data: { serverTime: iso(), endAt: toIsoDateTime(endAtMs) },
   })
 
   const timers: ReturnType<typeof setInterval>[] = []
@@ -73,6 +79,8 @@ export function startMockLiveFeed(store: LiveStore, options: MockLiveFeedOptions
   // 입찰 접수 — 건수 증가, 가끔 참여자 증가, Vibe 문구(공개 범위는 이 셋뿐 — 규칙 6)
   timers.push(
     setInterval(() => {
+      // 마감 후엔 입찰 브로드캐스트가 멈춘다(실서버 동작) — 집계중 오버레이 뒤로 건수가 계속 오르지 않게
+      if (store.auctionStatus !== 'LIVE') return
       bids += 1
       if (Math.random() < 0.35) participants += 1
       dispatchAuctionTopic(store, {
@@ -123,12 +131,10 @@ export function startMockLiveFeed(store: LiveStore, options: MockLiveFeedOptions
 
 // ── 데모 컨트롤용 일회성 이벤트 (와이어프레임 [시연] 바: 연장 · 마감 · 유찰 · 낙찰 공개) ──
 
-/** +5분 연장 (BID-03) */
-export function emitAuctionExtended(
-  store: LiveStore,
-  endAtMs: number,
-  extensionCount: number,
-): void {
+/** +5분 연장 (BID-03). 다음 마감·연장 횟수는 스토어에서 유도한다 — 데모 컨트롤은 인자 없이 호출한다. */
+export function emitAuctionExtended(store: LiveStore): void {
+  const extensionCount = store.extensionCount + 1
+  const endAtMs = (store.endsAt ?? Date.now()) + 5 * 60 * 1000
   dispatchAuctionTopic(store, {
     type: 'AUCTION_EXTENDED',
     data: {
