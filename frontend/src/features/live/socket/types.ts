@@ -246,3 +246,19 @@ export interface WsErrorData {
 }
 // ⚠️ 타입명 'ERROR'도 명세에 없는 FE 가정이다(필드뿐 아니라 이름까지) — BE 확정 시 교체.
 export type WsErrorEvent = SocketEvent<'ERROR', WsErrorData>
+
+// ─────────────────────────────────────────────────────────────
+// 클라이언트 → 서버 SEND 페이로드
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * SEND /app/auctions/{auctionId}/chat (CHAT-01·06). isQuestion=true면 질문 큐로 적재된다.
+ * clientMessageId로 멱등 처리한다 — 재전송 시 같은 키를 재사용하면 서버가 중복 저장을 막고,
+ * 브로드캐스트 에코도 이 값으로 걸러진다(handlers.ts handleChatMessage).
+ * ⚠️ 명세 CSV에 body 필드 표가 없어 CHAT_MESSAGE 수신 필드에서 끌어낸 FE 가정이다(§6-4).
+ */
+export interface ChatSendPayload {
+  content: string
+  isQuestion: boolean
+  clientMessageId: string
+}
