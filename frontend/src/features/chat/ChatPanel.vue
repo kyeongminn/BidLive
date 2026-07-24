@@ -1,0 +1,141 @@
+<script setup lang="ts">
+// ChatPanel — 대기방·라이브 공용 채팅 패널 (FE2, CHAT-01·02·06)
+//
+// props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
+// 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
+import { computed, nextTick, ref, watch } from 'vue'
+import { useLiveStore, type ChatMessage } from '@/stores/live'
+import LockNote from '@/shared/ui/LockNote.vue'
+
+const props = withDefaults(
+  defineProps<{
+    /** 방 id (계약상 필수). 현재 live 스토어는 단일 방이라 읽기엔 미사용이나 방 스코프를 명시한다 */
+    roomId: number
+    /** CHAT-06 질문 강조 — 켜면 질문 메시지에 슬레이트 틴트 배경을 준다(라이브에서 켬) */
+    highlightQuestions?: boolean
+    /** 입력 잠금 — 방송 종료 후 등 */
+    disabled?: boolean
+    /** 헤더 라벨 — 대기방은 '대기 채팅', 라이브는 '실시간 채팅' */
+    title?: string
+  }>(),
+  { highlightQuestions: false, disabled: false, title: '실시간 채팅' },
+)
+
+const live = useLiveStore()
+
+const messages = computed(() => live.chat)
+const pinned = computed(() => live.pinnedNotice)
+
+// 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
+const locked = computed(() => props.disabled || live.muted)
+const lockText = computed(() =>
+  props.disabled
+    ? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
+    : '🔒 채팅이 일시 제한되었어요. 잠시 후 다시 시도해 주세요.',
+)
+
+const draft = ref('')
+const asQuestion = ref(false)
+
+/** BLOCKED 검열은 내용을 가린다(AI-05). 값 목록은 shared/api/types ModerationStatus */
+const isBlocked = (m: ChatMessage) => m.moderationStatus === 'BLOCKED'
+
+// 새 메시지가 붙으면 맨 아래로 스크롤 (단순화: 항상 하단 고정)
+const listEl = ref<HTMLElement | null>(null)
+watch(
+  () => messages.value.length,
+  async () => {
+    await nextTick()
+    if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
+  },
+)
+
+function send() {
+  if (locked.value || !draft.value.trim()) return
+  live.sendChat(draft.value, asQuestion.value)
+  draft.value = ''
+  asQuestion.value = false
+}
+</script>
+
+<template>
+  <div class="bg-surface border-line flex h-full flex-col overflow-hidden rounded-[14px] border">
+    <!-- 헤더 -->
+    <div class="border-line text-ink flex-none border-b px-4 py-3 text-[13.5px] font-semibold">
+      {{ title }}
+    </div>
+
+    <!-- 고정 공지 (CHAT-02) — 공지는 레드 틴트 -->
+    <div
+      v-if="pinned?.content"
+      class="bg-terra-tint text-terra-tint-text flex flex-none items-start gap-2 px-4 py-2.5 text-[12px] leading-relaxed"
+    >
+      <svg
+        class="mt-0.5 h-3.5 w-3.5 flex-none"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M3 11l14-6v14L3 13Z" />
+        <path d="M17 8.5a3 3 0 0 1 0 7" />
+      </svg>
+      <span>{{ pinned.content }}</span>
+    </div>
+
+    <!-- 메시지 목록 -->
+    <div ref="listEl" class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
+      <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
+        아직 채팅이 없어요 — 먼저 인사를 건네보세요
+      </p>
+      <div
+        v-for="m in messages"
+        :key="m.id"
+        class="text-[13px] leading-relaxed"
+        :class="highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : ''"
+      >
+        <span v-if="isBlocked(m)" class="text-faint italic">검열로 가려진 메시지예요</span>
+        <template v-else>
+          <span
+            v-if="m.isQuestion"
+            class="bg-slate-tint text-slate-tint-text mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+            >질문</span
+          >
+          <span class="text-ink font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
+          <span class="text-dim"> {{ m.text }}</span>
+        </template>
+      </div>
+    </div>
+
+    <!-- 입력 -->
+    <div class="border-line flex-none border-t p-3">
+      <LockNote v-if="locked" :text="lockText" />
+      <template v-else>
+        <div class="flex items-end gap-2">
+          <textarea
+            v-model="draft"
+            rows="1"
+            placeholder="메시지 입력…"
+            aria-label="채팅 메시지"
+            class="border-line text-ink focus:border-terra focus:ring-terra-tint bg-surface max-h-24 min-h-[38px] flex-1 resize-none rounded-[10px] border px-3 py-2 text-[13px] outline-none focus:ring-2"
+            @keydown.enter.exact.prevent="send"
+          />
+          <button
+            type="button"
+            class="bg-ink text-surface rounded-[10px] px-3.5 py-2 text-[13px] font-semibold transition-opacity disabled:opacity-40"
+            :disabled="!draft.trim()"
+            @click="send"
+          >
+            전송
+          </button>
+        </div>
+        <label class="text-dim mt-2 flex items-center gap-1.5 text-[12px]">
+          <input v-model="asQuestion" type="checkbox" class="accent-slate h-3.5 w-3.5" />
+          질문 — 체크하면 판매자가 모아서 확인해요
+        </label>
+      </template>
+    </div>
+  </div>
+</template>
