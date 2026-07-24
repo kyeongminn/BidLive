@@ -1,0 +1,249 @@
+// 소켓 이벤트 핸들러 디스패처 — `{ type, data }` → live 스토어 갱신 (FE2)
+//
+// docs/03-역할-경계-합의.md §7: 가짜 STOMP 클라이언트는 만들지 않는다. 여기 있는 핸들러가
+// **실소켓과 목 드라이버가 그대로 재사용하는 진짜 코드**다. 실소켓 전환 시 이 파일은 손대지 않고
+// STOMP 클라이언트가 구독별로 아래 디스패처를 호출하도록 붙이기만 한다.
+//
+// 이벤트 이름·필드의 단일 소스는 백엔드 「최종(종합) 명세서」 = socket/types.ts(그 사본).
+// 입력은 소켓에서 온 JSON이라 `{ type: string; data: unknown }`으로 받고 type으로 좁힌다 —
+// 명세에 아직 없는 타입(BID-10 SETTLING 등)이 와도 크래시 없이 무시·로깅한다(§6-8).
+
+import type { useLiveStore } from '@/stores/live'
+import type { ChatMessage } from '@/stores/live'
+import type { RealtimeState } from '@/features/bid/realtimeState'
+import { toEpochMs } from '@/shared/api/types'
+import type {
+  TimeSyncData,
+  AuctionStartedData,
+  AuctionExtendedData,
+  BidAcceptedData,
+  AuctionEndedData,
+  AuctionSettledData,
+  AuctionNoSaleData,
+  AuctionCanceledData,
+  AuctionPausedData,
+  AuctionResumedData,
+  ChatMessageData,
+  NoticeData,
+  ViewerCountData,
+  ModerationWarningData,
+  ChatMutedData,
+} from './types'
+
+type LiveStore = ReturnType<typeof useLiveStore>
+
+/** 소켓에서 갓 파싱된 원본 메시지. data는 type이 정해지기 전까지 unknown이다. */
+interface RawEvent {
+  type: string
+  data: unknown
+}
+
+/** vibe 피드는 최근 N개만 유지한다 — 화면이 길게 붙들지 않도록(디자인: 좌하단 연출) */
+const VIBE_KEEP = 8
+/** 채팅 버퍼 상한 — 오래된 메시지는 버린다(무한 스크롤은 REST 과거 조회가 담당) */
+const CHAT_KEEP = 200
+
+// ─────────────────────────────────────────────────────────────
+// 메인 토픽  /topic/auctions/{auctionId}
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * 서버 기준 마감 시각·시각 보정을 갱신한다 (BID-05).
+ * serverOffset 계산에만 로컬 시계를 1회 쓴다 — 이것이 "동기화 지점"이고,
+ * 이후 남은 시간은 endsAt + serverOffset로만 계산한다(자체 카운트 금지, 규칙 5).
+ */
+function handleTimeSync(store: LiveStore, data: TimeSyncData): void {
+  const serverNow = toEpochMs(data.serverTime)
+  if (serverNow !== null) store.serverOffset = serverNow - Date.now()
+  store.endsAt = toEpochMs(data.endAt)
+}
+
+/** 판매자 수동 시작 (ROOM-05) — 대기방 전원 라이브 전환 트리거. 전환 라우팅은 구독자(대기방 화면)가 감지 */
+function handleAuctionStarted(store: LiveStore, data: AuctionStartedData): void {
+  store.auctionStatus = 'LIVE'
+  store.endsAt = toEpochMs(data.endAt)
+}
+
+/** +5분 연장 (BID-03). 틱 이벤트는 없다 — endsAt만 갱신하고 카운트다운은 렌더러가 그린다 */
+function handleAuctionExtended(store: LiveStore, data: AuctionExtendedData): void {
+  store.endsAt = toEpochMs(data.endAt)
+  store.extensionCount = data.extensionCount
+  store.remainingExtensions = data.remainingExtensions
+}
+
+/**
+ * 입찰 접수 브로드캐스트 (BID-01·02·04). 비크리 공개 범위는 이 세 필드뿐 —
+ * 금액·입찰자·순위·최고가는 오지도 않고 표시하지도 않는다(규칙 6).
+ */
+function handleBidAccepted(store: LiveStore, data: BidAcceptedData): void {
+  store.bidCount = data.bidCount
+  store.participantCount = data.participantCount
+  if (data.vibeMessage) store.vibeFeed = [...store.vibeFeed, data.vibeMessage].slice(-VIBE_KEEP)
+}
+
+/** 마감 (BID-07) — 신규 입찰·예측 차단 + 집계 시작. data.status가 없으면 'SETTLING'으로 둔다 */
+function handleAuctionEnded(store: LiveStore, data: AuctionEndedData): void {
+  store.auctionStatus = data.status || 'SETTLING'
+}
+
+/** 낙찰·정산 완료 (BID-07). 금액 표기·결과 화면은 FE1 result 소관 — 여기서는 상태만 기록 */
+function handleAuctionSettled(store: LiveStore, _data: AuctionSettledData): void {
+  store.auctionStatus = 'SETTLED'
+}
+
+/** 유찰 (BID-07) — 홀드 반환 안내. 사유 표시·라우팅은 FE1 nosale 소관 */
+function handleAuctionNoSale(store: LiveStore, _data: AuctionNoSaleData): void {
+  store.auctionStatus = 'NO_SALE'
+}
+
+/** 강제 종료 (BID-07·DEAL-09, 상태: 예정) — 오버레이·라우팅은 EP7에서 이 상태를 구독해 처리 */
+function handleAuctionCanceled(store: LiveStore, _data: AuctionCanceledData): void {
+  store.auctionStatus = 'CANCELED'
+}
+
+/** 판매자 연결 끊김 일시정지 (BID-05, 상태: 예정) */
+function handleAuctionPaused(store: LiveStore, _data: AuctionPausedData): void {
+  store.auctionStatus = 'PAUSED'
+}
+
+/** 유예 내 재접속 (BID-05, 상태: 예정) — 변경된 마감 동기화 */
+function handleAuctionResumed(store: LiveStore, data: AuctionResumedData): void {
+  store.auctionStatus = 'LIVE'
+  store.endsAt = toEpochMs(data.endAt)
+}
+
+/**
+ * 메인 토픽 이벤트 라우팅. 명세에 없는 타입(BID-10 SETTLING 등)은 무시·로깅한다(§6-8).
+ * PREDICTION_SETTLED는 정산 완료 "신호"라 스토어 상태를 바꾸지 않는다 — 분포는 PRED-02 REST 조회.
+ */
+export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
+  switch (event.type) {
+    case 'TIME_SYNC':
+      return handleTimeSync(store, event.data as TimeSyncData)
+    case 'AUCTION_STARTED':
+      return handleAuctionStarted(store, event.data as AuctionStartedData)
+    case 'AUCTION_EXTENDED':
+      return handleAuctionExtended(store, event.data as AuctionExtendedData)
+    case 'BID_ACCEPTED':
+      return handleBidAccepted(store, event.data as BidAcceptedData)
+    case 'AUCTION_ENDED':
+      return handleAuctionEnded(store, event.data as AuctionEndedData)
+    case 'AUCTION_SETTLED':
+      return handleAuctionSettled(store, event.data as AuctionSettledData)
+    case 'AUCTION_NO_SALE':
+      return handleAuctionNoSale(store, event.data as AuctionNoSaleData)
+    case 'AUCTION_CANCELED':
+      return handleAuctionCanceled(store, event.data as AuctionCanceledData)
+    case 'AUCTION_PAUSED':
+      return handleAuctionPaused(store, event.data as AuctionPausedData)
+    case 'AUCTION_RESUMED':
+      return handleAuctionResumed(store, event.data as AuctionResumedData)
+    case 'PREDICTION_SETTLED':
+      return // 신호만 — 상태 변경 없음
+    default:
+      // BID-10 SETTLING 타입명 등 명세 미확정 이벤트. 확정 시 위 분기에 추가한다(socket/types.ts).
+      console.warn('[live/socket] 미정의 메인 토픽 이벤트 무시:', event.type)
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// 채팅 토픽  /topic/auctions/{auctionId}/chat
+// ─────────────────────────────────────────────────────────────
+
+/** CHAT_MESSAGE.data → 스토어 ChatMessage. 발신자 null(탈퇴)·검열 상태를 그대로 넘긴다 */
+function toChatMessage(data: ChatMessageData): ChatMessage {
+  return {
+    id: Number(data.messageId),
+    nickname: data.senderNickname,
+    text: data.content,
+    isQuestion: data.isQuestion,
+    clientMessageId: data.clientMessageId,
+    moderationStatus: data.moderationStatus,
+    isDeleted: data.isDeleted,
+    createdAt: data.createdAt,
+  }
+}
+
+function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
+  // 내가 보낸 메시지가 브로드캐스트로 돌아온 것은 clientMessageId로 걸러 중복 렌더를 막는다
+  if (data.clientMessageId && store.chat.some((m) => m.clientMessageId === data.clientMessageId)) {
+    return
+  }
+  store.chat = [...store.chat, toChatMessage(data)].slice(-CHAT_KEEP)
+}
+
+/** NOTICE_* — 고정 공지 등록·교체·해제 (CHAT-02). content가 비면 해제로 본다 */
+function handleNotice(store: LiveStore, data: NoticeData): void {
+  // content가 있으면 등록/교체, 없으면 해제. messageId는 스토어 PinnedNotice와 같은 number|null이라 그대로 넣는다
+  store.pinnedNotice = data.content ? { messageId: data.messageId, content: data.content } : null
+}
+
+/** 채팅 토픽 라우팅 — CHAT_MESSAGE 또는 NOTICE_* 프리픽스 */
+export function dispatchChatTopic(store: LiveStore, event: RawEvent): void {
+  if (event.type === 'CHAT_MESSAGE') {
+    return handleChatMessage(store, event.data as ChatMessageData)
+  }
+  if (event.type.startsWith('NOTICE_')) {
+    return handleNotice(store, event.data as NoticeData)
+  }
+  console.warn('[live/socket] 미정의 채팅 토픽 이벤트 무시:', event.type)
+}
+
+// ─────────────────────────────────────────────────────────────
+// 시청자 수 토픽  /topic/auctions/{auctionId}/viewers  (LIVE-03)
+// ─────────────────────────────────────────────────────────────
+
+/** VIEWER_COUNT — 활성 STOMP 세션 수(고유 사용자 아님, 멀티탭이면 중복) */
+export function handleViewerCount(store: LiveStore, data: ViewerCountData): void {
+  store.viewerCount = data.viewerCount
+}
+
+// ─────────────────────────────────────────────────────────────
+// 개인 큐  /user/queue/moderation  (AI-05)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * 검열 개인 통지. CHAT_MUTED는 입력을 잠그고, 해제 시각은 **서버값 기준으로 표시**한다(자체 계산 금지, 규칙 5).
+ * MODERATION_WARNING은 경고 배너용이라 스토어 상태를 바꾸지 않고 호출부(ChatPanel)가 토스트/배너로 띄운다.
+ */
+export function dispatchModeration(store: LiveStore, event: RawEvent): void {
+  if (event.type === 'CHAT_MUTED') {
+    const data = event.data as ChatMutedData
+    store.muted = true
+    store.mutedUntil = toEpochMs(data.mutedUntil)
+    return
+  }
+  if (event.type === 'MODERATION_WARNING') {
+    // 경고는 상태 변경 없음 — 표시는 호출부. 필드가 필요하면 여기서 확장한다.
+    const _warning = event.data as ModerationWarningData
+    void _warning
+    return
+  }
+  console.warn('[live/socket] 미정의 검열 이벤트 무시:', event.type)
+}
+
+// ─────────────────────────────────────────────────────────────
+// 재접속 스냅샷 (WS-03)  GET /api/v1/auctions/{id}/realtime-state
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * 서버 권위 스냅샷으로 스토어를 복원한다. 재접속 시 버퍼 재생 절차의 마지막 단계이며,
+ * serverOffset은 TIME_SYNC가 소유하므로 여기서 건드리지 않는다(스냅샷엔 serverTime이 없다).
+ */
+export function applySnapshot(store: LiveStore, snapshot: RealtimeState): void {
+  store.stateVersion = snapshot.stateVersion
+  store.auctionStatus = snapshot.auctionStatus
+  store.endsAt = toEpochMs(snapshot.endAt)
+  store.extensionCount = snapshot.extendCount
+  store.bidCount = snapshot.bidCount
+  store.participantCount = snapshot.bidParticipantCount
+  store.viewerCount = snapshot.viewerCount
+  store.myBid = snapshot.myBidAmount
+  // 배타 잠금(규칙 7) 복원 근거 — S15P11A704-201에서 store.myParticipationType으로 이관됨
+  store.myParticipationType = snapshot.myParticipationType
+  // 스냅샷 PinnedNotice.messageId는 string, 스토어(소켓 기준)는 number|null이라 변환한다(201 리뷰 — 형 불일치)
+  store.pinnedNotice = snapshot.pinnedNotice
+    ? { messageId: Number(snapshot.pinnedNotice.messageId), content: snapshot.pinnedNotice.content }
+    : null
+  store.muted = snapshot.amIMuted
+}
