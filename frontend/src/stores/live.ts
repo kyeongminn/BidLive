@@ -3,6 +3,7 @@ import type { ParticipationType } from '@/shared/lib/participation'
 import type { ChatSendPayload } from '@/features/live/socket/types'
 import { useAuthStore } from '@/stores/auth'
 import { newRequestId } from '@/shared/api/idempotency'
+import { isMockApi } from '@/shared/api/mock'
 
 // 오너: FE2 — 소켓(STOMP) 이벤트로 갱신되는 라이브 상태.
 //
@@ -57,9 +58,12 @@ export interface ChatMessage {
 /** 채팅 버퍼 상한 — 오래된 메시지는 버린다(과거 조회는 REST). sendChat·핸들러(handlers.ts)가 공유한다. */
 export const CHAT_KEEP = 200
 
-// 채팅 SEND 전송 함수 — connect()가 실 STOMP publishChat을 주입하고 disconnect()가 비운다.
-// 목 모드(미연결)에선 null이라 sendChat은 낙관 반영만 한다.
+// 채팅 SEND 전송 함수 — 실 모드에서 connect()가 STOMP publishChat을 주입하고 disconnect()가 비운다.
+// 목 모드(미주입)에선 null이라 sendChat은 낙관 반영만 한다(전송 대상 서버가 없으므로).
 let chatPublish: ((payload: ChatSendPayload) => void) | null = null
+
+// 목 모드에서 connect()가 돌린 목 라이브 피드의 정지 함수. disconnect()가 호출해 타이머를 정리한다.
+let stopMockFeed: (() => void) | null = null
 
 // 낙관적 렌더용 임시 id — 서버 messageId(양수)와 겹치지 않게 음수로 발급한다.
 // 서버 브로드캐스트 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값으로 교체(승격)한다.
@@ -134,22 +138,42 @@ export const useLiveStore = defineStore('live', {
     },
 
     /**
-     * 방 입장 — 상태 초기화 후 실 STOMP 연결·구독 (S15P11A704-207).
-     * 목 모드에선 화면이 목 드라이버를 쓰므로 호출되지 않고, 실 WS 모드에서만 이 경로가 산다.
-     * liveSocket은 동적 import로 로드한다 — 목 모드 번들 제외 + 정적 순환참조 회피.
+     * 방 입장 — 상태 초기화 후 라이브 소스에 연결한다 (S15P11A704-208).
+     * 모드 인식 단일 진입점: 실 모드는 STOMP(liveSocket, 207), 목 모드는 목 라이브 피드(liveFeed, 203).
+     * 두 소스 모두 동적 import로 로드한다 — 모드별 번들 분리 + 정적 순환참조 회피.
+     * (화면이 목 드라이버 대신 이 액션을 호출하도록 바꾸는 것은 FE1 LiveView 전환, S15P11A704-299.)
      */
     async connect(roomId: number): Promise<void> {
+      // 이전 소스 정리 — disconnect 없이 재호출(방 전환)돼도 목 피드가 이중으로 돌지 않게(리뷰 1).
+      // 실 모드는 connectLiveSocket 선두에서 자체 정리하므로 여기선 목 피드·전송함수만 비운다.
+      stopMockFeed?.()
+      stopMockFeed = null
+      chatPublish = null
       this.joinRoom(roomId)
-      const socket = await import('@/features/live/socket/liveSocket')
-      socket.connectLiveSocket(this, roomId)
-      chatPublish = socket.publishChat
+      this.connectionStatus = 'connecting' // 모드 무관 연결 상태 UI (리뷰 3)
+      if (isMockApi()) {
+        // 목 모드 — 실 WS 서버가 없으므로 목 피드가 스토어를 구동한다. 채팅은 낙관 반영만.
+        const { startMockLiveFeed } = await import('@/mocks/liveFeed')
+        stopMockFeed = startMockLiveFeed(this)
+        this.connectionStatus = 'connected'
+      } else {
+        const socket = await import('@/features/live/socket/liveSocket')
+        socket.connectLiveSocket(this, roomId)
+        chatPublish = socket.publishChat
+      }
     },
 
-    /** 퇴장 — 연결을 끊고 전송 함수를 비운다 */
+    /** 퇴장 — 목 피드/실 연결 중 돌던 쪽을 정리하고 전송 함수를 비운다 */
     async disconnect(): Promise<void> {
       chatPublish = null
-      const socket = await import('@/features/live/socket/liveSocket')
-      socket.disconnectLiveSocket()
+      if (isMockApi()) {
+        // 목 모드 — 목 번들 순수성 유지를 위해 liveSocket을 import하지 않는다(리뷰 2)
+        stopMockFeed?.()
+        stopMockFeed = null
+      } else {
+        const socket = await import('@/features/live/socket/liveSocket')
+        socket.disconnectLiveSocket()
+      }
       this.connectionStatus = 'closed'
     },
 
