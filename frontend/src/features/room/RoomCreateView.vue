@@ -148,8 +148,8 @@ async function submit() {
 </script>
 
 <template>
-  <!-- F2: 전역 헤더(h-15=3.75rem)만큼 뷰포트 기준 높이를 보정한다 -->
-  <main class="bg-cream min-h-[calc(100dvh-3.75rem)]">
+  <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
+  <main class="bg-cream min-h-[calc(100dvh-var(--header-h))]">
     <div class="mx-auto max-w-5xl px-6 py-10">
       <h1 class="text-ink text-[30px] font-bold tracking-tight">경매 방 개설</h1>
 
@@ -206,8 +206,10 @@ async function submit() {
       <!-- 단계 이동 · 제출 -->
       <div class="mt-6 flex items-center gap-2.5">
         <template v-if="step === 1">
+          <!-- 취소는 직전 화면인 방 목록으로. `/`는 이제 랜딩/홈이라 리터럴 경로를 쓰면 홈으로 샌다 —
+               다른 이탈 지점(LiveView·ResultView·NoSaleView·WaitingRoom)과 같이 라우트 이름으로 건다. -->
           <RouterLink
-            to="/"
+            :to="{ name: 'room-list' }"
             class="border-line text-dim hover:bg-cream bg-surface rounded-full border px-5.5 py-3 text-[14px] font-medium transition"
           >
             취소

@@ -102,8 +102,8 @@ function onWithdraw(amount: number) {
 </script>
 
 <template>
-  <!-- F2: 전역 헤더(h-15=3.75rem)만큼 뷰포트 기준 높이를 보정한다 -->
-  <main class="bg-cream min-h-[calc(100dvh-3.75rem)]">
+  <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
+  <main class="bg-cream min-h-[calc(100dvh-var(--header-h))]">
     <div class="mx-auto max-w-3xl px-6 py-10">
       <header>
         <h1 class="text-ink text-[30px] font-bold tracking-tight">지갑 · 원장</h1>

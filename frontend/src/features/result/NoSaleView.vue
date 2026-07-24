@@ -128,7 +128,8 @@ function goRelist() {
 </script>
 
 <template>
-  <main class="bg-cream min-h-dvh px-4 py-8 lg:px-8">
+  <!-- 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
+  <main class="bg-cream min-h-[calc(100dvh-var(--header-h))] px-4 py-8 lg:px-8">
     <div class="mx-auto w-full max-w-[820px]">
       <p v-if="loading" class="text-dim py-20 text-center text-[14px]" role="status">
         종료 안내를 불러오는 중…

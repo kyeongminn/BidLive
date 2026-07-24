@@ -279,10 +279,10 @@ function demoFail(code: string, status: number) {
        그 안에 넣으면 카드가 고정 높이 컨테이너 기준으로 밀려 가운데 정렬이 깨진다. -->
 
   <!-- ── 오류 ── -->
-  <!-- F2: 전역 헤더(h-15=3.75rem)만큼 뷰포트 기준 높이를 보정한다 -->
+  <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
   <div
     v-if="phase === 'error'"
-    class="bg-cream flex min-h-[calc(100dvh-3.75rem)] items-center justify-center p-6"
+    class="bg-cream flex min-h-[calc(100dvh-var(--header-h))] items-center justify-center p-6"
   >
     <div class="border-line bg-surface w-full max-w-[420px] rounded-2xl border p-7 text-center">
       <h1 class="text-ink text-lg font-bold">{{ errorTitle }}</h1>
@@ -320,7 +320,7 @@ function demoFail(code: string, status: number) {
   <!-- ── 로딩 ── -->
   <div
     v-else-if="phase === 'loading'"
-    class="bg-cream flex min-h-[calc(100dvh-3.75rem)] items-center justify-center p-6"
+    class="bg-cream flex min-h-[calc(100dvh-var(--header-h))] items-center justify-center p-6"
   >
     <p class="text-dim text-[13px]" role="status">대기방에 들어가는 중…</p>
   </div>
@@ -328,7 +328,7 @@ function demoFail(code: string, status: number) {
   <!-- ── 대기방 ── -->
   <div
     v-else
-    class="bg-cream min-h-[calc(100dvh-3.75rem)] lg:h-[calc(100dvh-3.75rem)] lg:overflow-hidden"
+    class="bg-cream min-h-[calc(100dvh-var(--header-h))] lg:h-[calc(100dvh-var(--header-h))] lg:overflow-hidden"
   >
     <div class="flex flex-col gap-3.5 p-3 lg:h-full lg:flex-row lg:p-[18px]">
       <!-- 왼쪽: 스테이지 + 상품 정보 바 -->

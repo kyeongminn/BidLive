@@ -9,7 +9,9 @@ const auth = useAuthStore()
 </script>
 
 <template>
-  <header class="border-line bg-cream sticky top-0 z-40 flex h-15 items-center gap-6 border-b px-6">
+  <header
+    class="border-line bg-cream sticky top-0 z-40 flex h-[var(--header-h)] items-center gap-6 border-b px-6"
+  >
     <RouterLink to="/" class="text-ink text-lg font-bold">
       Bid<span class="text-terra">Live</span>
     </RouterLink>
