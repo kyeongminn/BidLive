@@ -73,7 +73,9 @@ const scheduledLabel = computed(() => {
   const date = new Date(props.scheduledAt)
   const hhmm = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
 
-  const startOfToday = new Date(Date.now() + live.serverOffset)
+  // serverOffset이 null(TIME_SYNC 수신 전)이면 이 예정 시각 라벨은 '오늘/내일'의 코스한 날짜 판정이라
+  // 단말 시계로 폴백한다 — 정밀 카운트다운(useCountdown)과 달리 규칙 5 대상이 아니다.
+  const startOfToday = new Date(Date.now() + (live.serverOffset ?? 0))
   startOfToday.setHours(0, 0, 0, 0)
   const dayDiff = Math.floor((date.getTime() - startOfToday.getTime()) / 86_400_000)
 
