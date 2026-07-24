@@ -34,3 +34,8 @@ spring:
 
 server:
   forward-headers-strategy: framework
+
+app:
+  oauth2:
+    frontend-callback-uri: "${FRONTEND_OAUTH_CALLBACK_URI:http://localhost:5173/oauth/callback}"
+    login-code-ttl: "${OAUTH_LOGIN_CODE_TTL:2m}"

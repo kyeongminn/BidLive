@@ -38,6 +38,8 @@ BidLive 서비스의 Spring Boot 백엔드 프로젝트입니다. 도메인별 �
 | `DB_PASSWORD` | 필수 | 없음 | PostgreSQL 비밀번호 |
 | `KAKAO_CLIENT_ID` | 필수 | 없음 | 카카오 앱의 REST API 키 |
 | `KAKAO_CLIENT_SECRET` | 필수 | 없음 | 카카오 앱의 Client Secret |
+| `FRONTEND_OAUTH_CALLBACK_URI` | 선택 | `http://localhost:5173/oauth/callback` | OAuth 처리 후 이동할 프론트 주소 |
+| `OAUTH_LOGIN_CODE_TTL` | 선택 | `2m` | 일회용 로그인 코드 Redis 만료 시간 |
 
 저장소의 `.env.example`을 복사하여 로컬 설정 파일을 만듭니다.
 
@@ -80,6 +82,18 @@ GET http://localhost:8080/oauth2/authorization/kakao
 
 이 경로는 이메일이나 비밀번호를 받는 API가 아닙니다. 프론트는 로그인 버튼 클릭 시
 폼 데이터를 전송하지 않고 브라우저를 이 경로로 이동시킵니다.
+
+카카오 인증이 끝나면 Spring Security가 Callback에서 `state`와 Authorization Code를
+검증하고 카카오 사용자 정보를 조회합니다. 처음 확인된 카카오 계정이면 회원,
+소셜 계정, TRADE/BETTING 지갑을 하나의 DB 트랜잭션으로 생성합니다. 이후 Redis에
+짧게 저장한 일회용 로그인 코드만 프론트 URL에 포함합니다.
+
+```text
+http://localhost:5173/oauth/callback?code={oneTimeLoginCode}
+```
+
+카카오 Access Token은 DB에 저장하거나 프론트에 전달하지 않습니다. 프론트는
+일회용 코드를 `POST /api/v1/auth/oauth2/token`으로 교환합니다.
 
 ## 실행
 
