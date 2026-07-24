@@ -194,6 +194,8 @@ function onAuctionStarted(event: Extract<WaitingRoomEvent, { type: 'AUCTION_STAR
 // ── 진입 ──
 
 async function enter() {
+  // 방 입장(재진입·재시도 포함)마다 이전 방/세션의 채팅·상태를 비운다 — 재입장 시 시드 채팅 중복 방지(리뷰 반영)
+  live.joinRoom(auctionId.value)
   phase.value = 'loading'
   errorCode.value = null
   errorMessage.value = ''
@@ -249,7 +251,7 @@ async function enter() {
 }
 
 onMounted(() => {
-  live.$patch({ roomId: auctionId.value || null })
+  // roomId 확정·상태 초기화는 enter()의 joinRoom이 담당한다(재시도 경로도 같이 커버)
   void enter()
 })
 

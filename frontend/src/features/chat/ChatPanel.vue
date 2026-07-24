@@ -91,10 +91,10 @@ function send() {
       {{ title }}
     </div>
 
-    <!-- 정적 안내(대기방 문맥 등) — 서버 공지(pinnedNotice)와 별개 -->
+    <!-- 정적 안내(대기방 문맥 등) — 서버 공지(pinnedNotice)와 별개. 디자인 원본 `.notice`는 레드 틴트 -->
     <p
       v-if="hint"
-      class="border-line bg-cream text-dim flex-none border-b px-4 py-2 text-[11.5px] leading-relaxed"
+      class="border-line bg-terra-tint text-terra-tint-text flex-none border-b px-4 py-2.5 text-[12px] leading-relaxed"
     >
       {{ hint }}
     </p>
