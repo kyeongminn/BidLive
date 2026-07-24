@@ -24,6 +24,7 @@ import { mockRealtimeState } from '@/mocks/liveActions'
 import { makeBidAcceptedEvent, startMockBidFeed, type BidAcceptedEvent } from '@/mocks/bidFeed'
 import { asRevealScenario, startMockRevealFeed } from '@/mocks/resultReveal'
 import { isMockApi } from '@/shared/api/mock'
+import LiveStage from '@/features/live/media/LiveStage.vue'
 import LiveLayout from './LiveLayout.vue'
 
 const route = useRoute()
@@ -189,15 +190,9 @@ function onBack() {
 
 <template>
   <LiveLayout :title="roomTitle" seller-name="지훈" :viewer-count="24" @back="onBack">
-    <!-- FE2 — WebRTC 스테이지 (features/live/media/) 자리 -->
+    <!-- FE2 — WebRTC 스테이지 (features/live/media/LiveStage.vue). 실 모드는 OpenVidu 수신, 목 모드는 플레이스홀더 -->
     <template #video>
-      <div class="flex h-full w-full items-center justify-center">
-        <p
-          class="border-on-dark-dim/40 text-on-dark-dim rounded-[10px] border border-dashed px-[18px] py-3 font-mono text-[13px]"
-        >
-          FE2 — WebRTC 스트림 영역
-        </p>
-      </div>
+      <LiveStage :room-id="auctionId" />
     </template>
 
     <!-- FE1 — 입찰↔예측 토글 + dock -->
