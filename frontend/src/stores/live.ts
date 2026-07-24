@@ -144,7 +144,13 @@ export const useLiveStore = defineStore('live', {
      * (화면이 목 드라이버 대신 이 액션을 호출하도록 바꾸는 것은 FE1 LiveView 전환, S15P11A704-299.)
      */
     async connect(roomId: number): Promise<void> {
+      // 이전 소스 정리 — disconnect 없이 재호출(방 전환)돼도 목 피드가 이중으로 돌지 않게(리뷰 1).
+      // 실 모드는 connectLiveSocket 선두에서 자체 정리하므로 여기선 목 피드·전송함수만 비운다.
+      stopMockFeed?.()
+      stopMockFeed = null
+      chatPublish = null
       this.joinRoom(roomId)
+      this.connectionStatus = 'connecting' // 모드 무관 연결 상태 UI (리뷰 3)
       if (isMockApi()) {
         // 목 모드 — 실 WS 서버가 없으므로 목 피드가 스토어를 구동한다. 채팅은 낙관 반영만.
         const { startMockLiveFeed } = await import('@/mocks/liveFeed')
@@ -160,8 +166,9 @@ export const useLiveStore = defineStore('live', {
     /** 퇴장 — 목 피드/실 연결 중 돌던 쪽을 정리하고 전송 함수를 비운다 */
     async disconnect(): Promise<void> {
       chatPublish = null
-      if (stopMockFeed) {
-        stopMockFeed()
+      if (isMockApi()) {
+        // 목 모드 — 목 번들 순수성 유지를 위해 liveSocket을 import하지 않는다(리뷰 2)
+        stopMockFeed?.()
         stopMockFeed = null
       } else {
         const socket = await import('@/features/live/socket/liveSocket')
