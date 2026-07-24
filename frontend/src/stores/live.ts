@@ -1,5 +1,8 @@
 import { defineStore } from 'pinia'
 import type { ParticipationType } from '@/shared/lib/participation'
+import type { ChatSendPayload } from '@/features/live/socket/types'
+import { useAuthStore } from '@/stores/auth'
+import { newRequestId } from '@/shared/api/idempotency'
 
 // 오너: FE2 — 소켓(STOMP) 이벤트로 갱신되는 라이브 상태.
 //
@@ -8,7 +11,7 @@ import type { ParticipationType } from '@/shared/lib/participation'
 // FE1 화면(입찰·예측 패널·타이머·결과)도 구독하므로 state·action 시그니처 변경은
 // 반드시 상호 공유 후 진행한다(AGENTS.md 규칙 4).
 //
-// 이 커밋은 **state 계약만 확정**한다. connect/disconnect/sendChat 액션은 전송 계층(STOMP 클라이언트)이
+// 액션 중 sendChat(CHAT-01·06, S15P11A704-204)만 구현돼 있다. connect/disconnect는 전송 계층(STOMP 클라이언트)이
 // 필요해 후속 티켓이고, placeBid는 §6-9(입찰=REST 201 동기 반환) 미해결(S15P11A704-224)이라 결론 후 반영한다.
 // state 갱신 주체는 소켓 이벤트 핸들러(features/live/socket/handlers.ts, S15P11A704-202)다.
 //
@@ -49,6 +52,14 @@ export interface ChatMessage {
   isDeleted: boolean
   /** 수신 시각 (ISO 8601) — 타임스탬프 표시·재접속 병합 정렬 기준 */
   createdAt: string
+}
+
+// 낙관적 렌더용 임시 id — 서버 messageId(양수)와 겹치지 않게 음수로 발급한다.
+// 에코는 clientMessageId로 걸러지므로 이 임시 행이 그대로 유지된다.
+let optimisticIdSeq = 0
+function nextOptimisticId(): number {
+  optimisticIdSeq -= 1
+  return optimisticIdSeq
 }
 
 export const useLiveStore = defineStore('live', {
@@ -105,4 +116,39 @@ export const useLiveStore = defineStore('live', {
     muted: false, // AI-05 CHAT_MUTED (muted/mutedUntil 정합·영구제한 의미는 후속)
     mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
   }),
+  actions: {
+    /**
+     * CHAT-01·06 채팅 전송. 닉네임은 auth 스토어에서 연동하고, 멱등키(clientMessageId)를 붙인다.
+     *
+     * 낙관적 반영: 보낸 즉시 내 메시지를 목록에 넣는다(임시 음수 id). 서버가 브로드캐스트로 되돌려주는
+     * 에코는 같은 clientMessageId라 핸들러(handlers.ts handleChatMessage)가 걸러 중복 렌더를 막는다 —
+     * 이것이 멱등의 핵심이다. 재전송(네트워크 실패) 시에도 같은 키를 재사용하면 서버가 중복 저장을 막는다.
+     * 실제 전송(/app/auctions/{id}/chat SEND)은 STOMP 클라이언트 티켓에서 이 payload를 그대로 쏜다.
+     */
+    sendChat(content: string, isQuestion = false): void {
+      const text = content.trim()
+      if (!text) return
+      const payload: ChatSendPayload = {
+        content: text,
+        isQuestion,
+        clientMessageId: newRequestId(),
+      }
+      // 닉네임 연동 — 내 프로필 닉네임(미설정이면 null, 렌더러가 null을 처리한다)
+      const nickname = useAuthStore().user?.nickname ?? null
+      this.chat = [
+        ...this.chat,
+        {
+          id: nextOptimisticId(),
+          nickname,
+          text: payload.content,
+          isQuestion: payload.isQuestion,
+          clientMessageId: payload.clientMessageId,
+          moderationStatus: null,
+          isDeleted: false,
+          createdAt: new Date().toISOString(),
+        },
+      ]
+      // TODO(STOMP 클라이언트 티켓): payload를 /app/auctions/{roomId}/chat 로 SEND
+    },
+  },
 })
