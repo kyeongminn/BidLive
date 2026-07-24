@@ -6,7 +6,7 @@
 // 슬롯 부모(스테이지)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/03 §4, docs/02). 스테이지는 다크라 on-dark 토큰만.
 //
 // ⚠️ OpenVidu 서버가 아직 없어 실 연결은 미검증이다 — 실 모드 경로는 BE·미디어 서버 준비 후 검증한다.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 // 값(OpenVidu)은 connect()에서 동적 import한다 — SDK가 ~200KB라 목 모드 번들에 딸려 들어가지 않게(208과 같은 패턴).
 // 타입만 정적 import(런타임 코드 아님).
 import type { OpenVidu, Session, StreamEvent } from 'openvidu-browser'
@@ -22,6 +22,8 @@ const videoRef = ref<HTMLVideoElement | null>(null)
 // SDK 객체는 반응형이 아니다(스트림 핸들·소켓을 품고 있어 reactive로 감싸면 안 된다)
 let ov: OpenVidu | null = null
 let session: Session | null = null
+// 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
+let disposed = false
 
 const overlayText = computed(() => {
   switch (status.value) {
@@ -39,10 +41,14 @@ const overlayText = computed(() => {
 })
 
 async function connect(): Promise<void> {
+  session?.disconnect() // 재시도 시 직전 세션(실패 세션의 핸들러 포함)을 정리한다(리뷰 1)
+  session = null
   status.value = 'connecting'
   try {
     const { token } = await issueSubscriberToken(props.roomId)
+    if (disposed) return
     const { OpenVidu } = await import('openvidu-browser')
+    if (disposed) return
     ov = new OpenVidu()
     session = ov.initSession()
 
@@ -63,23 +69,38 @@ async function connect(): Promise<void> {
     })
 
     await session.connect(token)
+    // await 사이 언마운트됐으면 방금 연결된 세션을 끊는다 — 아무도 안 끊는 누수 경로 차단(리뷰 1)
+    if (disposed) {
+      session.disconnect()
+      session = null
+      return
+    }
     // 연결됐지만 아직 스트림이 없으면 판매자가 송출 전이다
     if (status.value === 'connecting') status.value = 'no-publisher'
   } catch (error) {
     console.warn('[live/media] 영상 연결 실패:', error)
-    status.value = 'error'
+    if (!disposed) status.value = 'error'
   }
 }
 
-onMounted(() => {
+function start(): void {
   if (isMockApi()) {
     status.value = 'mock' // 미디어 서버 없음 — 플레이스홀더만
     return
   }
   void connect()
-})
+}
+
+onMounted(start)
+
+// 방이 바뀌면(vue-router가 컴포넌트 재사용) 이전 세션을 끊고 새 방으로 재연결한다(리뷰 2)
+watch(
+  () => props.roomId,
+  () => start(),
+)
 
 onUnmounted(() => {
+  disposed = true
   session?.disconnect()
   session = null
   ov = null
