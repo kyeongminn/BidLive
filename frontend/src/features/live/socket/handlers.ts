@@ -9,7 +9,7 @@
 // 명세에 아직 없는 타입(BID-10 SETTLING 등)이 와도 크래시 없이 무시·로깅한다(§6-8).
 
 import type { useLiveStore } from '@/stores/live'
-import type { ChatMessage } from '@/stores/live'
+import { CHAT_KEEP, type ChatMessage } from '@/stores/live'
 import type { RealtimeState } from '@/features/bid/realtimeState'
 import { toEpochMs } from '@/shared/api/types'
 import type {
@@ -40,8 +40,7 @@ interface RawEvent {
 
 /** vibe 피드는 최근 N개만 유지한다 — 화면이 길게 붙들지 않도록(디자인: 좌하단 연출) */
 const VIBE_KEEP = 8
-/** 채팅 버퍼 상한 — 오래된 메시지는 버린다(무한 스크롤은 REST 과거 조회가 담당) */
-const CHAT_KEEP = 200
+// 채팅 버퍼 상한(CHAT_KEEP)은 stores/live.ts가 소유·export한다 — sendChat 낙관 추가와 상한을 공유하기 위함.
 
 // ─────────────────────────────────────────────────────────────
 // 메인 토픽  /topic/auctions/{auctionId}
@@ -165,9 +164,17 @@ function toChatMessage(data: ChatMessageData): ChatMessage {
 }
 
 function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
-  // 내가 보낸 메시지가 브로드캐스트로 돌아온 것은 clientMessageId로 걸러 중복 렌더를 막는다
-  if (data.clientMessageId && store.chat.some((m) => m.clientMessageId === data.clientMessageId)) {
-    return
+  // 내가 보낸 낙관 행의 에코는 버리지 않고 서버 값으로 교체(update-in-place)한다 —
+  // 서버 messageId·createdAt·moderationStatus로 승격해야 고정공지(NOTICE_*)·질문 큐 messageId 매칭,
+  // 재접속 병합 정렬, 검열 상태(AI-05) 반영이 성립한다(에코를 폐기하면 이 셋이 영영 소실됨).
+  if (data.clientMessageId) {
+    const idx = store.chat.findIndex((m) => m.clientMessageId === data.clientMessageId)
+    if (idx !== -1) {
+      const next = [...store.chat]
+      next[idx] = toChatMessage(data)
+      store.chat = next
+      return
+    }
   }
   store.chat = [...store.chat, toChatMessage(data)].slice(-CHAT_KEEP)
 }

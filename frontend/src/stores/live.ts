@@ -54,8 +54,11 @@ export interface ChatMessage {
   createdAt: string
 }
 
+/** 채팅 버퍼 상한 — 오래된 메시지는 버린다(과거 조회는 REST). sendChat·핸들러(handlers.ts)가 공유한다. */
+export const CHAT_KEEP = 200
+
 // 낙관적 렌더용 임시 id — 서버 messageId(양수)와 겹치지 않게 음수로 발급한다.
-// 에코는 clientMessageId로 걸러지므로 이 임시 행이 그대로 유지된다.
+// 서버 브로드캐스트 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값으로 교체(승격)한다.
 let optimisticIdSeq = 0
 function nextOptimisticId(): number {
   optimisticIdSeq -= 1
@@ -126,6 +129,9 @@ export const useLiveStore = defineStore('live', {
      * 실제 전송(/app/auctions/{id}/chat SEND)은 STOMP 클라이언트 티켓에서 이 payload를 그대로 쏜다.
      */
     sendChat(content: string, isQuestion = false): void {
+      // 뮤트(AI-05) 중엔 전송하지 않는다 — UI 잠금 전 경합(뮤트 수신 직전 전송)으로 낙관 행이 올라갔다
+      // 서버 거절로 유령 메시지가 되는 걸 막는다.
+      if (this.muted) return
       const text = content.trim()
       if (!text) return
       const payload: ChatSendPayload = {
@@ -147,7 +153,7 @@ export const useLiveStore = defineStore('live', {
           isDeleted: false,
           createdAt: new Date().toISOString(),
         },
-      ]
+      ].slice(-CHAT_KEEP)
       // TODO(STOMP 클라이언트 티켓): payload를 /app/auctions/{roomId}/chat 로 SEND
     },
   },
