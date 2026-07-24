@@ -57,6 +57,10 @@ export interface ChatMessage {
 /** 채팅 버퍼 상한 — 오래된 메시지는 버린다(과거 조회는 REST). sendChat·핸들러(handlers.ts)가 공유한다. */
 export const CHAT_KEEP = 200
 
+// 채팅 SEND 전송 함수 — connect()가 실 STOMP publishChat을 주입하고 disconnect()가 비운다.
+// 목 모드(미연결)에선 null이라 sendChat은 낙관 반영만 한다.
+let chatPublish: ((payload: ChatSendPayload) => void) | null = null
+
 // 낙관적 렌더용 임시 id — 서버 messageId(양수)와 겹치지 않게 음수로 발급한다.
 // 서버 브로드캐스트 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값으로 교체(승격)한다.
 let optimisticIdSeq = 0
@@ -130,6 +134,26 @@ export const useLiveStore = defineStore('live', {
     },
 
     /**
+     * 방 입장 — 상태 초기화 후 실 STOMP 연결·구독 (S15P11A704-207).
+     * 목 모드에선 화면이 목 드라이버를 쓰므로 호출되지 않고, 실 WS 모드에서만 이 경로가 산다.
+     * liveSocket은 동적 import로 로드한다 — 목 모드 번들 제외 + 정적 순환참조 회피.
+     */
+    async connect(roomId: number): Promise<void> {
+      this.joinRoom(roomId)
+      const socket = await import('@/features/live/socket/liveSocket')
+      socket.connectLiveSocket(this, roomId)
+      chatPublish = socket.publishChat
+    },
+
+    /** 퇴장 — 연결을 끊고 전송 함수를 비운다 */
+    async disconnect(): Promise<void> {
+      chatPublish = null
+      const socket = await import('@/features/live/socket/liveSocket')
+      socket.disconnectLiveSocket()
+      this.connectionStatus = 'closed'
+    },
+
+    /**
      * CHAT-01·06 채팅 전송. 닉네임은 auth 스토어에서 연동하고, 멱등키(clientMessageId)를 붙인다.
      *
      * 낙관적 반영: 보낸 즉시 내 메시지를 목록에 넣는다(임시 음수 id). 서버가 브로드캐스트로 되돌려주는
@@ -163,7 +187,8 @@ export const useLiveStore = defineStore('live', {
           createdAt: new Date().toISOString(),
         },
       ].slice(-CHAT_KEEP)
-      // TODO(STOMP 클라이언트 티켓): payload를 /app/auctions/{roomId}/chat 로 SEND
+      // 실 STOMP 연결 중이면 SEND(연결 시 주입됨). 미연결(목 모드)이면 무동작 — 위 낙관 반영만 남는다.
+      chatPublish?.(payload)
     },
   },
 })
