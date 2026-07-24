@@ -28,11 +28,17 @@ const pinned = computed(() => live.pinnedNotice)
 
 // 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
 const locked = computed(() => props.disabled || live.muted)
-const lockText = computed(() =>
-  props.disabled
-    ? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
-    : '🔒 채팅이 일시 제한되었어요. 잠시 후 다시 시도해 주세요.',
-)
+const lockText = computed(() => {
+  if (props.disabled) return '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
+  // 뮤트 해제 시각은 서버값(mutedUntil) 기준 표시(규칙 5). 재접속 복원 전(null, S15P11A704-300)이면 폴백 문구.
+  if (live.mutedUntil !== null) {
+    const t = new Date(live.mutedUntil)
+    const hh = String(t.getHours()).padStart(2, '0')
+    const mm = String(t.getMinutes()).padStart(2, '0')
+    return `🔒 채팅이 ${hh}:${mm}까지 제한되었어요.`
+  }
+  return '🔒 채팅이 일시 제한되었어요. 잠시 후 다시 시도해 주세요.'
+})
 
 const draft = ref('')
 const asQuestion = ref(false)
@@ -40,13 +46,21 @@ const asQuestion = ref(false)
 /** BLOCKED 검열은 내용을 가린다(AI-05). 값 목록은 shared/api/types ModerationStatus */
 const isBlocked = (m: ChatMessage) => m.moderationStatus === 'BLOCKED'
 
-// 새 메시지가 붙으면 맨 아래로 스크롤 (단순화: 항상 하단 고정)
 const listEl = ref<HTMLElement | null>(null)
+function scrollToBottom() {
+  if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
+}
+
+// 바닥 근처(40px 이내)에서 읽고 있을 때만 새 메시지에 맞춰 내려간다 —
+// 위로 과거를 읽는 중엔 끌어내리지 않는다(라이브는 수 초 간격으로 들어와 읽기가 불가능해짐).
 watch(
   () => messages.value.length,
   async () => {
+    const el = listEl.value
+    if (!el) return
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40
     await nextTick()
-    if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
+    if (nearBottom) scrollToBottom()
   },
 )
 
@@ -55,6 +69,8 @@ function send() {
   live.sendChat(draft.value, asQuestion.value)
   draft.value = ''
   asQuestion.value = false
+  // 내가 보낸 직후는 스크롤 위치와 무관하게 항상 바닥으로
+  nextTick(scrollToBottom)
 }
 </script>
 
@@ -92,7 +108,7 @@ function send() {
       </p>
       <div
         v-for="m in messages"
-        :key="m.id"
+        :key="m.clientMessageId ?? m.id"
         class="text-[13px] leading-relaxed"
         :class="highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : ''"
       >
