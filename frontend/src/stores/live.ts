@@ -70,6 +70,9 @@ export const useLiveStore = defineStore('live', {
      * S15P11A704-227 확인 대기) → 좁히지 않고 string으로 둔다.
      */
     auctionStatus: 'WAITING' as string,
+    // 소켓 SETTLED/NO_SALE 이벤트는 winner·finalPrice·secondHighestBidAmount·resultType을 실어오지만
+    // (socket/types.ts) 스토어엔 보관하지 않는다 — 결과 화면(FE1)이 종료 후 REST 결과 조회
+    // (DEAL-06 GET /auction-rooms/{id}/result)로 가져가 표시하고, 스토어는 상태 전이만 추적한다.
     endsAt: null as number | null, // 서버 권위 마감 시각 (epoch ms, BID-05)
     /**
      * 서버-클라이언트 시각 보정값 (ms). TIME_SYNC로만 갱신.
