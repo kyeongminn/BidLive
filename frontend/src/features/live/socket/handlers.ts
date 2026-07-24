@@ -83,7 +83,7 @@ function handleBidAccepted(store: LiveStore, data: BidAcceptedData): void {
 
 /** 마감 (BID-07) — 신규 입찰·예측 차단 + 집계 시작. data.status가 없으면 'SETTLING'으로 둔다 */
 function handleAuctionEnded(store: LiveStore, data: AuctionEndedData): void {
-  store.auctionStatus = data.status || 'SETTLING'
+  store.auctionStatus = data.status ?? 'SETTLING'
 }
 
 /** 낙찰·정산 완료 (BID-07). 금액 표기·결과 화면은 FE1 result 소관 — 여기서는 상태만 기록 */
@@ -174,8 +174,11 @@ function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
 
 /** NOTICE_* — 고정 공지 등록·교체·해제 (CHAT-02). content가 비면 해제로 본다 */
 function handleNotice(store: LiveStore, data: NoticeData): void {
-  // content가 있으면 등록/교체, 없으면 해제. messageId는 스토어 PinnedNotice와 같은 number|null이라 그대로 넣는다
-  store.pinnedNotice = data.content ? { messageId: data.messageId, content: data.content } : null
+  // content가 있으면 등록/교체, 없으면 해제. messageId는 소켓 BIGINT 직렬화 미확정 방어로
+  // toChatMessage·applySnapshot과 동일하게 Number() 코어싱한다(null 보존) — 소켓/스냅샷 경로 간
+  // 형 불일치("5"!==5)로 고정공지 id 매칭이 조용히 어긋나지 않게.
+  const messageId = data.messageId === null ? null : Number(data.messageId)
+  store.pinnedNotice = data.content ? { messageId, content: data.content } : null
 }
 
 /** 채팅 토픽 라우팅 — CHAT_MESSAGE 또는 NOTICE_* 프리픽스 */
