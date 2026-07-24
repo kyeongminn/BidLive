@@ -27,3 +27,8 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+
+app:
+  oauth2:
+    frontend-callback-uri: http://localhost:5173/oauth/callback
+    login-code-ttl: 2m
