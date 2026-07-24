@@ -68,13 +68,14 @@ function handleWsError(event: RawEvent): void {
 async function reauth(): Promise<void> {
   try {
     const token = await refreshAccessToken()
-    if (!active) return
-    // 다음 (재)연결에 실릴 헤더도 갱신하고, 현재 세션엔 renew를 SEND해 발신을 재개시킨다
-    active.client.connectHeaders = { Authorization: `Bearer ${token}` }
-    active.client.publish({
-      destination: '/app/auth/renew',
-      body: JSON.stringify({ accessToken: token }),
-    })
+    // 현재 세션에 renew를 SEND해 발신을 재개한다(재연결 헤더는 beforeConnect가 매번 최신 토큰으로 재평가).
+    const current = active
+    if (current?.client.connected) {
+      current.client.publish({
+        destination: '/app/auth/renew',
+        body: JSON.stringify({ accessToken: token }),
+      })
+    }
   } catch {
     console.warn('[live/socket] 재인증 실패 — 재로그인이 필요합니다')
   }
@@ -95,6 +96,11 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
     reconnectDelay: 5_000, // 자동 재연결(WS-01)
   })
   active = { client, roomId }
+
+  // 매 (재)연결 시도마다 최신 토큰으로 CONNECT 헤더를 재평가한다 — 재연결 시 옛 토큰으로 붙는 걸 막는다.
+  client.beforeConnect = () => {
+    client.connectHeaders = bearerHeaders()
+  }
 
   client.onConnect = () => {
     store.connectionStatus = 'connected'
@@ -127,7 +133,9 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
       .catch(() => {})
   }
   client.onWebSocketClose = () => {
-    store.connectionStatus = 'reconnecting'
+    // 이 클라이언트가 아직 활성일 때만 상태를 바꾼다 — 의도적 disconnect()/방 전환으로 닫힌 경우
+    // (active가 null이거나 이미 새 클라이언트) close 콜백이 'closed'를 'reconnecting'으로 덮는 걸 막는다.
+    if (active?.client === client) store.connectionStatus = 'reconnecting'
   }
   client.onStompError = (frame) => {
     console.warn('[live/socket] STOMP 오류:', frame.headers['message'])
@@ -146,9 +154,12 @@ export function disconnectLiveSocket(): void {
 
 /** 채팅 SEND (CHAT-01·06). 미연결(목 모드)이면 무동작 — 낙관 반영만 남는다 */
 export function publishChat(payload: ChatSendPayload): void {
-  if (!active) return
-  active.client.publish({
-    destination: `/app/auctions/${active.roomId}/chat`,
+  // 자동 재연결 중엔 active는 있지만 미연결이라 stompjs publish()가 throw한다 — connected까지 확인한다.
+  // (끊긴 사이 메시지 재전송 큐는 후속 범위) 낙관 반영은 store.sendChat이 이미 했으므로 여기선 무동작.
+  const current = active
+  if (!current?.client.connected) return
+  current.client.publish({
+    destination: `/app/auctions/${current.roomId}/chat`,
     body: JSON.stringify(payload),
   })
 }
