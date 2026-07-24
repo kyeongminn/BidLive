@@ -2,6 +2,25 @@ spring:
   application:
     name: bidlive-backend
 
+  security:
+    oauth2:
+      client:
+        registration:
+          kakao:
+            provider: kakao
+            client-id: "${KAKAO_CLIENT_ID}"
+            client-secret: "${KAKAO_CLIENT_SECRET}"
+            client-authentication-method: client_secret_post
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            client-name: Kakao
+        provider:
+          kakao:
+            authorization-uri: https://kauth.kakao.com/oauth/authorize
+            token-uri: https://kauth.kakao.com/oauth/token
+            user-info-uri: https://kapi.kakao.com/v2/user/me
+            user-name-attribute: id
+
   datasource:
     url: "${DB_URL:jdbc:postgresql://localhost:5432/bidlive}"
     username: "${DB_USERNAME:root}"
@@ -12,3 +31,6 @@ spring:
     properties:
       hibernate:
         format_sql: true
+
+server:
+  forward-headers-strategy: framework

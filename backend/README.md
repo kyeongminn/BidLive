@@ -36,6 +36,8 @@ BidLive 서비스의 Spring Boot 백엔드 프로젝트입니다. 도메인별 �
 | `DB_URL` | 선택 | `jdbc:postgresql://localhost:5432/bidlive` | PostgreSQL JDBC URL |
 | `DB_USERNAME` | 선택 | `root` | PostgreSQL 사용자명 |
 | `DB_PASSWORD` | 필수 | 없음 | PostgreSQL 비밀번호 |
+| `KAKAO_CLIENT_ID` | 필수 | 없음 | 카카오 앱의 REST API 키 |
+| `KAKAO_CLIENT_SECRET` | 필수 | 없음 | 카카오 앱의 Client Secret |
 
 저장소의 `.env.example`을 복사하여 로컬 설정 파일을 만듭니다.
 
@@ -59,6 +61,26 @@ Environment variables에 직접 등록해야 합니다.
 비밀정보를 저장소에 커밋하면 안 됩니다. `.env.example`에는 변수명과 안전한 예시만
 작성합니다.
 
+## 카카오 OAuth 설정
+
+카카오 디벨로퍼스에서 카카오 로그인을 활성화하고 다음 Redirect URI를 등록합니다.
+
+```text
+http://localhost:8080/login/oauth2/code/kakao
+```
+
+카카오 앱의 REST API 키를 `KAKAO_CLIENT_ID`, Client Secret을
+`KAKAO_CLIENT_SECRET` 환경변수로 주입합니다. 로그인 시작 경로는 다음과 같으며,
+Spring Security OAuth2 Client가 `state`를 생성하고 카카오 인증 화면으로
+리다이렉트합니다.
+
+```text
+GET http://localhost:8080/oauth2/authorization/kakao
+```
+
+이 경로는 이메일이나 비밀번호를 받는 API가 아닙니다. 프론트는 로그인 버튼 클릭 시
+폼 데이터를 전송하지 않고 브라우저를 이 경로로 이동시킵니다.
+
 ## 실행
 
 ```bash
@@ -70,6 +92,19 @@ Windows에서는 다음 명령을 사용합니다.
 ```powershell
 .\gradlew.bat bootRun
 ```
+
+로컬에서 PostgreSQL 없이 먼저 서버를 띄울 때는 `local` 프로파일을 사용합니다.
+이 프로파일은 H2 메모리 DB를 사용하므로 별도 DB 설치 없이 실행할 수 있습니다.
+
+```powershell
+.\gradlew.bat bootRun --args='--spring.profiles.active=local'
+```
+
+IntelliJ IDEA에서는 다음처럼 설정합니다.
+
+- Gradle JVM: `Eclipse Temurin 21`
+- Use Gradle from: `gradle-wrapper.properties`
+- Run Configuration의 Active profiles: `local`
 
 ## 테스트
 
