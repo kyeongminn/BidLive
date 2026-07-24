@@ -4,8 +4,8 @@
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl px-6 py-10">
+  <main class="mx-auto max-w-7xl px-6 py-10">
     <h1 class="text-ink text-2xl font-bold">회원가입 (signup)</h1>
     <p class="text-dim mt-2 text-sm">슬라이스 3에서 구현 예정 — 소구점 3종·카카오 시작</p>
-  </div>
+  </main>
 </template>

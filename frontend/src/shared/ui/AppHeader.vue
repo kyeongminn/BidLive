@@ -19,30 +19,34 @@ const auth = useAuthStore()
     <nav class="text-dim flex items-center gap-5 text-sm">
       <RouterLink to="/" class="hover:text-ink">홈</RouterLink>
       <RouterLink to="/rooms" class="hover:text-ink">라이브</RouterLink>
-      <RouterLink to="/rooms/new" class="hover:text-ink">방 개설</RouterLink>
-      <RouterLink to="/me" class="hover:text-ink">마이페이지</RouterLink>
+      <!-- F4: 방 개설·마이페이지는 로그인 세션 전용 화면 — 비로그인 nav에서는 숨긴다 (와이어프레임 420-422행) -->
+      <RouterLink v-if="auth.isLoggedIn" to="/rooms/new" class="hover:text-ink">방 개설</RouterLink>
+      <RouterLink v-if="auth.isLoggedIn" to="/me" class="hover:text-ink">마이페이지</RouterLink>
     </nav>
 
     <div class="flex-1"></div>
 
     <div v-if="auth.isLoggedIn" class="flex items-center gap-3">
+      <!-- F3: /wallet/charge는 아직 stub — 실제 충전은 WalletView의 ChargeModal이다.
+           라우트·ChargeView는 남겨두되(추후 화면 이관 시 재연결) 칩은 동작하는 지갑 화면으로 보낸다. -->
       <RouterLink
-        to="/wallet/charge"
+        to="/wallet/ledger"
         title="충전하기"
-        class="border-line bg-surface text-ink flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs tabular-nums"
+        class="bg-terra-tint text-terra-tint-text flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums"
       >
         <span class="text-faint">거래</span><b>128,000P</b
         ><span class="text-terra font-bold">+</span>
       </RouterLink>
       <div
-        class="border-line bg-surface text-ink flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs tabular-nums"
+        class="bg-slate-tint text-slate-tint-text flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums"
       >
         <span class="text-faint">베팅</span><b>2,400BP</b>
       </div>
       <RouterLink
         to="/me"
         title="마이페이지"
-        class="bg-slate text-on-dark flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold"
+        aria-label="마이페이지"
+        class="bg-terra-tint text-terra-tint-text flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold"
       >
         준
       </RouterLink>
@@ -55,8 +59,10 @@ const auth = useAuthStore()
       >
         로그인
       </RouterLink>
+      <!-- F1: /signup은 아직 stub — 실제 회원가입은 LoginView가 mode=signup 쿼리로 렌더하는 SignupStep이다.
+           /signup 라우트·SignupView는 남겨두되(추후 화면 이관 시 재연결) 헤더는 동작하는 화면으로 보낸다. -->
       <RouterLink
-        to="/signup"
+        :to="{ path: '/login', query: { mode: 'signup' } }"
         class="bg-terra text-on-dark rounded-full px-4 py-2 text-sm font-semibold"
       >
         회원가입

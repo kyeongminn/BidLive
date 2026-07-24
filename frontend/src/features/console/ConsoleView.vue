@@ -4,10 +4,10 @@
 </script>
 
 <template>
-  <div class="mx-auto max-w-7xl px-6 py-10">
+  <main class="mx-auto max-w-7xl px-6 py-10">
     <h1 class="text-ink text-2xl font-bold">판매자 콘솔 (console)</h1>
     <p class="text-dim mt-2 text-sm">
       슬라이스 4에서 구현 예정 — 지표·연장·시작/종료·질문 큐·송출 슬롯
     </p>
-  </div>
+  </main>
 </template>
