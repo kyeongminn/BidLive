@@ -35,6 +35,8 @@ import {
 } from '@/mocks/waitingRoom'
 import WaitingStage from './WaitingStage.vue'
 import WaitingLockedDock from './WaitingLockedDock.vue'
+import ChatPanel from '@/features/chat/ChatPanel.vue'
+import { dispatchChatTopic } from '@/features/live/socket/handlers'
 
 const route = useRoute()
 const router = useRouter()
@@ -85,6 +87,13 @@ const sellerName = computed(() => detail.value?.seller.nickname ?? '')
 /** 서버 권한. 응답이 없으면 "아무것도 못 한다"가 안전한 기본값이다 */
 const permissions = computed(
   () => join.value?.permissions ?? { chat: false, bid: false, prediction: false },
+)
+
+/** 대기 채팅 안내 — 권한 있으면 문맥 안내, 없으면 잠금 문구로 대신한다 */
+const chatHint = computed(() =>
+  permissions.value.chat
+    ? '시작 전에도 질문을 남길 수 있어요 · 부적절한 채팅은 자동 검열됩니다'
+    : undefined,
 )
 
 /** 시연 컨트롤은 목 모드에서만. 실 서버가 붙으면 판매자 콘솔의 시작 버튼이 그 자리를 대신한다 */
@@ -157,6 +166,10 @@ function handleRoomEvent(event: WaitingRoomEvent) {
     case 'VIEWER_COUNT':
       waitingCount.value = event.data.viewerCount
       break
+    case 'CHAT_MESSAGE':
+      // 대기 채팅도 실 핸들러로 → live.chat 갱신(ChatPanel이 구독). 실소켓 destination은 /chat.
+      dispatchChatTopic(live, event)
+      break
   }
 }
 
@@ -181,6 +194,8 @@ function onAuctionStarted(event: Extract<WaitingRoomEvent, { type: 'AUCTION_STAR
 // ── 진입 ──
 
 async function enter() {
+  // 방 입장(재진입·재시도 포함)마다 이전 방/세션의 채팅·상태를 비운다 — 재입장 시 시드 채팅 중복 방지(리뷰 반영)
+  live.joinRoom(auctionId.value)
   phase.value = 'loading'
   errorCode.value = null
   errorMessage.value = ''
@@ -236,7 +251,7 @@ async function enter() {
 }
 
 onMounted(() => {
-  live.$patch({ roomId: auctionId.value || null })
+  // roomId 확정·상태 초기화는 enter()의 joinRoom이 담당한다(재시도 경로도 같이 커버)
   void enter()
 })
 
@@ -380,29 +395,16 @@ function demoFail(code: string, status: number) {
           <WaitingLockedDock :reserve-price="reservePrice" />
         </div>
 
-        <!-- FE2 — ChatPanel(features/chat/) 자리. 대기방 채팅은 `destinations.chat` 구독이다 -->
+        <!-- 대기 채팅 (CHAT) — ChatPanel 재사용. 시작 전 질문 수집(highlightQuestions), 권한 없으면 입력 잠금 -->
         <div class="h-[320px] lg:h-auto lg:min-h-0 lg:flex-1">
-          <div
-            class="border-line bg-surface flex h-full flex-col overflow-hidden rounded-[20px] border"
-          >
-            <div
-              class="border-line text-ink flex-none border-b px-4 py-3 text-[13px] font-semibold"
-            >
-              대기 채팅
-            </div>
-            <p
-              v-if="permissions.chat"
-              class="border-line bg-terra-tint text-terra-tint-text flex-none border-b px-4 py-2.5 text-[12px]"
-            >
-              시작 전에도 질문을 남길 수 있어요 · 부적절한 채팅은 자동 검열됩니다
-            </p>
-            <div
-              class="text-dim flex flex-1 items-center justify-center px-4 text-center text-[13px]"
-            >
-              <span v-if="permissions.chat">FE2 — 채팅 패널 영역</span>
-              <span v-else>이 방에서는 채팅이 제한됐어요</span>
-            </div>
-          </div>
+          <ChatPanel
+            :room-id="auctionId"
+            title="대기 채팅"
+            highlight-questions
+            :disabled="!permissions.chat"
+            :hint="chatHint"
+            disabled-text="🔒 이 방에서는 채팅이 제한됐어요"
+          />
         </div>
       </div>
     </div>

@@ -9,6 +9,7 @@
 // 파일명을 `waiting`으로 시작시킨 것은 같은 시기에 진행되는 다른 작업과 파일이 겹치지 않게 하기 위해서다.
 
 import type { SocketEvent } from '@/mocks/bidFeed'
+import type { ChatMessageData } from '@/features/live/socket/types'
 import { ApiError } from '@/shared/api/errors'
 import { toIsoDateTime, type IsoDateTime } from '@/shared/api/types'
 
@@ -38,8 +39,11 @@ export interface ViewerCountData {
 
 export type ViewerCountEvent = SocketEvent<'VIEWER_COUNT', ViewerCountData>
 
+/** `CHAT_MESSAGE.data` — 대기 채팅(CHAT-01). 실 핸들러(handleChatMessage)와 같은 필드다(socket/types.ts) */
+export type ChatMessageEvent = SocketEvent<'CHAT_MESSAGE', ChatMessageData>
+
 /** 대기방이 처리하는 이벤트 합집합 — 실소켓 전환 시 핸들러 시그니처가 그대로 유지된다 */
-export type WaitingRoomEvent = AuctionStartedEvent | ViewerCountEvent
+export type WaitingRoomEvent = AuctionStartedEvent | ViewerCountEvent | ChatMessageEvent
 
 /** 목 방의 기본 진행 시간. 실제로는 `auction_room.duration_minutes`를 서버가 쓴다 */
 export const MOCK_DURATION_MINUTES = 15
@@ -68,6 +72,40 @@ export function makeViewerCountEvent(
   }
 }
 
+// 디자인 원본 wait 채팅 — 시작 전이라 실물 확인이 아니라 조건·기대를 묻는 결이다. [닉네임, 내용, 질문]
+const WAIT_CHAT: Array<[string, string, boolean]> = [
+  ['민수', '오 이거 기다렸어요', false],
+  ['서연', '바디만 나오는 건가요? 렌즈는 별도?', true],
+  ['준호', '셔터막 상태 어떤가요', true],
+  ['하늘', '드디어 ㅜㅜ', false],
+  ['도윤', '곧 시작하나요?', false],
+  ['지아', '알림 받고 왔어요', false],
+]
+
+let mockChatSeq = 0
+export function makeChatMessageEvent(
+  nickname: string,
+  content: string,
+  isQuestion: boolean,
+  now: number = Date.now(),
+): ChatMessageEvent {
+  mockChatSeq += 1
+  return {
+    type: 'CHAT_MESSAGE',
+    data: {
+      messageId: now + mockChatSeq, // 남이 보낸 메시지라 clientMessageId는 없다
+      senderMemberId: null,
+      senderNickname: nickname,
+      content,
+      isQuestion,
+      clientMessageId: null,
+      moderationStatus: null,
+      isDeleted: false,
+      createdAt: toIsoDateTime(now),
+    },
+  }
+}
+
 /**
  * 시연용 join 실패.
  *
@@ -92,6 +130,8 @@ export interface MockWaitingRoomOptions {
   seedViewerCount?: number
   /** 대기 인원이 늘어나는 주기 (디자인 원본은 5.2초) */
   viewerIntervalMs?: number
+  /** 대기 채팅이 흘러드는 주기. 0이면 채팅 미발행 */
+  chatIntervalMs?: number
 }
 
 /**
@@ -106,7 +146,7 @@ export function subscribeMockWaitingRoom(
   onEvent: (event: WaitingRoomEvent) => void,
   options: MockWaitingRoomOptions = {},
 ): MockWaitingRoomSubscription {
-  const { seedViewerCount = 0, viewerIntervalMs = 5200 } = options
+  const { seedViewerCount = 0, viewerIntervalMs = 5200, chatIntervalMs = 3800 } = options
   // destination은 실소켓에서 SUBSCRIBE 대상이 된다. 목에서는 쓰이지 않지만
   // 인자에서 빼면 호출부가 join 응답을 무시하게 되므로 남겨 둔다.
   void destinations
@@ -120,6 +160,19 @@ export function subscribeMockWaitingRoom(
     onEvent(makeViewerCountEvent(viewerCount))
   }, viewerIntervalMs)
 
+  // 시드 채팅 몇 개를 바로 흘려 화면이 비지 않게 하고, 이후 주기적으로 이어 붙인다
+  WAIT_CHAT.slice(0, 4).forEach(([nickname, content, isQuestion]) =>
+    onEvent(makeChatMessageEvent(nickname, content, isQuestion)),
+  )
+  let chatIndex = 4
+  const chatTimer =
+    chatIntervalMs > 0
+      ? setInterval(() => {
+          const [nickname, content, isQuestion] = WAIT_CHAT[chatIndex++ % WAIT_CHAT.length]
+          onEvent(makeChatMessageEvent(nickname, content, isQuestion))
+        }, chatIntervalMs)
+      : null
+
   return {
     emitAuctionStarted(durationMinutes = MOCK_DURATION_MINUTES) {
       if (stopped) return
@@ -128,6 +181,7 @@ export function subscribeMockWaitingRoom(
     unsubscribe() {
       stopped = true
       clearInterval(viewerTimer)
+      if (chatTimer) clearInterval(chatTimer)
     },
   }
 }

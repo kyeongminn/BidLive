@@ -17,8 +17,18 @@ const props = withDefaults(
     disabled?: boolean
     /** 헤더 라벨 — 대기방은 '대기 채팅', 라이브는 '실시간 채팅' */
     title?: string
+    /** 정적 안내 스트립 — 대기방의 "시작 전에도 질문 남길 수 있어요" 같은 문맥 안내(서버 공지 pinnedNotice와 별개) */
+    hint?: string
+    /** disabled일 때 잠금 문구 — 사유가 문맥마다 달라 컨테이너가 지정한다(기본: 종료 후) */
+    disabledText?: string
   }>(),
-  { highlightQuestions: false, disabled: false, title: '실시간 채팅' },
+  {
+    highlightQuestions: false,
+    disabled: false,
+    title: '실시간 채팅',
+    hint: undefined,
+    disabledText: undefined,
+  },
 )
 
 const live = useLiveStore()
@@ -29,7 +39,7 @@ const pinned = computed(() => live.pinnedNotice)
 // 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
 const locked = computed(() => props.disabled || live.muted)
 const lockText = computed(() => {
-  if (props.disabled) return '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
+  if (props.disabled) return props.disabledText ?? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
   // 뮤트 해제 시각은 서버값(mutedUntil) 기준 표시(규칙 5). 재접속 복원 전(null, S15P11A704-300)이면 폴백 문구.
   if (live.mutedUntil !== null) {
     const t = new Date(live.mutedUntil)
@@ -80,6 +90,14 @@ function send() {
     <div class="border-line text-ink flex-none border-b px-4 py-3 text-[13.5px] font-semibold">
       {{ title }}
     </div>
+
+    <!-- 정적 안내(대기방 문맥 등) — 서버 공지(pinnedNotice)와 별개. 디자인 원본 `.notice`는 레드 틴트 -->
+    <p
+      v-if="hint"
+      class="border-line bg-terra-tint text-terra-tint-text flex-none border-b px-4 py-2.5 text-[12px] leading-relaxed"
+    >
+      {{ hint }}
+    </p>
 
     <!-- 고정 공지 (CHAT-02) — 공지는 레드 틴트 -->
     <div

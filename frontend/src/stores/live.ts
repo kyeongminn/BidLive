@@ -121,6 +121,15 @@ export const useLiveStore = defineStore('live', {
   }),
   actions: {
     /**
+     * 방 입장 — 이전 방의 상태(채팅·집계·타이머 등)를 비우고 roomId를 잡는다.
+     * 화면 재진입·방 전환 시 이전 방 채팅이 남지 않게 한다 — 실소켓 재구독에도 필요한 동작이라 여기 둔다.
+     */
+    joinRoom(roomId: number): void {
+      this.$reset()
+      this.roomId = roomId || null
+    },
+
+    /**
      * CHAT-01·06 채팅 전송. 닉네임은 auth 스토어에서 연동하고, 멱등키(clientMessageId)를 붙인다.
      *
      * 낙관적 반영: 보낸 즉시 내 메시지를 목록에 넣는다(임시 음수 id). 서버가 브로드캐스트로 되돌려주는
