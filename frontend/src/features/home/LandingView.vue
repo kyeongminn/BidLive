@@ -20,9 +20,12 @@ const reducedMotion =
 
 // ── 히어로: 타이틀 마스크 슬라이드업 — 마운트 후 두 프레임 뒤 재생 (정본 hplay) ──
 const heroPlay = ref(reducedMotion)
+let heroFallback = 0
 onMounted(() => {
   if (reducedMotion) return
   requestAnimationFrame(() => requestAnimationFrame(() => (heroPlay.value = true)))
+  // 백그라운드 탭에선 rAF가 멈춘다 — 리빌 원칙(콘텐츠를 인질로 잡지 않는다)대로 보험을 둔다
+  heroFallback = window.setTimeout(() => (heroPlay.value = true), 1500)
 })
 
 // ── 히어로: 부유 카드 마우스 패럴랙스 — data-depth 비례, rAF로 묶어 프레임당 1회만 ──
@@ -148,6 +151,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (parallaxRaf) cancelAnimationFrame(parallaxRaf)
+  if (heroFallback) clearTimeout(heroFallback)
   vickTimers.forEach((t) => clearTimeout(t))
   vickIo?.disconnect()
   oddsIo?.disconnect()
@@ -287,19 +291,19 @@ function goSignup() {
           <span class="env-tag bg-line/45 text-dim">3위</span>
           <div class="text-dim text-xs">참여자 ●●3</div>
           <div class="mt-1 text-2xl font-bold tabular-nums">61,000P</div>
-          <div class="veil"><b>●●,●●●P</b>봉인된 입찰 봉투</div>
+          <div class="veil" aria-hidden="true"><b>●●,●●●P</b>봉인된 입찰 봉투</div>
         </div>
         <div class="lx-env e2">
           <span class="env-tag bg-slate-tint text-slate-tint-text">2위 — 낙찰자가 내는 금액</span>
           <div class="text-dim text-xs">참여자 ●●7</div>
           <div class="mt-1 text-2xl font-bold tabular-nums">74,000P</div>
-          <div class="veil"><b>●●,●●●P</b>봉인된 입찰 봉투</div>
+          <div class="veil" aria-hidden="true"><b>●●,●●●P</b>봉인된 입찰 봉투</div>
         </div>
         <div class="lx-env e3">
           <span class="env-tag bg-terra-tint text-terra-tint-text">1위 — 낙찰 🏆</span>
           <div class="text-dim text-xs">참여자 ●●1</div>
           <div class="mt-1 text-2xl font-bold tabular-nums">82,000P</div>
-          <div class="veil"><b>●●,●●●P</b>봉인된 입찰 봉투</div>
+          <div class="veil" aria-hidden="true"><b>●●,●●●P</b>봉인된 입찰 봉투</div>
         </div>
         <div
           class="lx-stamp bg-terra self-start rounded-xl px-[18px] py-[13px] text-[15px] font-bold text-white tabular-nums"
