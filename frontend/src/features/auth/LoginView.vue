@@ -6,6 +6,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { kakaoLoginStartUrl } from '@/shared/api/auth'
+import { isMockApi } from '@/shared/api/mock'
 import KakaoAuthButton from './KakaoAuthButton.vue'
 import SignupStep from './SignupStep.vue'
 
@@ -32,6 +34,13 @@ onMounted(() => {
 
 async function handleKakao() {
   if (auth.authPending) return
+
+  if (!isMockApi()) {
+    auth.authPending = true
+    window.location.assign(kakaoLoginStartUrl())
+    return
+  }
+
   await auth.loginWithKakao(demoNewMember.value)
   if (auth.needsOnboarding) {
     router.replace({ path: '/onboarding', query: { redirect: redirectTo.value } })
