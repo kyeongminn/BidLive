@@ -11,6 +11,7 @@
 import { onBeforeUnmount, onMounted, ref, type Directive } from 'vue'
 import { useRouter, RouterLink } from 'vue-router'
 import KakaoAuthButton from '@/features/auth/KakaoAuthButton.vue'
+import { formatPoint } from '@/shared/lib/point'
 import { useCountUp } from '@/shared/lib/useCountUp'
 
 const router = useRouter()
@@ -35,8 +36,13 @@ let parallaxRaf = 0
 const parallaxOn =
   !reducedMotion && typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches
 
+// 커서가 히어로를 벗어난 뒤에만 transition을 건다 — 추종 중에 걸면 매 프레임이 지연돼 끌린다
+const parallaxResting = ref(false)
+
 function onHeroMove(e: MouseEvent) {
-  if (!parallaxOn || parallaxRaf !== 0) return
+  if (!parallaxOn) return
+  if (parallaxResting.value) parallaxResting.value = false
+  if (parallaxRaf !== 0) return
   parallaxRaf = requestAnimationFrame(() => {
     parallaxRaf = 0
     const host = heroEl.value
@@ -49,6 +55,17 @@ function onHeroMove(e: MouseEvent) {
       f.style.transform = `translate(${(dx * depth).toFixed(1)}px, ${(dy * depth).toFixed(1)}px)`
     }
   })
+}
+
+// 커서가 나가면 마지막 오프셋이 그대로 굳는다 — 원위치로 되돌린다
+function onHeroLeave() {
+  if (!parallaxOn) return
+  if (parallaxRaf) {
+    cancelAnimationFrame(parallaxRaf)
+    parallaxRaf = 0
+  }
+  parallaxResting.value = true
+  for (const f of fragEls) f.style.transform = ''
 }
 
 // ── 비크리 봉투 개봉 — 진입 시 4단 시퀀스, 이탈 시 되감기 (재진입하면 다시 재생) ──
@@ -173,9 +190,10 @@ function goSignup() {
     <!-- ① 히어로 — 어두운 무대. 부유하는 라이브 UI 조각 + 마스크 슬라이드업 타이틀 -->
     <section
       ref="heroEl"
-      :class="{ hplay: heroPlay }"
+      :class="{ hplay: heroPlay, 'parallax-rest': parallaxResting }"
       class="bg-stage relative flex min-h-full flex-col items-center justify-center overflow-hidden px-6 text-center text-white lg:snap-start lg:snap-always"
       @mousemove="onHeroMove"
+      @mouseleave="onHeroLeave"
     >
       <div class="hero-glow" aria-hidden="true"></div>
 
@@ -384,7 +402,7 @@ function goSignup() {
           <div class="flex items-baseline justify-between">
             <span class="text-dim text-[13px]">예측 47,000P · 스테이크 300BP</span>
             <span class="text-slate text-[40px] font-extrabold tabular-nums">
-              +{{ payout.toLocaleString() }}BP
+              +{{ formatPoint(payout, 'BETTING') }}
             </span>
           </div>
           <div class="mt-3.5">
@@ -522,6 +540,10 @@ function goSignup() {
   z-index: 1;
   will-change: transform;
 }
+/* 커서가 히어로 밖으로 나갔을 때만 — 원위치 복귀를 부드럽게 (추종 중에는 걸지 않는다) */
+.parallax-rest .lx-frag {
+  transition: transform 520ms var(--ease-out-quint);
+}
 .frag-card {
   background: color-mix(in srgb, var(--color-ink) 72%, transparent);
   backdrop-filter: blur(12px);
@@ -638,13 +660,16 @@ function goSignup() {
   position: relative;
   margin: 34px auto 0;
   width: 100%;
-  max-width: min(820px, calc((100vh - 340px) * 16 / 9));
+  max-width: min(820px, calc((100dvh - 340px) * 16 / 9));
   aspect-ratio: 16 / 9;
   border-radius: 22px;
   overflow: hidden;
+  /* 마지막 레이어는 폴백 — picsum이 안 뜨면(오프라인·시연 중 네트워크 차단) 깨진 회색 박스 대신
+     의도된 다크 스테이지로 읽힌다. 위에 얹은 LIVE 배지·타이머·질문 칩은 그대로 살아 있다. */
   background:
     linear-gradient(180deg, rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.55)),
-    url('https://picsum.photos/seed/bidlivestream/1280/760') center / cover;
+    url('https://picsum.photos/seed/bidlivestream/1280/760') center / cover,
+    var(--color-stage);
   box-shadow: 0 50px 110px -40px rgb(0 0 0 / 0.55);
 }
 .dot-blink {
