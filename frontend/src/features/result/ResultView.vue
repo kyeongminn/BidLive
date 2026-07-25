@@ -16,18 +16,12 @@ import { useRoomStore } from '@/stores/room'
 import { MY_BID_LABEL } from '@/shared/api/bids'
 import { isSoldResult, type ResultViewerRole, type SoldAuctionResult } from '@/shared/api/results'
 import type { PredictionBandResult } from '@/shared/api/predictions'
-import type { MyPredictionFixture } from '@/mocks/resultFixtures'
 import MyPredictionCard from './MyPredictionCard.vue'
 import PredictionBandChart from './PredictionBandChart.vue'
 import ResultBidLedger from './ResultBidLedger.vue'
 import ResultSettlementCard from './ResultSettlementCard.vue'
 import { useCountUp } from '@/shared/lib/useCountUp'
-import {
-  isResultNotReady,
-  loadAuctionResult,
-  loadMyPrediction,
-  loadPredictionResults,
-} from './resultSource'
+import { isResultNotReady, loadAuctionResult, loadPredictionResults } from './resultSource'
 
 const route = useRoute()
 const router = useRouter()
@@ -44,26 +38,27 @@ const errorText = ref('')
 const bands = ref<PredictionBandResult[]>([])
 const bandsLoading = ref(false)
 const bandsError = ref('')
-const myPrediction = ref<MyPredictionFixture | null>(null)
+/** 결과 응답의 `myPredictionSettlement`에서 뽑은 표시용 값 */
+const myPrediction = ref<{ predictedPrice: number; stakeAmount: number } | null>(null)
 
 // ── 역할 분기 ──
 
 const viewerRole = computed<ResultViewerRole>(() => result.value?.viewerRole ?? 'SPECTATOR')
-const isWinner = computed(() => viewerRole.value === 'WINNER')
+const isWinner = computed(() => viewerRole.value === 'WINNING_BIDDER')
 const isLosingBidder = computed(() => viewerRole.value === 'LOSING_BIDDER')
 const isPredictor = computed(() => viewerRole.value === 'PREDICTOR')
 
 const ROLE_BADGE: Record<ResultViewerRole, { text: string; className: string }> = {
-  WINNER: { text: '낙찰 완료', className: 'bg-success' },
+  SELLER: { text: '판매 완료', className: 'bg-success' },
+  WINNING_BIDDER: { text: '낙찰 완료', className: 'bg-success' },
   LOSING_BIDDER: { text: '입찰 마감', className: 'bg-slate' },
   PREDICTOR: { text: '예측 결과 공개', className: 'bg-slate' },
   SPECTATOR: { text: '방송 종료', className: 'bg-faint' },
 }
 
 /**
- * `viewerRole` 값 목록은 아직 서버 확인 전이다(`shared/api/results.ts` 주석).
- * 유니온 밖 문자열이 오면 인덱싱이 `undefined`가 되고 템플릿의 `badge.className`에서
- * 화면 전체가 죽으므로, 모르는 값은 관전자로 떨어뜨린다.
+ * 값 목록은 §규칙에서 5값으로 확정됐지만, 유니온 밖 문자열이 오면 인덱싱이 `undefined`가 되어
+ * 템플릿의 `badge.className`에서 화면 전체가 죽는다 — 모르는 값은 관전자로 떨어뜨린다.
  */
 const badge = computed(() => ROLE_BADGE[viewerRole.value] ?? ROLE_BADGE.SPECTATOR)
 
@@ -89,9 +84,15 @@ const highestBidAmount = computed(() => {
   return amounts.length > 0 ? Math.max(...amounts) : null
 })
 
-/** 홀드된 내 입찰가 — 응답의 `mySettlement`에는 없고 마스킹 원장의 `"나"` 행이 유일한 출처다 */
+/**
+ * 홀드된 내 입찰가. 개정된 응답의 `myBidSettlement.submittedAmount`가 1차 출처이고,
+ * 마스킹 원장의 `"나"` 행은 폴백이다(개정 전에는 원장이 유일한 출처였다).
+ */
 const myBidAmount = computed(
-  () => result.value?.bids.find((bid) => bid.bidderLabel === MY_BID_LABEL)?.amount ?? null,
+  () =>
+    result.value?.myBidSettlement?.submittedAmount ??
+    result.value?.bids.find((bid) => bid.bidderLabel === MY_BID_LABEL)?.amount ??
+    null,
 )
 
 const myRank = computed(() => {
@@ -102,12 +103,14 @@ const myRank = computed(() => {
   return index >= 0 ? { rank: index + 1, total: sorted.length } : null
 })
 
+// `ResultSettlementCard`의 `variant`는 컴포넌트 내부 표현 계약이라 서버의 `viewerRole`과 별개다 —
+// 카드는 API 역할 값을 알 필요가 없으므로 `WINNING_BIDDER`로 따라 바꾸지 않는다.
 const settlement = computed(() => {
-  const my = result.value?.mySettlement
+  const my = result.value?.myBidSettlement
   if (my === null || my === undefined) return null
 
   if (isWinner.value) {
-    const paid = my.paidAmount ?? finalPrice.value
+    const paid = my.paymentAmount ?? finalPrice.value
     const held = myBidAmount.value ?? paid + (my.releasedAmount ?? 0)
     return {
       variant: 'WINNER' as const,
@@ -163,9 +166,13 @@ async function load() {
     }
     result.value = response
     void loadBands()
-    if (response.viewerRole === 'PREDICTOR') {
-      myPrediction.value = await loadMyPrediction()
-    }
+    // 개정 전에는 개인 예측을 받을 경로가 없어 목에서만 채웠는데(구 `loadMyPrediction`),
+    // 이제 결과 응답의 `myPredictionSettlement`가 준다 — 실 API에서도 카드가 그려진다.
+    const mine = response.myPredictionSettlement
+    myPrediction.value =
+      mine === null || mine.predictedPrice === undefined
+        ? null
+        : { predictedPrice: mine.predictedPrice, stakeAmount: mine.stakeAmount }
   } catch (error) {
     if (isResultNotReady(error)) notReady.value = true
     else errorText.value = '결과를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
