@@ -131,6 +131,7 @@ onMounted(async () => {
     serverOffset: 0,
     extensionCount: snapshot.extendCount,
     myBid: snapshot.myBidAmount,
+    viewerCount: snapshot.viewerCount, // LIVE-03 시청자 수 — 스냅샷 시드, 이후 VIEWER_COUNT가 갱신(S15P11A704-212)
   })
 
   // TODO: FE2 실소켓 연결 시 제거 — 목 BID_ACCEPTED 드라이버
@@ -189,7 +190,7 @@ function onBack() {
 </script>
 
 <template>
-  <LiveLayout :title="roomTitle" seller-name="지훈" :viewer-count="24" @back="onBack">
+  <LiveLayout :title="roomTitle" seller-name="지훈" :viewer-count="live.viewerCount" @back="onBack">
     <!-- FE2 — WebRTC 스테이지 (features/live/media/LiveStage.vue). 실 모드는 OpenVidu 수신, 목 모드는 플레이스홀더 -->
     <template #video>
       <LiveStage :room-id="auctionId" />

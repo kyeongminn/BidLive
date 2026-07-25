@@ -36,7 +36,7 @@ import {
 import WaitingStage from './WaitingStage.vue'
 import WaitingLockedDock from './WaitingLockedDock.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
-import { dispatchChatTopic } from '@/features/live/socket/handlers'
+import { dispatchChatTopic, handleViewerCount } from '@/features/live/socket/handlers'
 
 const route = useRoute()
 const router = useRouter()
@@ -55,13 +55,8 @@ const errorCode = ref<string | null>(null)
 /** 서버가 준 문장 — 코드에 매칭되는 안내가 없을 때 그대로 보여 준다 */
 const errorMessage = ref('')
 
-/**
- * 대기 인원. `VIEWER_COUNT`(LIVE-03)로 갱신된다.
- *
- * ⚠️ `stores/live.ts`(FE2 소유)에는 아직 이 값이 없어 화면 로컬로 들고 있다.
- * `auctionStatus`·`participantCount`와 함께 스토어로 올리는 것이 맞다 — 최종 보고 참조.
- */
-const waitingCount = ref<number | null>(null)
+// 대기 인원(= 활성 세션 수, VIEWER_COUNT/LIVE-03)은 이제 live 스토어(viewerCount)가 보유한다(S15P11A704-212).
+// 로컬 ref를 없애고 스토어를 단일 소스로 둔다 — 대기방↔라이브 전환에도 값이 이어진다.
 
 /** `AUCTION_STARTED`를 받아 라이브로 넘어가는 중 — 중복 트리거와 스토어 초기화를 막는다 */
 const transitioning = ref(false)
@@ -164,7 +159,7 @@ function handleRoomEvent(event: WaitingRoomEvent) {
       onAuctionStarted(event)
       break
     case 'VIEWER_COUNT':
-      waitingCount.value = event.data.viewerCount
+      handleViewerCount(live, event.data) // LIVE-03 → 스토어 viewerCount(202 핸들러 재사용)
       break
     case 'CHAT_MESSAGE':
       // 대기 채팅도 실 핸들러로 → live.chat 갱신(ChatPanel이 구독). 실소켓 destination은 /chat.
@@ -238,7 +233,7 @@ async function enter() {
 
   // 대기 인원 초기값은 상세의 `viewerCount`. 이후로는 VIEWER_COUNT 이벤트가 덮는다.
   const seedViewerCount = detail.value?.viewerCount ?? 0
-  waitingCount.value = seedViewerCount
+  live.viewerCount = seedViewerCount
 
   // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
   // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
@@ -351,7 +346,7 @@ function demoFail(code: string, status: number) {
         <div class="min-h-0 lg:flex-1">
           <WaitingStage
             :seller-name="sellerName"
-            :waiting-count="waitingCount"
+            :waiting-count="live.viewerCount"
             :scheduled-at="scheduledAtMs"
             :image-url="productImage"
             @back="goToList"
