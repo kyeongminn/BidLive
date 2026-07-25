@@ -27,17 +27,22 @@ export interface PredictionPayload {
   clientRequestId: string
 }
 
-// 명세 「검증 규칙」을 코드로 옮긴 것. 이 API 문서에는 오류 코드 표가 없어
-// 입찰(BID-06) 명세의 코드 이름 규칙을 따라 예상 코드를 적어 둔다. ⚠️ BE 확인 필요.
+// PRED-01 「낙찰가 예측 베팅 접수」의 오류 코드 표 12개를 그대로 옮긴 것.
+// 이전에는 표가 없어 BID-06 작명 규칙으로 추측했는데, 표가 신설되며 5개가 전부 다른 이름으로
+// 확정됐다(S15P11A704-322). 추측했던 이름은 남기지 않는다 — 서버가 보내지 않는 코드다.
 const PREDICTION_ERROR_MESSAGE: Record<string, string> = {
+  INVALID_PREDICTED_PRICE: '예상 낙찰가를 다시 확인해 주세요',
+  INVALID_STAKE_AMOUNT: '스테이크는 0보다 커야 해요',
+  INVALID_CLIENT_REQUEST_ID: '요청 형식이 잘못됐어요 — 잠시 후 다시 시도해 주세요',
+  UNAUTHORIZED: '로그인이 필요해요',
+  SELLER_CANNOT_PREDICT: '판매자는 자기 방에 베팅할 수 없어요',
+  BIDDER_CANNOT_PREDICT: '이 방에서 입찰에 참여해서 예측 베팅을 할 수 없어요',
   AUCTION_NOT_FOUND: '경매를 찾을 수 없어요',
   AUCTION_NOT_LIVE: '지금은 베팅할 수 있는 상태가 아니에요',
-  AUCTION_ALREADY_ENDED: '이미 마감된 경매예요 — 마감 판정은 서버 시각 기준이에요',
-  SELLER_CANNOT_PREDICT: '판매자는 자기 방에 베팅할 수 없어요',
-  BID_ALREADY_JOINED: '이 방에서 입찰에 참여해서 예측 베팅을 할 수 없어요',
-  PREDICTION_ALREADY_PLACED: '이 방에서는 이미 예측 베팅을 했어요 (방당 1회)',
-  INVALID_PREDICTION_AMOUNT: '예측 금액과 스테이크는 0보다 커야 해요',
-  INSUFFICIENT_BETTING_BALANCE: '보유 베팅 포인트가 부족해요',
+  PREDICTION_CLOSED: '예측 접수가 마감됐어요 — 마감 판정은 서버 시각 기준이에요',
+  PREDICTION_ALREADY_EXISTS: '이 방에서는 이미 예측 베팅을 했어요 (방당 1회)',
+  INSUFFICIENT_BETTING_POINTS: '보유 베팅 포인트가 부족해요',
+  IDEMPOTENCY_KEY_REUSED: '같은 요청이 다른 내용으로 재전송됐어요 — 새로고침 후 다시 시도해 주세요',
 }
 
 export function predictionErrorMessage(error: unknown): string {
@@ -46,9 +51,13 @@ export function predictionErrorMessage(error: unknown): string {
   return '예측 베팅을 접수하지 못했어요 — 잠시 후 다시 시도해 주세요'
 }
 
-/** 서버가 "이미 입찰에 참여했다"고 거절한 경우 — 화면 잠금을 서버 판정으로 되돌리는 신호 */
+/**
+ * 서버가 "이미 입찰에 참여했다"고 거절한 경우 — 화면 잠금을 서버 판정으로 되돌리는 신호.
+ * 실제 코드는 `BIDDER_CANNOT_PREDICT`다(이전 구현의 `BID_ALREADY_JOINED`는 추측한 이름이라
+ * 서버 응답과 매칭되지 않았고, 그래서 거절을 받고도 잠금이 걸리지 않았다).
+ */
 export function isBidAlreadyJoined(error: unknown): boolean {
-  return extractApiErrorCode(error) === 'BID_ALREADY_JOINED'
+  return extractApiErrorCode(error) === 'BIDDER_CANNOT_PREDICT'
 }
 
 // TODO: 백엔드 연동 시 제거 — 베이스 URL이 설정되기 전에는 목 응답으로 화면을 돌린다.

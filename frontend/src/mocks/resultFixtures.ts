@@ -18,18 +18,6 @@ import type {
   SoldAuctionResult,
 } from '@/shared/api/results'
 
-/**
- * 내 예측 결과(예측가·스테이크).
- *
- * ⚠️ **명세에 이 데이터를 주는 엔드포인트가 없다.** PRED-02(`prediction-results`)는 밴드 집계만 주고
- * 개인 예측은 "공개하지 않는다"고 못 박혀 있다. 결과 화면의 "내 예측 vs 실제 낙찰가" 카드는
- * 본인 데이터라 공개 대상이 아닌데도 조회 경로가 비어 있다 — 후속 이슈로 뗀다.
- */
-export interface MyPredictionFixture {
-  predictedPrice: number
-  stakeAmount: number
-}
-
 /** 와이어프레임 LEDGER — 전원 마스킹. 본인 행만 서버가 `"나"`로 바꿔 내려준다 */
 function ledger(myRank: 1 | 2 | 3 | 4 | null): MaskedBidEntry[] {
   const rows: Array<Omit<MaskedBidEntry, 'bidderLabel'> & { label: string }> = [
@@ -48,8 +36,8 @@ function ledger(myRank: 1 | 2 | 3 | 4 | null): MaskedBidEntry[] {
 const FINAL_PRICE = 74_000
 
 /**
- * 역할별 정산.
- * ⚠️ `mySettlement.result`는 명세 예시에 `LOST`만 등장한다 — `WON`은 대칭으로 가정한 값이다.
+ * 역할별 정산. 개정된 응답은 입찰·예측 정산을 **두 필드로 분리**하고 배타 참여(규칙 7)를
+ * 구조로 표현한다 — 한 응답에서 둘 중 하나만 non-null이고 관전자는 둘 다 null이다.
  */
 function soldResult(auctionId: number, viewerRole: ResultViewerRole): SoldAuctionResult {
   const base = {
@@ -63,59 +51,79 @@ function soldResult(auctionId: number, viewerRole: ResultViewerRole): SoldAuctio
     predictionBands: [],
   }
 
-  if (viewerRole === 'WINNER') {
+  if (viewerRole === 'WINNING_BIDDER') {
     return {
       ...base,
       // 82,000P를 홀드했지만 2등가 74,000P만 지불하고 차액 8,000P는 즉시 복구된다 (BID-07)
-      mySettlement: { result: 'WON', paidAmount: FINAL_PRICE, releasedAmount: 8_000 },
+      myBidSettlement: {
+        result: 'WON',
+        submittedAmount: 82_000,
+        paymentAmount: FINAL_PRICE,
+        releasedAmount: 8_000,
+      },
+      myPredictionSettlement: null,
       bids: ledger(1),
     }
   }
   if (viewerRole === 'LOSING_BIDDER') {
     return {
       ...base,
-      mySettlement: { result: 'LOST', releasedAmount: 61_000 },
+      myBidSettlement: { result: 'LOST', submittedAmount: 61_000, releasedAmount: 61_000 },
+      myPredictionSettlement: null,
       bids: ledger(3),
     }
   }
-  // 예측자·관전자는 입찰 홀드가 없어 정산 카드 자체가 없고, 원장에도 내 행이 없다
-  return { ...base, mySettlement: null, bids: ledger(null) }
+  if (viewerRole === 'PREDICTOR') {
+    // 예측 72,000 vs 낙찰 74,000 → 오차 2.7% → 3% 이내 ×3 → 500 × 3 = 1,500 (PRED-03)
+    return {
+      ...base,
+      myBidSettlement: null,
+      myPredictionSettlement: {
+        predictionId: 701,
+        predictedPrice: 72_000,
+        stakeAmount: 500,
+        result: 'WON',
+        payoutAmount: 1_500,
+      },
+      bids: ledger(null),
+    }
+  }
+  // 판매자·관전자는 개인 정산이 없고 원장에도 내 행이 없다
+  return { ...base, myBidSettlement: null, myPredictionSettlement: null, bids: ledger(null) }
 }
 
 /**
  * 와이어프레임 NOSALE 맵 — 정산 결과는 셋 다 같고 "왜 끝났는지"와 그 뒤 안내만 갈린다.
  *
- * `holdReleaseAmount`·`predictionRefundAmount`는 **조회자 본인 금액**이다 — 디자인 원본의
- * `61,000P`가 원장 3위 행이자 결과 화면의 "홀드된 내 입찰가"와 같은 값이고, 원본은 집계값에는
- * 반드시 인원 라벨("참여 50명")을 붙이는데 이 카드에는 없다.
- *
- * 따라서 한 픽스처에 홀드와 예측 환불이 **동시에** 잡히면 안 된다 —
- * 입찰과 예측은 배타적이라(AGENTS.md 규칙 7) 한 사람은 둘 중 하나로만 참여한다.
- * 역할도 금액에 맞춰 둔다(홀드가 있으면 입찰자, 환불이 있으면 예측자).
+ * 개정 전 `holdReleaseAmount`·`predictionRefundAmount`는 설명이 "총액"인데 화면은 1인칭이라
+ * 개인 값인지 방 전체 합인지 모호했다. 개정된 응답은 두 필드를 없애고 개인 정산 두 필드로
+ * 대체해 **모호성을 구조로 해소했다** — 배타 참여도 자연히 표현된다(둘 중 하나만 non-null).
  */
 function noSaleResult(auctionId: number, reason: NoSaleReason): NoSaleAuctionResult {
   const byReason: Record<NoSaleReason, Omit<NoSaleAuctionResult, 'auctionId' | 'resultType'>> = {
-    // 입찰이 한 건도 없었던 방 — 조회자는 예측만 걸었다
+    // 입찰이 한 건도 없어 유찰 — 조회자를 판매자로 둔다. 재등록 CTA가 도달 가능한 유일한 시나리오다
+    // (`canRelist`는 `viewerRole === 'SELLER'`일 때만 의미가 있다).
     NO_BID: {
-      viewerRole: 'PREDICTOR',
+      viewerRole: 'SELLER',
       message: '낙찰 없이 종료됐어요',
-      holdReleaseAmount: 0,
-      predictionRefundAmount: 300,
+      myBidSettlement: null,
+      myPredictionSettlement: null,
       canRelist: true,
     },
+    // 예측만 걸었던 참여자 관점 — 스테이크 전액 환불 카드를 확인하는 시나리오
     HOST_LEFT: {
-      viewerRole: 'LOSING_BIDDER',
+      viewerRole: 'PREDICTOR',
       message: '판매자 이탈로 종료됐어요',
-      holdReleaseAmount: 61_000,
-      predictionRefundAmount: 0,
-      canRelist: true,
+      myBidSettlement: null,
+      myPredictionSettlement: { result: 'REFUNDED', stakeAmount: 300, refundAmount: 300 },
+      canRelist: false,
     },
     // 제재 검토 중인 상품을 그 자리에서 다시 올리게 두면 안내와 모순된다 — 재등록 CTA를 숨긴다
     FORCED: {
       viewerRole: 'LOSING_BIDDER',
       message: '운영팀이 방송을 종료했어요',
-      holdReleaseAmount: 45_000,
-      predictionRefundAmount: 0,
+      myBidSettlement: { result: 'LOST', submittedAmount: 45_000, releasedAmount: 45_000 },
+      myPredictionSettlement: null,
       canRelist: false,
     },
   }
@@ -129,7 +137,7 @@ function noSaleResult(auctionId: number, reason: NoSaleReason): NoSaleAuctionRes
 export function mockAuctionResult(auctionId: number): AuctionResultResponse {
   switch (auctionId) {
     case 1:
-      return soldResult(auctionId, 'WINNER')
+      return soldResult(auctionId, 'WINNING_BIDDER')
     case 2:
       return soldResult(auctionId, 'LOSING_BIDDER')
     case 3:
@@ -162,9 +170,4 @@ export function mockPredictionResults(auctionId: number): PredictionResultsRespo
       { band: 'MISS', participantCount: 27, multiplier: 0, totalPayoutAmount: 0 },
     ],
   }
-}
-
-/** 예측자 역할일 때만 의미가 있다. 72,000P 예측 → 오차 2.70% → 3% 밴드 ×3 → 1,500BP */
-export function mockMyPrediction(): MyPredictionFixture {
-  return { predictedPrice: 72_000, stakeAmount: 500 }
 }

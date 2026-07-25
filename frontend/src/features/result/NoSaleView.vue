@@ -78,21 +78,34 @@ const detailText = computed(() => {
   return copy.value.detail
 })
 
-const holdReleaseAmount = computed(() => result.value?.holdReleaseAmount ?? 0)
+/**
+ * 해제된 내 입찰 홀드. 개정 전 `holdReleaseAmount`(설명은 "총액")를 대체한 **개인 값**이다 —
+ * 총액인지 개인 값인지 모호하던 것이 `myBidSettlement`로 재설계되며 해소됐다.
+ */
+const holdReleaseAmount = computed(() => result.value?.myBidSettlement?.releasedAmount ?? 0)
 const hasHold = computed(() => holdReleaseAmount.value > 0)
+
+/** 입찰로 참여했는가 — 예측자·판매자·관전자에게는 입찰 정산 카드 자체를 그리지 않는다 */
+const hasBidSettlement = computed(() => result.value?.myBidSettlement != null)
 
 /**
  * 예측 환불 카드는 **실제로 건 사람에게만** 보여 준다.
  * 예측에 참여하지 않았으면 "전액 환불 +0BP"는 사실이 아니라 빈 카드일 뿐이다.
+ * 입찰과 예측은 배타적이라 위 홀드와 이 환불이 동시에 잡히는 응답은 나오지 않는다(규칙 7).
  */
-const predictionRefundAmount = computed(() => result.value?.predictionRefundAmount ?? 0)
+const predictionRefundAmount = computed(
+  () => result.value?.myPredictionSettlement?.refundAmount ?? 0,
+)
 const hasRefund = computed(() => predictionRefundAmount.value > 0)
 
 /**
- * 재등록 CTA. 명세는 "판매자에게만 재등록 가능 여부를 제공한다"고만 하고
- * 별도의 판매자 플래그를 주지 않는다 — `canRelist`가 판매자 판정을 겸한다고 본다.
+ * 재등록 CTA. `viewerRole === 'SELLER'`가 판매자 판정이고, `canRelist`는 그중 재등록 가능 여부다
+ * (§규칙: "판매자에게만 의미가 있으며 일반 참여자에게는 false 또는 필드 생략").
+ * 개정 전에는 판매자 플래그가 없어 `canRelist`가 판정을 겸했다.
  */
-const canRelist = computed(() => result.value?.canRelist === true)
+const canRelist = computed(
+  () => result.value?.viewerRole === 'SELLER' && result.value.canRelist === true,
+)
 
 async function load() {
   loading.value = true
@@ -178,9 +191,18 @@ function goRelist() {
           </div>
         </div>
 
-        <div class="mt-4 grid gap-3.5" :class="hasRefund && 'sm:grid-cols-2'">
-          <!-- 포인트 정산 — 낙찰이 없으므로 차감은 항상 0이다 -->
+        <!--
+          2열은 배타 참여(규칙 7)상 **도달하지 않는 방어 분기**다 — 입찰 정산과 예측 환불이
+          한 응답에 같이 오는 경우는 없다. 서버가 불변식을 깨도 카드가 겹쳐 보이지 않게만 해 둔다.
+        -->
+        <div class="mt-4 grid gap-3.5" :class="hasBidSettlement && hasRefund && 'sm:grid-cols-2'">
+          <!--
+            포인트 정산 — 낙찰이 없으므로 차감은 항상 0이다.
+            **입찰로 참여한 사람에게만** 보여 준다: 예측자·판매자·관전자에게 "홀드된 금액 0P"는
+            사실이 아니라 빈 카드다. 개정 전에는 총액 필드라 참여 여부를 구분할 수 없어 항상 그렸다.
+          -->
           <section
+            v-if="hasBidSettlement"
             class="border-line bg-surface rounded-[16px] border p-[18px]"
             aria-label="포인트 정산"
           >

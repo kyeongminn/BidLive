@@ -11,12 +11,7 @@ import { extractApiErrorCode } from '@/shared/lib/apiError'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { getAuctionResult, type AuctionResultResponse } from '@/shared/api/results'
 import { getPredictionResults, type PredictionResultsResponse } from '@/shared/api/predictions'
-import {
-  mockAuctionResult,
-  mockMyPrediction,
-  mockPredictionResults,
-  type MyPredictionFixture,
-} from '@/mocks/resultFixtures'
+import { mockAuctionResult, mockPredictionResults } from '@/mocks/resultFixtures'
 
 /** DEAL-06·08 결과 조회 */
 export async function loadAuctionResult(auctionId: number): Promise<AuctionResultResponse> {
@@ -37,26 +32,11 @@ export async function loadPredictionResults(auctionId: number): Promise<Predicti
 }
 
 /**
- * 내 예측(예측가·스테이크).
- *
- * ⚠️ **조회 엔드포인트가 명세에 없다.** PRED-02는 밴드 집계만 주고 개인 예측은 공개하지 않는다.
- * 본인 데이터라 비공개 원칙(규칙 6)에 걸리는 값이 아닌데도 경로가 비어 있어서,
- * 목 모드에서만 값을 채우고 실 API 모드에서는 카드를 접는다. 후속 이슈로 뗀다.
- */
-export async function loadMyPrediction(): Promise<MyPredictionFixture | null> {
-  if (isMockApi()) {
-    await mockDelay(120)
-    return mockMyPrediction()
-  }
-  return null
-}
-
-/**
  * "아직 결과가 확정되지 않았다"인지.
  *
- * ⚠️ 「경매 결과 조회」는 "결과 확정 전에는 조회할 수 없다"고만 하고 **상태 코드도 오류 코드도 주지 않는다.**
- * PRED-02가 같은 상황에 `409 PREDICTION_RESULT_NOT_AVAILABLE`을 쓰므로 그 모양을 기준으로 삼고,
- * 코드가 없으면 409/425 상태로도 판정한다. 규격이 확정되면 이 함수만 고치면 된다.
+ * 「경매 결과 조회」에 오류 응답 표가 생겨(2026-07-25 확인) `409 PREDICTION_RESULT_NOT_AVAILABLE`로
+ * 확정됐다 — PRED-02와 같은 코드다. 코드 없는 응답 대비 409/425 폴백은 남겨 둔다:
+ * 해당 문서가 아직 `작성 중`이라 값이 더 늘어날 수 있다.
  */
 export function isResultNotReady(error: unknown): boolean {
   const code = extractApiErrorCode(error)

@@ -6,8 +6,9 @@
 //   1% 이내 ×5 / 3% 이내 ×3 / 5% 이내 ×1 / 그 외 0
 // 여기 계산은 **표시 전용**이다 — 실제 배당은 서버가 정산하고 베팅 지갑에 이미 반영돼 있다.
 //
-// ⚠️ 내 예측가·스테이크를 주는 조회 API가 명세에 없다 (PRED-02는 밴드 집계만 준다).
-// 지금은 목에서만 값이 채워지고, 값이 없으면 이 카드를 아예 렌더하지 않는다.
+// 값의 출처는 「경매 결과 조회」 응답의 `myPredictionSettlement`다 (S15P11A704-322에서 연결).
+// PRED-02는 밴드 집계만 주므로 개인 예측은 그쪽에서 받지 않는다.
+// 예측으로 참여하지 않았으면 그 필드가 null이고, 호출부가 이 카드를 렌더하지 않는다.
 import { computed } from 'vue'
 import { formatPoint } from '@/shared/lib/point'
 import { PREDICTION_BAND_MULTIPLIER, type PredictionBand } from '@/shared/api/predictions'
