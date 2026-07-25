@@ -8,9 +8,13 @@
 // 명세의 "API 범위 분리" 표: 지갑·거래 목록은 프로필 응답에 넣지 않는다 —
 // 갱신 주기와 크기가 달라 프론트가 병렬로 호출한다. (지갑은 `wallets.ts`)
 //
-// ⚠️ **약관(`terms`) 관련 API가 명세서 78개 문서 어디에도 없다.** DB에는 `terms`·`member_terms_agreement`가
-//    있고 `GET /members/me`는 `ONBOARDING_NOT_COMPLETED`(409)를 "최초 프로필 설정 또는 **필수 약관 동의**가
-//    완료되지 않음"으로 정의하는데, 정작 약관 조회·동의 엔드포인트가 없다. 후속 확인 대상.
+// 약관 API는 **있다** (2026-07-23 명세 갱신에서 신설, 둘 다 확정):
+// - 약관 조회: GET  /api/v1/terms?purpose=ONBOARDING          (`required`·`agreed` 포함, 온보딩 미완료자도 호출 가능)
+// - 약관 동의: POST /api/v1/members/me/terms-agreements       (응답에 `onboardingCompleted`)
+//   아직 모듈이 없어 `stores/auth.ts`가 목을 직접 쓴다 — 신설은 S15P11A704-316.
+//
+// ⚠️ 이 응답에는 `status`·`role`·`withdrawnAt`이 없다. `stores/auth.ts`의 `isSuspended`·`isWithdrawn`이
+//    그 값으로 입찰·베팅·채팅을 잠그는데 받을 데가 없어서 판정이 "항상 통과"가 된다 — S15P11A704-317.
 
 import { http } from '@/shared/api/http'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
