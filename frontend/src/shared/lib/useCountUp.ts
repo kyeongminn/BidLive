@@ -1,6 +1,7 @@
 // 낙찰가·집계 건수 카운트업 (S15P11A704-66·67).
 //
-// 디자인 원본의 `tween()`에 해당한다. 오버레이와 결과 화면 두 곳에서 쓰여 여기로 뺐다.
+// 디자인 원본의 `tween()`에 해당한다. 결과 화면 두 곳에 랜딩(BP 카운트업)까지 세 곳이 쓰게 되어
+// 컨벤션(공용 유틸은 shared/lib)대로 features/result에서 이곳으로 옮겼다 (S15P11A704-308).
 // `prefers-reduced-motion`이면 애니메이션 없이 최종값으로 바로 간다 — 원본도 `RM`이면 건너뛴다.
 
 import { onUnmounted, ref, watch, type Ref } from 'vue'
