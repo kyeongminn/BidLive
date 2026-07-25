@@ -232,8 +232,12 @@ async function enter() {
   phase.value = 'waiting'
 
   // 대기 인원 초기값은 상세의 `viewerCount`. 이후로는 VIEWER_COUNT 이벤트가 덮는다.
+  // 스토어 시드도 갱신과 같은 handleViewerCount로 통일한다 — 진입점이 하나라 실소켓 전환 때 seam이 갈리지 않는다(리뷰 1).
+  // 상세에 값이 있을 때만 시드하고, 없으면 null("아직 모름")을 유지한다 — 0("아무도 없음")으로 덮지 않는다(리뷰 2).
   const seedViewerCount = detail.value?.viewerCount ?? 0
-  live.viewerCount = seedViewerCount
+  if (detail.value?.viewerCount != null) {
+    handleViewerCount(live, { viewerCount: detail.value.viewerCount })
+  }
 
   // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
   // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
