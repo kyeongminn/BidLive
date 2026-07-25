@@ -168,9 +168,12 @@ async function load() {
     void loadBands()
     // 개정 전에는 개인 예측을 받을 경로가 없어 목에서만 채웠는데(구 `loadMyPrediction`),
     // 이제 결과 응답의 `myPredictionSettlement`가 준다 — 실 API에서도 카드가 그려진다.
+    // 타입은 `| null`이지만 이 API는 **필드 생략**을 실제로 쓴다(§규칙의 `canRelist` 항목).
+    // `undefined`를 안 막으면 여기서 TypeError가 나고, try 안이라 catch가 삼켜서
+    // 예측 카드 하나가 아니라 결과 화면 전체가 오류 문구로 대체된다.
     const mine = response.myPredictionSettlement
     myPrediction.value =
-      mine === null || mine.predictedPrice === undefined
+      mine === null || mine === undefined || mine.predictedPrice === undefined
         ? null
         : { predictedPrice: mine.predictedPrice, stakeAmount: mine.stakeAmount }
   } catch (error) {

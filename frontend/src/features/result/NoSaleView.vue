@@ -191,6 +191,10 @@ function goRelist() {
           </div>
         </div>
 
+        <!--
+          2열은 배타 참여(규칙 7)상 **도달하지 않는 방어 분기**다 — 입찰 정산과 예측 환불이
+          한 응답에 같이 오는 경우는 없다. 서버가 불변식을 깨도 카드가 겹쳐 보이지 않게만 해 둔다.
+        -->
         <div class="mt-4 grid gap-3.5" :class="hasBidSettlement && hasRefund && 'sm:grid-cols-2'">
           <!--
             포인트 정산 — 낙찰이 없으므로 차감은 항상 0이다.

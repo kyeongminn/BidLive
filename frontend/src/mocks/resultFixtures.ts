@@ -18,18 +18,6 @@ import type {
   SoldAuctionResult,
 } from '@/shared/api/results'
 
-/**
- * 내 예측 결과(예측가·스테이크).
- *
- * ⚠️ **명세에 이 데이터를 주는 엔드포인트가 없다.** PRED-02(`prediction-results`)는 밴드 집계만 주고
- * 개인 예측은 "공개하지 않는다"고 못 박혀 있다. 결과 화면의 "내 예측 vs 실제 낙찰가" 카드는
- * 본인 데이터라 공개 대상이 아닌데도 조회 경로가 비어 있다 — 후속 이슈로 뗀다.
- */
-export interface MyPredictionFixture {
-  predictedPrice: number
-  stakeAmount: number
-}
-
 /** 와이어프레임 LEDGER — 전원 마스킹. 본인 행만 서버가 `"나"`로 바꿔 내려준다 */
 function ledger(myRank: 1 | 2 | 3 | 4 | null): MaskedBidEntry[] {
   const rows: Array<Omit<MaskedBidEntry, 'bidderLabel'> & { label: string }> = [
@@ -182,9 +170,4 @@ export function mockPredictionResults(auctionId: number): PredictionResultsRespo
       { band: 'MISS', participantCount: 27, multiplier: 0, totalPayoutAmount: 0 },
     ],
   }
-}
-
-/** 예측자 역할일 때만 의미가 있다. 72,000P 예측 → 오차 2.70% → 3% 밴드 ×3 → 1,500BP */
-export function mockMyPrediction(): MyPredictionFixture {
-  return { predictedPrice: 72_000, stakeAmount: 500 }
 }
