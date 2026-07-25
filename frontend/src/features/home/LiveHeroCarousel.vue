@@ -5,9 +5,10 @@
 //  ① 슬라이드 남은 시간을 `data-left` 초 감소가 아니라 `endsAt` 절대 시각 기준으로 표시한다 (규칙 5)
 //  ② 자동 전환이 hover·포커스에서 멈춘다 — 슬라이드 안에 "지금 입장" 버튼이 있어서
 //     자동으로 넘어가면 클릭 목표가 도망간다. 원본도 티커에는 같은 이유로 hover 정지를 걸어 뒀다.
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { HeroSlide } from '@/mocks/homeFeed'
+import { formatPoint } from '@/shared/lib/point'
 import HeroTimerChip from './HeroTimerChip.vue'
 
 const props = defineProps<{ slides: HeroSlide[] }>()
@@ -40,7 +41,11 @@ function stopAuto() {
   autoId = undefined
 }
 
-startAuto()
+// 슬라이드는 부모가 스토어에서 파생하므로 **setup 시점에는 비어 있을 수 있다**
+// (첫 방문: `room.rooms`가 `[]`이고 `loadRooms()`는 부모 onMounted에서 돈다).
+// 그때 `startAuto()`는 `length < 2`로 그냥 빠져나가므로, 슬라이드가 채워지는 시점을 잡아 다시 건다.
+// `immediate`로 최초 1회도 겸한다 — 이미 차 있으면 그 자리에서 시작한다.
+watch(() => props.slides.length, startAuto, { immediate: true })
 
 // ── 입찰 틱 (3.2초) ──
 // 현재 슬라이드의 입찰 건수만 올린다. 목 연출이고, 공개하는 값은 **건수뿐**이라
@@ -48,18 +53,24 @@ startAuto()
 const bidBump = ref<Record<number, number>>({})
 const flashing = ref(false)
 
+/** 플래시 해제 타이머 — 인터벌과 함께 회수해야 언마운트 뒤에 남지 않는다 */
+let flashId: number | undefined
+
 const tickId = window.setInterval(() => {
   const current = props.slides[index.value]
   if (current === undefined) return
   bidBump.value = { ...bidBump.value, [current.room.id]: (bidBump.value[current.room.id] ?? 0) + 1 }
   if (reducedMotion) return
   flashing.value = true
-  window.setTimeout(() => (flashing.value = false), 600)
+  // 틱 간격(3.2s)이 플래시(0.6s)보다 길어 겹칠 일은 없지만, 겹쳐도 앞 타이머가 살아남지 않게 지운다
+  clearTimeout(flashId)
+  flashId = window.setTimeout(() => (flashing.value = false), 600)
 }, 3200)
 
 onBeforeUnmount(() => {
   stopAuto()
   clearInterval(tickId)
+  clearTimeout(flashId)
 })
 
 function bidCountOf(slide: HeroSlide): number {
@@ -121,7 +132,7 @@ function enter(slide: HeroSlide) {
             <b class="font-bold text-white" :class="flashing && 'bid-flash'">
               {{ bidCountOf(slide) }}건 </b
             >&nbsp;· 참여 {{ slide.room.participantCount }}명 · 하한가
-            {{ slide.room.startPrice.toLocaleString('ko-KR') }}P · 판매자 {{ slide.sellerName }}
+            {{ formatPoint(slide.room.startPrice) }} · 판매자 {{ slide.sellerName }}
           </p>
         </div>
 

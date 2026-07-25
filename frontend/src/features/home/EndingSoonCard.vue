@@ -13,6 +13,7 @@
 // 카드가 여러 장이어도 시계는 모듈 스코프에 하나만 돈다.
 import { computed } from 'vue'
 import type { Room } from '@/stores/room'
+import { formatPoint } from '@/shared/lib/point'
 import { useCountdown } from '@/shared/lib/useCountdown'
 
 const props = defineProps<{ room: Room }>()
@@ -34,7 +35,7 @@ const remainDisplay = computed(() => (remainingMs.value === 0 ? '마감' : displ
  */
 const meta = computed(
   () =>
-    `입찰 ${props.room.bidCount}건 · 참여 ${props.room.participantCount} · 하한가 ${props.room.startPrice.toLocaleString('ko-KR')}P`,
+    `입찰 ${props.room.bidCount}건 · 참여 ${props.room.participantCount} · 하한가 ${formatPoint(props.room.startPrice)}`,
 )
 
 /**
