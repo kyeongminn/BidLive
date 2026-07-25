@@ -1,9 +1,16 @@
 <script setup lang="ts">
 // ROOM-08 마감 임박 카드 (S15P11A704-309). 디자인 원본 `main` 화면 `.endcard`.
 //
-// 원본은 `data-t0`에 **남은 초**를 박고 setInterval로 1씩 깎는다. 그건 AGENTS.md 규칙 5가
-// 금지하는 클라이언트 자체 계산이라, 서버 권위 마감 시각(`endsAt`)에서 표시만 하는
-// `useCountdown`으로 바꿨다. 카드가 여러 장이어도 시계는 모듈 스코프에 하나만 돈다.
+// 원본은 `data-t0`에 **남은 초**를 박고 setInterval로 1씩 깎는다. 그러면 탭이 자거나 JS가 밀릴 때
+// 실제 마감 시각에서 영영 어긋난다 — 규칙 5가 금지하는 클라이언트 자체 계산이다.
+// 여기서는 서버가 준 **절대 마감 시각**(`endsAt`)을 기준으로 표시만 한다.
+//
+// ⚠️ 다만 `serverOffset`은 넘기지 않아 기본값 `0`, 즉 **클라이언트 시계 기준**이다.
+// 홈에는 TIME_SYNC 채널이 없어 오프셋 소스가 아예 없다(`live.serverOffset`도 소켓 연결 전엔 null).
+// 마감 판정이 아니라 "곧 끝나요" 정보 표시라 클라 시계로 충분하다고 보고 의도적으로 0을 쓴다 —
+// 입찰 마감 판정(BID-05)은 라이브 화면이 스토어 오프셋으로 한다. 실 API 전환 시 재검토 지점.
+//
+// 카드가 여러 장이어도 시계는 모듈 스코프에 하나만 돈다.
 import { computed } from 'vue'
 import type { Room } from '@/stores/room'
 import { useCountdown } from '@/shared/lib/useCountdown'

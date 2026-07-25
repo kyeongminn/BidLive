@@ -125,11 +125,17 @@ function enter(slide: HeroSlide) {
           </p>
         </div>
 
-        <span
-          class="bg-terra absolute right-5 bottom-5 z-[3] rounded-[12px] px-5 py-3 text-[14px] font-semibold text-white"
+        <!--
+          주 CTA는 실제 링크여야 한다 — `<span>`이면 마우스로만 입장할 수 있다.
+          바깥 `<article>`도 클릭을 받으므로 `.stop`으로 중복 내비게이션을 막는다.
+        -->
+        <RouterLink
+          :to="{ name: 'live', params: { id: String(slide.room.id) } }"
+          class="bg-terra hover:bg-terra-d absolute right-5 bottom-5 z-[3] rounded-[12px] px-5 py-3 text-[14px] font-semibold text-white transition"
+          @click.stop
         >
           지금 입장 →
-        </span>
+        </RouterLink>
       </article>
     </div>
 

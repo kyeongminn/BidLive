@@ -17,11 +17,14 @@ import EndingSoonCard from './EndingSoonCard.vue'
 const router = useRouter()
 const room = useRoomStore()
 
-const heroSlides = computed(() => mockHeroSlides())
-const endingSoon = computed(() => mockEndingSoon(4))
+// 두 블록 모두 **`room` 스토어를 단일 소스로** 파생한다. 목을 직접 읽으면 화면이 스토어와
+// 목 두 곳에서 데이터를 가져오게 되고, 실 API 전환 때 갈라진 경로를 둘 다 고쳐야 한다.
+// 히어로의 태그·판매자명만 목의 편집 데이터다.
+const heroSlides = computed(() => mockHeroSlides(room.rooms))
+const endingSoon = computed(() => mockEndingSoon(room.rooms, 4))
 
 onMounted(() => {
-  // 방 목록은 `/rooms`와 같은 스토어를 쓴다 — 이미 로드돼 있으면 다시 부르지 않는다
+  // `/rooms`와 같은 스토어다 — 이미 로드돼 있으면 다시 부르지 않는다
   if (!room.loaded) room.loadRooms()
 })
 
