@@ -5,9 +5,10 @@
 // 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { getAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
+import { extendAuction } from '@/shared/api/bids'
+import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
 import { isMockApi } from '@/shared/api/mock'
-import { toApiError } from '@/shared/api/errors'
+import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 import ConsoleMetrics from './ConsoleMetrics.vue'
@@ -32,9 +33,11 @@ const roomTitle = computed(() => room.value?.title ?? '')
 
 // BID-05 서버 권위 타이머 — endsAt + serverOffset이 단일 소스다 (규칙 5: Date.now() 단독 계산 금지).
 const serverOffset = computed(() => live.serverOffset)
-const { display: remainingDisplay, urgent: remainingUrgent } = useCountdown(() => live.endsAt, {
-  serverOffset,
-})
+const {
+  remainingMs,
+  display: remainingDisplay,
+  urgent: remainingUrgent,
+} = useCountdown(() => live.endsAt, { serverOffset })
 
 // 시작 예정 시각도 같은 규칙으로 센다. TIME_SYNC 전이면 '--:--'가 그대로 나온다.
 const scheduledAtMs = computed(() => {
@@ -47,6 +50,81 @@ const { display: startsInDisplay } = useCountdown(scheduledAtMs, { serverOffset 
 
 // 대기 인원 — 소켓(LIVE-03)이 갱신하기 전에는 방 상세(REST)가 준 값이 초기값이다.
 const viewerCount = computed(() => live.viewerCount ?? room.value?.viewerCount ?? null)
+
+// ── 판매자 액션 (ROOM-06 시작 · BID-03 연장) ──
+
+/** `auction_room.extension_count BETWEEN 0 AND 3` */
+const MAX_EXTENSIONS = 3
+
+const actionPending = ref(false)
+const actionError = ref<string | null>(null)
+
+/**
+ * 판매자가 아님이 **사후에** 밝혀진 상태.
+ * 방 상세 응답에 판매자 식별자가 없어(`seller`는 마스킹 닉네임·평점뿐) 진입 시점에 판정할 수가 없다.
+ * 판매자 전용 액션의 403 `NOT_AUCTION_SELLER`가 유일한 근거다 — 상세 응답에 sellerId 추가는 BE 확인 대상.
+ */
+const notSeller = ref(false)
+
+/**
+ * 연장 응답이 알려준 잔여 횟수. 스토어(FE2 소유)에 쓰지 않고 화면이 들고 있는다.
+ * 스냅샷의 `remainingExtensions`가 아직 null인 동안의 표시 근거이기도 하다.
+ */
+const remainingExtensionsFromResponse = ref<number | null>(null)
+const remainingExtensions = computed(
+  () => live.remainingExtensions ?? remainingExtensionsFromResponse.value,
+)
+
+/**
+ * 남은 시간 1분 미만이면 연장 불가 (BID-03, 서버도 `EXTENSION_TOO_LATE`로 막는다).
+ * 잔여 횟수를 **모르는 동안(null)은 막지 않는다** — 없는 값을 0으로 단정하면
+ * 서버가 허용하는 연장을 화면이 임의로 잠그게 된다. 한도 판정은 서버(`EXTENSION_LIMIT_EXCEEDED`)가 한다.
+ */
+const canExtend = computed(
+  () =>
+    !actionPending.value &&
+    (remainingExtensions.value === null || remainingExtensions.value > 0) &&
+    remainingMs.value !== null &&
+    remainingMs.value >= 60_000,
+)
+
+function applyActionError(error: unknown) {
+  const apiError = toApiError(error)
+  if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_SELLER)) {
+    notSeller.value = true
+    return
+  }
+  actionError.value = apiError.message
+}
+
+async function startNow() {
+  if (actionPending.value) return
+  actionPending.value = true
+  actionError.value = null
+  try {
+    await startAuctionRoom(auctionId.value)
+    // 실 모드에서는 서버가 상태 전이를 이벤트로 알려준다. 목에는 그럴 주체가 없어 시연 상태만 바꾼다.
+    if (isMockApi()) demoState.value = 'live'
+  } catch (error) {
+    applyActionError(error)
+  } finally {
+    actionPending.value = false
+  }
+}
+
+async function extendFiveMinutes() {
+  if (!canExtend.value) return
+  actionPending.value = true
+  actionError.value = null
+  try {
+    const result = await extendAuction(auctionId.value)
+    remainingExtensionsFromResponse.value = result.remainingExtensions
+  } catch (error) {
+    applyActionError(error)
+  } finally {
+    actionPending.value = false
+  }
+}
 
 onMounted(async () => {
   try {
@@ -64,7 +142,19 @@ onUnmounted(() => {
 
 <template>
   <main class="bg-cream min-h-screen px-6 py-8">
-    <div class="mx-auto w-full max-w-[1180px]">
+    <!-- 판매자 아님 — 사전 판정 근거가 없어 액션의 403으로만 알 수 있다 (BE 확인 대상) -->
+    <div v-if="notSeller" class="mx-auto w-full max-w-[560px] py-20 text-center">
+      <p class="text-ink text-lg font-bold">이 방의 판매자만 진행 콘솔을 쓸 수 있어요</p>
+      <p class="text-dim mt-2 text-[13px]">구매자 화면에서 참여할 수 있습니다.</p>
+      <RouterLink
+        :to="{ name: 'live', params: { id: auctionId } }"
+        class="bg-ink text-on-dark mt-5 inline-block rounded-xl px-5 py-3 text-sm font-semibold"
+      >
+        라이브로 이동
+      </RouterLink>
+    </div>
+
+    <div v-else class="mx-auto w-full max-w-[1180px]">
       <h1 class="text-ink mb-4.5 text-[28px] font-bold tracking-tight">진행 콘솔</h1>
 
       <p v-if="loadError" class="text-red mb-4 text-[13px]" role="alert">{{ loadError }}</p>
@@ -96,6 +186,61 @@ onUnmounted(() => {
             :remaining-urgent="remainingUrgent"
             :starts-in-display="startsInDisplay"
           />
+
+          <!-- 라이브 액션 -->
+          <div v-if="displayState === 'live'" class="mt-5">
+            <div class="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                :disabled="!canExtend"
+                @click="extendFiveMinutes"
+              >
+                ＋ 방송 5분 연장
+              </button>
+              <span class="text-faint text-[12.5px] tabular-nums">
+                잔여
+                <b class="text-ink">{{ remainingExtensions ?? '—' }} / {{ MAX_EXTENSIONS }}회</b>
+              </span>
+            </div>
+            <p class="text-faint mt-2 text-[11.5px]">※ 남은 시간 1분 미만에는 연장할 수 없어요</p>
+          </div>
+
+          <!-- 대기 액션 -->
+          <div v-else class="mt-5">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                :disabled="actionPending"
+                @click="startNow"
+              >
+                지금 시작하기
+              </button>
+              <button
+                type="button"
+                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+                disabled
+                title="준비 중"
+              >
+                방 수정
+              </button>
+              <button
+                type="button"
+                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+                disabled
+                title="준비 중"
+              >
+                방 삭제
+              </button>
+            </div>
+            <p class="text-faint mt-2 text-[11.5px]">
+              ※ 예정 시각 전에도 시작할 수 있어요 · 시작하면 대기 중인 참여자가 자동으로 넘어와요.
+              방 수정·삭제는 시작 전에만 가능해요 (준비 중)
+            </p>
+          </div>
+
+          <p v-if="actionError" class="text-red mt-3 text-[12px]" role="alert">{{ actionError }}</p>
         </section>
 
         <aside class="bg-surface border-line rounded-2xl border p-4"></aside>
