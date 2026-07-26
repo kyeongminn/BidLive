@@ -8,7 +8,9 @@ import { useRoute } from 'vue-router'
 import { getAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
 import { isMockApi } from '@/shared/api/mock'
 import { toApiError } from '@/shared/api/errors'
+import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
+import ConsoleMetrics from './ConsoleMetrics.vue'
 
 const route = useRoute()
 const live = useLiveStore()
@@ -27,6 +29,24 @@ const displayState = computed<'wait' | 'live'>(() => {
 })
 
 const roomTitle = computed(() => room.value?.title ?? '')
+
+// BID-05 서버 권위 타이머 — endsAt + serverOffset이 단일 소스다 (규칙 5: Date.now() 단독 계산 금지).
+const serverOffset = computed(() => live.serverOffset)
+const { display: remainingDisplay, urgent: remainingUrgent } = useCountdown(() => live.endsAt, {
+  serverOffset,
+})
+
+// 시작 예정 시각도 같은 규칙으로 센다. TIME_SYNC 전이면 '--:--'가 그대로 나온다.
+const scheduledAtMs = computed(() => {
+  const raw = room.value?.scheduledAt ?? null
+  if (raw === null) return null
+  const ms = Date.parse(raw)
+  return Number.isNaN(ms) ? null : ms
+})
+const { display: startsInDisplay } = useCountdown(scheduledAtMs, { serverOffset })
+
+// 대기 인원 — 소켓(LIVE-03)이 갱신하기 전에는 방 상세(REST)가 준 값이 초기값이다.
+const viewerCount = computed(() => live.viewerCount ?? room.value?.viewerCount ?? null)
 
 onMounted(async () => {
   try {
@@ -66,6 +86,16 @@ onUnmounted(() => {
             </span>
             <span class="text-ink text-base font-bold tracking-tight">{{ roomTitle }}</span>
           </div>
+
+          <ConsoleMetrics
+            :state="displayState"
+            :bid-count="live.bidCount"
+            :participant-count="live.participantCount"
+            :viewer-count="viewerCount"
+            :remaining-display="remainingDisplay"
+            :remaining-urgent="remainingUrgent"
+            :starts-in-display="startsInDisplay"
+          />
         </section>
 
         <aside class="bg-surface border-line rounded-2xl border p-4"></aside>
