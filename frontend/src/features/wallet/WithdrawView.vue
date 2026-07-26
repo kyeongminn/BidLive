@@ -72,6 +72,8 @@ function onInput(event: Event) {
 
 function pickPreset(value: number) {
   rawAmount.value = formatAmount(value)
+  // 금액이 바뀌면 이전 거절 사유는 더 이상 이 입력에 대한 것이 아니다 (onInput과 같은 처리)
+  submitError.value = ''
 }
 
 function startEditAccount() {
