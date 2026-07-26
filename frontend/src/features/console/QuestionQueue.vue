@@ -1,10 +1,14 @@
 <script setup lang="ts">
-// CHAT-06 미답변 질문 큐. 판매자가 답변한 항목을 큐에서 지운다.
-// ⚠️ 답변 상태를 서버에 남기는 API가 명세에 없다 — 지금은 화면 로컬 처리다(후속 확인).
-// `<script setup>`은 export를 못 하므로 항목 타입은 인라인으로 둔다. nickname은 탈퇴 회원이면 null.
-defineProps<{ items: { id: number; nickname: string | null; text: string }[] }>()
+// CHAT-06 미답변 질문 큐. 「질문 큐 조회」가 PENDING만 내려주고, 답변 완료는 「질문 큐 항목 제거」가 받는다.
+// 식별자는 채팅 메시지 id가 아니라 `questionId`(ULID 문자열)다.
+// `<script setup>`은 export를 못 하므로 항목 타입은 인라인으로 둔다.
+defineProps<{
+  items: { questionId: string; nickname: string; content: string }[]
+  /** 답변 완료 요청이 나가는 중인 questionId */
+  resolvingId?: string | null
+}>()
 
-const emit = defineEmits<{ answer: [messageId: number] }>()
+const emit = defineEmits<{ answer: [questionId: string] }>()
 </script>
 
 <template>
@@ -19,19 +23,20 @@ const emit = defineEmits<{ answer: [messageId: number] }>()
     <ul v-else class="flex flex-col gap-2">
       <li
         v-for="q in items"
-        :key="q.id"
+        :key="q.questionId"
         class="bg-cream border-line flex items-start gap-3 rounded-xl border px-3.5 py-2.5"
       >
         <div class="min-w-0 flex-1">
-          <div class="text-faint text-[11px]">{{ q.nickname ?? '탈퇴한 회원' }}</div>
-          <p class="text-ink mt-0.5 text-[13px] leading-snug break-words">{{ q.text }}</p>
+          <div class="text-faint text-[11px]">{{ q.nickname }}</div>
+          <p class="text-ink mt-0.5 text-[13px] leading-snug break-words">{{ q.content }}</p>
         </div>
         <button
           type="button"
-          class="border-line text-dim hover:text-ink flex-none rounded-lg border px-2.5 py-1.5 text-[11.5px] transition"
-          @click="emit('answer', q.id)"
+          class="border-line text-dim hover:text-ink flex-none rounded-lg border px-2.5 py-1.5 text-[11.5px] transition disabled:opacity-45"
+          :disabled="resolvingId === q.questionId"
+          @click="emit('answer', q.questionId)"
         >
-          답변 완료
+          {{ resolvingId === q.questionId ? '처리 중…' : '답변 완료' }}
         </button>
       </li>
     </ul>

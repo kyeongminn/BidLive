@@ -6,6 +6,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
+import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
 import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
 import { isMockApi } from '@/shared/api/mock'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
@@ -64,9 +65,11 @@ const actionPending = ref(false)
 const actionError = ref<string | null>(null)
 
 /**
- * 판매자가 아님이 **사후에** 밝혀진 상태.
- * 방 상세 응답에 판매자 식별자가 없어(`seller`는 마스킹 닉네임·평점뿐) 진입 시점에 판정할 수가 없다.
- * 판매자 전용 액션의 403 `NOT_AUCTION_SELLER`가 유일한 근거다 — 상세 응답에 sellerId 추가는 BE 확인 대상.
+ * 판매자(호스트)가 아님.
+ * 방 상세 응답에 판매자 식별자가 없어(`seller`는 마스킹 닉네임·평점뿐) 직접 비교할 수가 없다.
+ * 대신 **진입 시 호출하는 질문 큐 조회가 호스트 전용**이라 그 `NOT_AUCTION_HOST`를 진입 판정으로 쓰고,
+ * 판매자 전용 액션의 `NOT_AUCTION_SELLER`도 같은 상태로 모은다.
+ * 우회 판정이므로 상세 응답에 `sellerId`/`isSeller` 추가는 BE 확인 대상이다 (S15P11A704-326).
  */
 const notSeller = ref(false)
 
@@ -154,20 +157,48 @@ async function endBroadcast() {
 }
 
 // ── CHAT-06 질문 큐 ──
+//
+// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고,
+// 조회는 PENDING만 돌려준다. 실시간 추가·제거(WS 「질문 큐 수신」) 배선은 후속이다.
 
-const answeredIds = ref<Set<number>>(new Set())
+const questionItems = ref<QuestionQueueItem[]>([])
+const questionError = ref<string | null>(null)
+const resolvingQuestionId = ref<string | null>(null)
 
-// 질문 채팅만 올린다. 검열·판매자 삭제된 메시지는 큐에 세우지 않는다.
-const questionItems = computed(() =>
-  live.chat
-    .filter(
-      (message) => message.isQuestion && !message.isDeleted && !answeredIds.value.has(message.id),
-    )
-    .map((message) => ({ id: message.id, nickname: message.nickname, text: message.text })),
-)
+async function loadQuestions() {
+  questionError.value = null
+  try {
+    const page = await getQuestionQueue(auctionId.value)
+    questionItems.value = page.items
+  } catch (error) {
+    const apiError = toApiError(error)
+    // 호스트가 아니면 질문 큐부터 막힌다 — 콘솔 전체를 안내 화면으로 바꾼다
+    if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_HOST)) {
+      notSeller.value = true
+      return
+    }
+    questionError.value = apiError.message
+  }
+}
 
-function markAnswered(messageId: number) {
-  answeredIds.value = new Set(answeredIds.value).add(messageId)
+/** 답변 완료 = PENDING → RESOLVED. 이미 처리된 질문도 204라 재시도가 안전하다 */
+async function markAnswered(questionId: string) {
+  if (resolvingQuestionId.value !== null) return
+  resolvingQuestionId.value = questionId
+  try {
+    await resolveQuestion(auctionId.value, questionId)
+    questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+  } catch (error) {
+    const apiError = toApiError(error)
+    // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
+    if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) {
+      questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+      return
+    }
+    questionError.value = apiError.message
+  } finally {
+    resolvingQuestionId.value = null
+  }
 }
 
 onMounted(async () => {
@@ -176,7 +207,7 @@ onMounted(async () => {
   } catch (error) {
     loadError.value = toApiError(error).message
   }
-  await live.connect(auctionId.value)
+  await Promise.all([loadQuestions(), live.connect(auctionId.value)])
 })
 
 onUnmounted(() => {
@@ -188,7 +219,7 @@ onUnmounted(() => {
 
 <template>
   <main class="bg-cream min-h-screen px-6 py-8">
-    <!-- 판매자 아님 — 사전 판정 근거가 없어 액션의 403으로만 알 수 있다 (BE 확인 대상) -->
+    <!-- 판매자 아님 — 질문 큐 조회(호스트 전용)의 403으로 진입 시점에 판정한다 (S15P11A704-326) -->
     <div v-if="notSeller" class="mx-auto w-full max-w-[560px] py-20 text-center">
       <p class="text-ink text-lg font-bold">이 방의 판매자만 진행 콘솔을 쓸 수 있어요</p>
       <p class="text-dim mt-2 text-[13px]">구매자 화면에서 참여할 수 있습니다.</p>
@@ -288,7 +319,14 @@ onUnmounted(() => {
 
           <p v-if="actionError" class="text-red mt-3 text-[12px]" role="alert">{{ actionError }}</p>
 
-          <QuestionQueue :items="questionItems" @answer="markAnswered" />
+          <QuestionQueue
+            :items="questionItems"
+            :resolving-id="resolvingQuestionId"
+            @answer="markAnswered"
+          />
+          <p v-if="questionError" class="text-red mt-2 text-[11.5px]" role="alert">
+            {{ questionError }}
+          </p>
         </section>
 
         <aside class="bg-surface border-line rounded-2xl border p-4">
