@@ -66,10 +66,8 @@ const avatarInitial = computed(() => auth.user?.nickname?.[0] ?? '?')
       >
         로그인
       </RouterLink>
-      <!-- F1: /signup은 아직 stub — 실제 회원가입은 LoginView가 mode=signup 쿼리로 렌더하는 SignupStep이다.
-           /signup 라우트·SignupView는 남겨두되(추후 화면 이관 시 재연결) 헤더는 동작하는 화면으로 보낸다. -->
       <RouterLink
-        :to="{ path: '/login', query: { mode: 'signup' } }"
+        :to="{ name: 'signup' }"
         class="bg-terra text-on-dark rounded-full px-4 py-2 text-sm font-semibold"
       >
         회원가입

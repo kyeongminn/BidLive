@@ -93,6 +93,14 @@ const router = createRouter({
 // 상태가 정상적으로 존재한다. 그 상태에서는 /onboarding에 붙잡는다.
 // 로그아웃 상태는 아무것도 막지 않는다 — 목 단계에서 비로그인 열람을 유지하기 위해서다.
 router.beforeEach((to) => {
+  // 슬라이스 3 이전 경로 보존 — 회원가입은 이제 `/signup`이 정본이다.
+  // 북마크·외부 링크로 들어오는 `/login?mode=signup`을 조용히 옮겨 준다.
+  if (to.path === '/login' && to.query.mode === 'signup') {
+    const query = { ...to.query }
+    delete query.mode
+    return { path: '/signup', query }
+  }
+
   const auth = useAuthStore()
   if (to.path === '/onboarding' && !auth.isLoggedIn) {
     return { path: '/login', query: { redirect: to.query.redirect ?? '/' } }

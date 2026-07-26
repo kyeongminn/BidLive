@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
 })
 
 function goSignup() {
-  void router.push({ path: '/login', query: { mode: 'signup' } })
+  void router.push({ name: 'signup' })
 }
 </script>
 
@@ -265,7 +265,7 @@ function goSignup() {
 
       <div class="hero-cta relative z-[2] mt-8 flex flex-wrap items-center justify-center gap-2.5">
         <RouterLink
-          :to="{ path: '/login', query: { mode: 'signup' } }"
+          :to="{ name: 'signup' }"
           class="bg-terra hover:bg-terra-d rounded-xl px-[30px] py-[15px] text-[15px] font-semibold text-white transition"
         >
           3초 만에 시작하기 →
