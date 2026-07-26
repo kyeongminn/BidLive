@@ -1,0 +1,57 @@
+// MEM-01 카카오 인증 진입 — 로그인 화면과 회원가입 화면이 **똑같이** 쓰는 처리.
+//
+// OAuth라 두 화면의 동작이 같다: 카카오로 보내고, 돌아온 회원이 신규(닉네임 null 또는 필수 약관 미동의)면
+// `/onboarding`으로, 아니면 원래 가려던 곳으로 보낸다. 신규/기존 판별은 서버가 카카오 계정 식별자로 한다.
+// 화면이 둘로 갈린 뒤(슬라이스 3) 이 로직이 두 번째로 등장해서 여기로 뽑았다.
+
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { kakaoLoginStartUrl } from '@/shared/api/auth'
+import { isMockApi } from '@/shared/api/mock'
+import { useAuthStore } from '@/stores/auth'
+
+export function useKakaoAuth() {
+  const route = useRoute()
+  const router = useRouter()
+  const auth = useAuthStore()
+
+  /**
+   * 시연 스위치 — 첫 로그인 회원과 기존 회원을 둘 다 보여주기 위한 것.
+   * 실제로는 서버가 `social_account.provider_user_id`로 판별하므로 클라이언트가 고르는 값이 아니다.
+   * TODO: 실 API 연동 시 이 값과 `DemoMemberSwitch`를 통째로 삭제한다.
+   */
+  const demoNewMember = ref(true)
+
+  /** 인증 후 돌아갈 곳 (가드가 붙여 준 redirect 쿼리). 외부 URL로 튕기지 않게 `/`로 시작하는 값만 받는다 */
+  const redirectTo = computed(() => {
+    const raw = route.query.redirect
+    return typeof raw === 'string' && raw.startsWith('/') ? raw : '/'
+  })
+
+  const pending = computed(() => auth.authPending)
+
+  onMounted(() => {
+    // 목 로그인이 "기존 회원" 동의 이력을 만들려면 약관 목록이 먼저 필요하다 — **목 전용** 준비다.
+    // 실 모드에서 부르면 토큰 없이 `GET /terms`를 쳐서 401만 받는다(응답의 `agreed`가 회원별 값이라 당연하다).
+    if (isMockApi()) void auth.loadTerms()
+  })
+
+  async function startKakao() {
+    if (auth.authPending) return
+
+    if (!isMockApi()) {
+      auth.authPending = true
+      window.location.assign(kakaoLoginStartUrl())
+      return
+    }
+
+    await auth.loginWithKakao(demoNewMember.value)
+    if (auth.needsOnboarding) {
+      await router.replace({ path: '/onboarding', query: { redirect: redirectTo.value } })
+    } else {
+      await router.replace(redirectTo.value)
+    }
+  }
+
+  return { demoNewMember, redirectTo, pending, startKakao }
+}
