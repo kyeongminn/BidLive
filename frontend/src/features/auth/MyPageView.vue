@@ -106,29 +106,39 @@ function logout() {
 
       <div class="grid gap-5 lg:grid-cols-[180px_1fr]">
         <!-- 좌측 세로 탭 (좁은 폭에서는 가로 스크롤) -->
-        <nav
+        <div
           class="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible"
+          role="tablist"
           aria-label="마이페이지 탭"
         >
           <button
             v-for="tab in TABS"
+            :id="`mypage-tab-${tab.key}`"
             :key="tab.key"
             type="button"
+            role="tab"
             class="flex-none rounded-xl px-4 py-2.5 text-left text-[13.5px] font-semibold transition lg:flex-auto"
             :class="
               activeTab === tab.key
                 ? 'bg-ink text-on-dark'
                 : 'text-dim hover:bg-surface border-line border'
             "
-            :aria-current="activeTab === tab.key ? 'page' : undefined"
+            :aria-selected="activeTab === tab.key"
+            :aria-controls="`mypage-panel-${tab.key}`"
             @click="activeTab = tab.key"
           >
             {{ tab.label }}
           </button>
-        </nav>
+        </div>
 
         <!-- 지갑 탭 -->
-        <section v-if="activeTab === 'wallet'" class="grid gap-4 sm:grid-cols-2">
+        <section
+          v-if="activeTab === 'wallet'"
+          id="mypage-panel-wallet"
+          role="tabpanel"
+          aria-labelledby="mypage-tab-wallet"
+          class="grid gap-4 sm:grid-cols-2"
+        >
           <!-- 거래 지갑 — 충전·출금 대상 -->
           <div class="bg-terra-tint border-terra/25 rounded-[18px] border p-5.5">
             <div class="flex items-center justify-between gap-2">
@@ -232,10 +242,13 @@ function logout() {
         <!-- 나머지 탭 — 대응 API는 전부 있고 다음 슬라이스에서 채운다 -->
         <section
           v-else
+          :id="`mypage-panel-${activeTab}`"
+          role="tabpanel"
+          :aria-labelledby="`mypage-tab-${activeTab}`"
           class="border-line bg-surface flex min-h-50 items-center justify-center rounded-2xl border px-6 py-10 text-center"
         >
           <p class="text-faint text-[13px] leading-relaxed">
-            {{ activeTabLabel }}은 다음 단계에서 채웁니다.
+            {{ activeTabLabel }} 탭은 다음 단계에서 채웁니다.
           </p>
         </section>
       </div>
