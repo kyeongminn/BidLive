@@ -234,15 +234,19 @@ let cancelled = false
 
 onMounted(async () => {
   // 연결을 첫 await 앞에서 시작한다 — 방 상세를 기다리는 동안 지표가 비어 있지 않게.
+  // 정리는 **연결 프라미스에만** 건다. 질문 큐(실 모드에서 최대 5번 순차 요청)까지 기다리면
+  // 그 시간만큼 뷰 없는 소켓이 스토어를 갱신하고, 다음 화면이 그 값을 읽는다.
   const connecting = live.connect(auctionId.value)
+  void connecting.then(() => {
+    if (cancelled) void live.disconnect()
+  })
+
   try {
     room.value = await getAuctionRoom(auctionId.value)
   } catch (error) {
     loadError.value = toApiError(error).message
   }
   await Promise.all([connecting, loadQuestions()])
-  // 기다리는 사이에 이탈했으면 onUnmounted가 이미 지나갔다 — 방금 붙은 연결이 뷰 없이 남는다.
-  if (cancelled) void live.disconnect()
 })
 
 onUnmounted(() => {
