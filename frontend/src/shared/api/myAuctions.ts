@@ -15,6 +15,7 @@
 import { http } from '@/shared/api/http'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
 import { mockHostedAuctions, mockParticipatedAuctions, mockWonAuctions } from '@/mocks/myAuctions'
+import type { ParticipationType } from '@/shared/api/bids'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 export const MY_AUCTIONS_PATH = {
@@ -78,13 +79,17 @@ export interface HostedAuction extends DealAction {
   endedAt: IsoDateTime | null
 }
 
-/** 참여 방식 — 한 방에서 한 사람은 둘 중 하나로만 참여한다 (AGENTS.md 규칙 7) */
-export type ParticipationType = 'BID' | 'PREDICTION'
+/**
+ * 참여 방식 — 한 방에서 한 사람은 둘 중 하나로만 참여한다 (AGENTS.md 규칙 7).
+ * 스냅샷용 `ParticipationType`(`bids.ts`)에는 미참여(`NONE`)가 있지만,
+ * **참여한 경매 목록에는 참여한 건만 오므로** 그 값을 뺀 형태다.
+ */
+export type JoinedParticipationType = Exclude<ParticipationType, 'NONE'>
 
 /** 내가 참여한 경매 (입찰 또는 예측) */
 export interface ParticipatedAuction {
   auctionId: Id
-  participationType: ParticipationType
+  participationType: JoinedParticipationType
   productTitle: string
   imageUrl: string | null
   roomStatus: string
