@@ -34,9 +34,22 @@ const TABS: { key: MyTab; label: string }[] = [
 
 const TAB_KEYS = TABS.map((tab) => tab.key)
 
+function isMyTab(value: unknown): value is MyTab {
+  return typeof value === 'string' && (TAB_KEYS as string[]).includes(value)
+}
+
 function readTabFromQuery(): MyTab {
+  return isMyTab(route.query.tab) ? route.query.tab : 'wallet'
+}
+
+/**
+ * 알아볼 수 없는 `?tab=` 값은 URL에서도 정리한다.
+ * 화면만 기본 탭으로 떨어뜨리고 주소를 그대로 두면, 공유·새로고침 때마다 같은 어긋남이 반복된다.
+ */
+function normalizeTabQuery() {
   const raw = route.query.tab
-  return typeof raw === 'string' && (TAB_KEYS as string[]).includes(raw) ? (raw as MyTab) : 'wallet'
+  if (raw === undefined || isMyTab(raw)) return
+  void router.replace({ query: { ...route.query, tab: activeTab.value } })
 }
 
 // 탭은 `?tab=`으로 공유·새로고침이 되게 쿼리에 노출한다. 쿼리가 정본이고 화면 상태는 그 사본이다.
@@ -48,10 +61,13 @@ function selectTab(tab: MyTab) {
   void router.replace({ query: { ...route.query, tab } })
 }
 
+// 쿼리 → 화면 상태. 같은 라우트 안에서 쿼리만 바뀌면 재마운트가 없으므로 정규화도 여기서 한다
+// (`onMounted`만으로는 `/me?tab=deals` → `/me?tab=bogus` 같은 이동을 놓친다).
 watch(
   () => route.query.tab,
   () => {
     activeTab.value = readTabFromQuery()
+    normalizeTabQuery()
   },
 )
 const summary = ref<MemberActivitySummary | null>(null)
@@ -70,6 +86,7 @@ const summaryText = computed(() => {
 const activeTabLabel = computed(() => TABS.find((tab) => tab.key === activeTab.value)?.label ?? '')
 
 onMounted(async () => {
+  normalizeTabQuery()
   // 지갑 목 재로드 가드 — 충전 화면에서 돌아왔을 때 잔액이 초기화되지 않게 (S15P11A704-333)
   if (!wallet.loaded) wallet.loadWallet()
   try {

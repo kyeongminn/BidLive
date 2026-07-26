@@ -3,7 +3,7 @@
 //
 // 값은 마이페이지 카드가 그릴 분기를 전부 밟도록 골랐다:
 //  - 낙찰: 할 일 있는 건(배송지 입력) / 완료된 건
-//  - 개최: 종료·낙찰(발송 확인 대기) / 대기 중(거래 없음) / 유찰
+//  - 개최: 종료·낙찰(발송 확인 대기) / **진행 중(LIVE)** / 대기 중(거래 없음) / 유찰
 //  - 참여: 입찰 미낙찰 / 예측 적중 / 예측 미적중
 
 import type { HostedAuction, ParticipatedAuction, WonAuction } from '@/shared/api/myAuctions'
@@ -47,6 +47,27 @@ export const mockWonAuctions: WonAuction[] = [
 ]
 
 export const mockHostedAuctions: HostedAuction[] = [
+  {
+    // 지금 송출 중인 방 — 호스트가 마이페이지에서 콘솔로 돌아갈 수 있어야 한다
+    auctionId: 113,
+    dealId: null,
+    productTitle: '기계식 키보드 커스텀 풀빌드',
+    imageUrl: null,
+    roomStatus: 'LIVE',
+    resultType: null,
+    finalPrice: null,
+    winnerNickname: null,
+    dealStatus: null,
+    actionRequired: false,
+    actionCode: null,
+    actionLabel: null,
+    bidCount: 12,
+    participantCount: 9,
+    predictionParticipantCount: 18,
+    scheduledAt: iso(20 * 60 * 1000),
+    startedAt: iso(18 * 60 * 1000),
+    endedAt: null,
+  },
   {
     auctionId: 110,
     dealId: 310,

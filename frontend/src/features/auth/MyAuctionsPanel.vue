@@ -3,6 +3,7 @@
 // 서브 탭 3개(낙찰 받은 / 개최한 / 참여한)는 각각 다른 API이고 **응답 필드가 서로 다르다**.
 // 그래서 카드도 탭별로 그린다 — 공통 카드로 합치면 대부분이 옵셔널이 되어 무엇을 그릴 수 있는지 흐려진다.
 import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { toApiError } from '@/shared/api/errors'
 import {
   getHostedAuctions,
@@ -177,6 +178,13 @@ watch(activeTab, (tab) => void load(tab), { immediate: true })
             >
               {{ item.actionLabel }}
             </span>
+            <!-- 진행 중은 레드(지금 벌어지는 일), 시작 전은 슬레이트(예정된 일) — 규칙 1의 기능색 구분 -->
+            <span
+              v-else-if="item.roomStatus === 'LIVE'"
+              class="bg-terra text-on-dark flex-none rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            >
+              진행 중
+            </span>
             <span
               v-else-if="item.roomStatus !== 'ENDED'"
               class="bg-slate-tint text-slate-tint-text flex-none rounded-full px-2.5 py-1 text-[11px] font-semibold"
@@ -193,11 +201,23 @@ watch(activeTab, (tab) => void load(tab), { immediate: true })
                 >낙찰 · {{ item.winnerNickname }}</template
               >
               <template v-else-if="item.roomStatus === 'ENDED'">유찰</template>
+              <template v-else-if="item.roomStatus === 'LIVE'">
+                진행 중 · 입찰 {{ item.bidCount }}건
+              </template>
               <template v-else>{{ fmtDate(item.scheduledAt) }} 시작 예정</template>
             </span>
+
             <span v-if="item.finalPrice !== null" class="text-terra-d font-bold tabular-nums">
               {{ formatPoint(item.finalPrice) }}
             </span>
+            <!-- 끝나지 않은 내 방은 진행 콘솔로 바로 갈 수 있어야 한다 (대기·진행 중 모두 콘솔이 받는다) -->
+            <RouterLink
+              v-else-if="item.roomStatus !== 'ENDED'"
+              :to="{ name: 'console', params: { id: item.auctionId } }"
+              class="text-terra-d font-semibold"
+            >
+              콘솔 열기 →
+            </RouterLink>
           </div>
         </li>
       </ul>
@@ -233,7 +253,7 @@ watch(activeTab, (tab) => void load(tab), { immediate: true })
 
             <!-- 입찰: 내 입찰가와 해제된 보류액 -->
             <span v-if="item.participationType === 'BID'" class="text-dim tabular-nums">
-              내 입찰 {{ formatPoint(item.myFinalBid ?? 0) }}
+              내 입찰 {{ item.myFinalBid === null ? '—' : formatPoint(item.myFinalBid) }}
             </span>
             <!-- 예측: 스테이크 대비 지급액. 오차율은 서버 계산값을 그대로 쓴다 -->
             <span
