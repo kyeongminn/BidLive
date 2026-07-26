@@ -9,14 +9,16 @@
 // 다음 슬라이스에서 채운다.
 //
 // 잔액은 `stores/wallet.ts`(목)를 그대로 읽는다 — 충전·출금·원장 화면과 같은 소스여야 숫자가 어긋나지 않는다.
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { toApiError } from '@/shared/api/errors'
 import { getMyProfile, type MemberActivitySummary } from '@/shared/api/members'
 import { formatPoint } from '@/shared/lib/point'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore, type WalletType } from '@/stores/wallet'
+import MyAuctionsPanel from './MyAuctionsPanel.vue'
 
+const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const wallet = useWalletStore()
@@ -30,7 +32,28 @@ const TABS: { key: MyTab; label: string }[] = [
   { key: 'board', label: '리더보드' },
 ]
 
-const activeTab = ref<MyTab>('wallet')
+const TAB_KEYS = TABS.map((tab) => tab.key)
+
+function readTabFromQuery(): MyTab {
+  const raw = route.query.tab
+  return typeof raw === 'string' && (TAB_KEYS as string[]).includes(raw) ? (raw as MyTab) : 'wallet'
+}
+
+// 탭은 `?tab=`으로 공유·새로고침이 되게 쿼리에 노출한다. 쿼리가 정본이고 화면 상태는 그 사본이다.
+const activeTab = ref<MyTab>(readTabFromQuery())
+
+/** 탭 전환은 쿼리를 바꾸는 것으로 처리한다 — 히스토리를 더럽히지 않게 replace */
+function selectTab(tab: MyTab) {
+  if (tab === activeTab.value) return
+  void router.replace({ query: { ...route.query, tab } })
+}
+
+watch(
+  () => route.query.tab,
+  () => {
+    activeTab.value = readTabFromQuery()
+  },
+)
 const summary = ref<MemberActivitySummary | null>(null)
 const profileError = ref<string | null>(null)
 
@@ -62,12 +85,13 @@ function goLedger(walletType: WalletType) {
   void router.push('/wallet/ledger')
 }
 
+// 복귀 경로에 현재 탭이 실려야 충전·출금을 마치고 돌아왔을 때 보던 탭이 유지된다
 function goCharge() {
-  void router.push({ name: 'wallet-charge', query: { redirect: '/me' } })
+  void router.push({ name: 'wallet-charge', query: { redirect: route.fullPath } })
 }
 
 function goWithdraw() {
-  void router.push({ name: 'wallet-withdraw', query: { redirect: '/me' } })
+  void router.push({ name: 'wallet-withdraw', query: { redirect: route.fullPath } })
 }
 
 function logout() {
@@ -125,7 +149,7 @@ function logout() {
             "
             :aria-selected="activeTab === tab.key"
             :aria-controls="`mypage-panel-${tab.key}`"
-            @click="activeTab = tab.key"
+            @click="selectTab(tab.key)"
           >
             {{ tab.label }}
           </button>
@@ -239,7 +263,17 @@ function logout() {
           </div>
         </section>
 
-        <!-- 나머지 탭 — 대응 API는 전부 있고 다음 슬라이스에서 채운다 -->
+        <!-- 경매 목록 탭 -->
+        <section
+          v-else-if="activeTab === 'deals'"
+          id="mypage-panel-deals"
+          role="tabpanel"
+          aria-labelledby="mypage-tab-deals"
+        >
+          <MyAuctionsPanel />
+        </section>
+
+        <!-- 남은 탭(지금 할 일·리더보드) — 대응 API는 있고 다음 슬라이스에서 채운다 -->
         <section
           v-else
           :id="`mypage-panel-${activeTab}`"

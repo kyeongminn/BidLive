@@ -1,0 +1,252 @@
+<script setup lang="ts">
+// MEM-02 마이페이지 「경매 목록」 패널 — 와이어프레임 mypage의 `deals` 패널.
+// 서브 탭 3개(낙찰 받은 / 개최한 / 참여한)는 각각 다른 API이고 **응답 필드가 서로 다르다**.
+// 그래서 카드도 탭별로 그린다 — 공통 카드로 합치면 대부분이 옵셔널이 되어 무엇을 그릴 수 있는지 흐려진다.
+import { computed, ref, watch } from 'vue'
+import { toApiError } from '@/shared/api/errors'
+import {
+  getHostedAuctions,
+  getParticipatedAuctions,
+  getWonAuctions,
+  type HostedAuction,
+  type ParticipatedAuction,
+  type WonAuction,
+} from '@/shared/api/myAuctions'
+import { formatPoint } from '@/shared/lib/point'
+
+type DealTab = 'won' | 'hosted' | 'joined'
+
+const TABS: { key: DealTab; label: string }[] = [
+  { key: 'won', label: '낙찰 받은 경매' },
+  { key: 'hosted', label: '개최한 경매' },
+  { key: 'joined', label: '참여한 경매' },
+]
+
+/**
+ * `dealStatus` 표시 문구. **명세에 값 목록이 없어** 응답 예시에 실제로 등장한 값만 옮겼다.
+ * 모르는 코드는 지어내지 않고 표시를 생략한다 — 화면에 `COMPLETED` 같은 원시 코드를 노출하지 않기 위해서다.
+ * (값 목록은 BE 확인 대상. 「지금 할 일」 탭에서 본격적으로 쓰게 되면 그때 확정이 필요하다.)
+ */
+const DEAL_STATUS_LABEL: Record<string, string> = {
+  WAITING_ADDRESS: '배송지 입력 대기',
+  WAITING_SHIPMENT: '발송 대기',
+  SHIPPED: '배송 중',
+  COMPLETED: '거래 완료',
+}
+
+const activeTab = ref<DealTab>('won')
+const pending = ref(false)
+const loadError = ref<string | null>(null)
+
+const won = ref<WonAuction[]>([])
+const hosted = ref<HostedAuction[]>([])
+const joined = ref<ParticipatedAuction[]>([])
+
+/** 이미 받아 온 탭은 다시 부르지 않는다 — 탭을 오갈 때마다 재조회할 이유가 없다 */
+const fetched = ref<Set<DealTab>>(new Set())
+
+const isEmpty = computed(() => {
+  if (activeTab.value === 'won') return won.value.length === 0
+  if (activeTab.value === 'hosted') return hosted.value.length === 0
+  return joined.value.length === 0
+})
+
+const fmtDate = (iso: string | null) =>
+  iso === null ? '' : new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
+
+async function load(tab: DealTab) {
+  if (fetched.value.has(tab)) return
+  pending.value = true
+  loadError.value = null
+  try {
+    if (tab === 'won') won.value = (await getWonAuctions()).items
+    else if (tab === 'hosted') hosted.value = (await getHostedAuctions()).items
+    else joined.value = (await getParticipatedAuctions()).items
+    fetched.value = new Set(fetched.value).add(tab)
+  } catch (error) {
+    loadError.value = toApiError(error).message
+  } finally {
+    pending.value = false
+  }
+}
+
+watch(activeTab, (tab) => void load(tab), { immediate: true })
+</script>
+
+<template>
+  <div>
+    <!-- 서브 탭 -->
+    <div
+      class="bg-line inline-flex gap-1 rounded-xl p-1"
+      role="tablist"
+      aria-label="경매 목록 구분"
+    >
+      <button
+        v-for="tab in TABS"
+        :id="`deals-tab-${tab.key}`"
+        :key="tab.key"
+        type="button"
+        role="tab"
+        class="rounded-lg px-3.5 py-1.5 text-[12.5px] transition"
+        :class="activeTab === tab.key ? 'bg-surface text-ink font-semibold shadow-sm' : 'text-dim'"
+        :aria-selected="activeTab === tab.key"
+        aria-controls="deals-panel"
+        @click="activeTab = tab.key"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+
+    <div
+      id="deals-panel"
+      role="tabpanel"
+      :aria-labelledby="`deals-tab-${activeTab}`"
+      class="mt-3.5"
+    >
+      <p v-if="pending" class="text-faint py-8 text-center text-[13px]">불러오는 중이에요…</p>
+      <p v-else-if="loadError" class="text-red py-8 text-center text-[13px]" role="alert">
+        {{ loadError }}
+      </p>
+      <p v-else-if="isEmpty" class="text-faint py-8 text-center text-[13px]">
+        아직 여기 표시할 경매가 없어요.
+      </p>
+
+      <!-- 낙찰 받은 경매 — 비크리라 실제 지불액(2등가)과 내 입찰가가 다르다 -->
+      <ul v-else-if="activeTab === 'won'" class="flex flex-col gap-2.5">
+        <li
+          v-for="item in won"
+          :key="item.auctionId"
+          class="border-line bg-surface rounded-2xl border px-4.5 py-4"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-ink truncate text-[14px] font-semibold">{{ item.productTitle }}</p>
+              <p class="text-faint mt-1 text-[11.5px]">
+                판매자 {{ item.sellerNickname }} · {{ fmtDate(item.endedAt) }} 종료
+              </p>
+            </div>
+            <span
+              v-if="item.actionRequired && item.actionLabel"
+              class="bg-terra text-on-dark flex-none rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            >
+              {{ item.actionLabel }}
+            </span>
+            <span
+              v-else-if="DEAL_STATUS_LABEL[item.dealStatus]"
+              class="text-faint flex-none text-[11.5px]"
+            >
+              {{ DEAL_STATUS_LABEL[item.dealStatus] }}
+            </span>
+          </div>
+
+          <dl class="border-line mt-3 grid grid-cols-2 gap-2 border-t pt-2.5 text-[12px]">
+            <div>
+              <dt class="text-dim">결제 금액 (2등가)</dt>
+              <dd class="text-terra-d mt-0.5 font-bold tabular-nums">
+                {{ formatPoint(item.finalPrice) }}
+              </dd>
+            </div>
+            <div class="text-right">
+              <dt class="text-dim">내 입찰가</dt>
+              <dd class="text-dim mt-0.5 font-semibold tabular-nums">
+                {{ formatPoint(item.myFinalBid) }}
+              </dd>
+            </div>
+          </dl>
+        </li>
+      </ul>
+
+      <!-- 개최한 경매 — 진행 중인 방과 끝난 방이 섞인다 -->
+      <ul v-else-if="activeTab === 'hosted'" class="flex flex-col gap-2.5">
+        <li
+          v-for="item in hosted"
+          :key="item.auctionId"
+          class="border-line bg-surface rounded-2xl border px-4.5 py-4"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-ink truncate text-[14px] font-semibold">{{ item.productTitle }}</p>
+              <p class="text-faint mt-1 text-[11.5px] tabular-nums">
+                입찰 {{ item.bidCount }}건 · 참여 {{ item.participantCount }}명 · 예측
+                {{ item.predictionParticipantCount }}명
+              </p>
+            </div>
+            <span
+              v-if="item.actionRequired && item.actionLabel"
+              class="bg-terra text-on-dark flex-none rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            >
+              {{ item.actionLabel }}
+            </span>
+            <span
+              v-else-if="item.roomStatus !== 'ENDED'"
+              class="bg-slate-tint text-slate-tint-text flex-none rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            >
+              대기
+            </span>
+          </div>
+
+          <div
+            class="border-line mt-3 flex items-center justify-between border-t pt-2.5 text-[12px]"
+          >
+            <span class="text-dim">
+              <template v-if="item.resultType === 'SOLD'"
+                >낙찰 · {{ item.winnerNickname }}</template
+              >
+              <template v-else-if="item.roomStatus === 'ENDED'">유찰</template>
+              <template v-else>{{ fmtDate(item.scheduledAt) }} 시작 예정</template>
+            </span>
+            <span v-if="item.finalPrice !== null" class="text-terra-d font-bold tabular-nums">
+              {{ formatPoint(item.finalPrice) }}
+            </span>
+          </div>
+        </li>
+      </ul>
+
+      <!-- 참여한 경매 — 입찰과 예측이 섞이고, 보여줄 값이 서로 다르다 -->
+      <ul v-else class="flex flex-col gap-2.5">
+        <li
+          v-for="item in joined"
+          :key="item.auctionId"
+          class="border-line bg-surface rounded-2xl border px-4.5 py-4"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-ink truncate text-[14px] font-semibold">{{ item.productTitle }}</p>
+              <p class="text-faint mt-1 text-[11.5px]">{{ fmtDate(item.endedAt) }} 종료</p>
+            </div>
+            <span
+              class="flex-none rounded-full px-2.5 py-1 text-[11px] font-semibold"
+              :class="
+                item.participationType === 'BID'
+                  ? 'bg-terra-tint text-terra-tint-text'
+                  : 'bg-slate-tint text-slate-tint-text'
+              "
+            >
+              {{ item.participationType === 'BID' ? '입찰' : '예측' }}
+            </span>
+          </div>
+
+          <div
+            class="border-line mt-3 flex items-center justify-between border-t pt-2.5 text-[12px]"
+          >
+            <span class="text-dim">{{ item.resultLabel }}</span>
+
+            <!-- 입찰: 내 입찰가와 해제된 보류액 -->
+            <span v-if="item.participationType === 'BID'" class="text-dim tabular-nums">
+              내 입찰 {{ formatPoint(item.myFinalBid ?? 0) }}
+            </span>
+            <!-- 예측: 스테이크 대비 지급액. 오차율은 서버 계산값을 그대로 쓴다 -->
+            <span
+              v-else
+              class="tabular-nums"
+              :class="item.payoutAmount ? 'text-success' : 'text-dim'"
+            >
+              {{ formatPoint(item.stakeAmount ?? 0, 'BETTING') }} →
+              {{ formatPoint(item.payoutAmount ?? 0, 'BETTING') }}
+            </span>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </div>
+</template>
