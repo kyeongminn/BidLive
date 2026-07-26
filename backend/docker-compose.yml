@@ -17,5 +17,16 @@ services:
     ports:
       - "6379:6379"
 
+  backend:
+    build: .
+    container_name: bidlive-backend
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+
 volumes:
   bidlive-postgres-data:
