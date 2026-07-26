@@ -2,11 +2,13 @@
 // CHAT-06 미답변 질문 큐. 「질문 큐 조회」가 PENDING만 내려주고, 답변 완료는 「질문 큐 항목 제거」가 받는다.
 // 식별자는 채팅 메시지 id가 아니라 `questionId`(ULID 문자열)다.
 // `<script setup>`은 export를 못 하므로 항목 타입은 인라인으로 둔다.
-defineProps<{
+const props = defineProps<{
   items: { questionId: string; nickname: string; content: string }[]
-  /** 답변 완료 요청이 나가는 중인 questionId */
-  resolvingId?: string | null
+  /** 답변 완료 요청이 나가 있는 questionId들 — 질문끼리 독립이라 여러 건이 동시에 처리될 수 있다 */
+  resolvingIds?: string[]
 }>()
+
+const isResolving = (questionId: string) => props.resolvingIds?.includes(questionId) ?? false
 
 const emit = defineEmits<{ answer: [questionId: string] }>()
 </script>
@@ -33,10 +35,10 @@ const emit = defineEmits<{ answer: [questionId: string] }>()
         <button
           type="button"
           class="border-line text-dim hover:text-ink flex-none rounded-lg border px-2.5 py-1.5 text-[11.5px] transition disabled:opacity-45"
-          :disabled="resolvingId === q.questionId"
+          :disabled="isResolving(q.questionId)"
           @click="emit('answer', q.questionId)"
         >
-          {{ resolvingId === q.questionId ? '처리 중…' : '답변 완료' }}
+          {{ isResolving(q.questionId) ? '처리 중…' : '답변 완료' }}
         </button>
       </li>
     </ul>

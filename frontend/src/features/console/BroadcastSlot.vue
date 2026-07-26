@@ -2,7 +2,12 @@
 // 송출 프리뷰 자리 (와이어프레임 console 우측 카드).
 // 실제 OpenVidu 연결·스트림 바인딩은 FE2(`features/live/media/`)가 채운다 — 여기서는 자리와
 // 컨트롤 껍데기만 둔다. 이 파일 자체는 FE1 소유이고 FE2 코드를 수정하지 않는다.
-defineProps<{ state: 'wait' | 'live'; pending: boolean }>()
+defineProps<{
+  state: 'wait' | 'live'
+  pending: boolean
+  /** 한 번 눌러 확인 대기 중 — 되돌릴 수 없는 동작이라 라벨로도 단계를 드러낸다 */
+  confirming?: boolean
+}>()
 
 const emit = defineEmits<{ end: [] }>()
 </script>
@@ -53,7 +58,7 @@ const emit = defineEmits<{ end: [] }>()
       :disabled="pending"
       @click="emit('end')"
     >
-      방송 종료
+      {{ confirming ? '한 번 더 눌러 종료' : '방송 종료' }}
     </button>
     <button
       v-else

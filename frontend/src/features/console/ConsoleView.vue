@@ -133,20 +133,34 @@ async function extendFiveMinutes() {
   }
 }
 
-/** 방송 종료는 되돌릴 수 없다 — 한 번 더 누르게 해서 오조작을 막는다 */
+/**
+ * 방송 종료는 되돌릴 수 없다 — 한 번 더 누르게 해서 오조작을 막는다.
+ * 확인 상태를 무기한 열어 두면 한참 뒤 무심코 누른 클릭이 곧바로 종료가 되므로 5초 뒤 자동으로 닫는다.
+ */
 const endConfirming = ref(false)
+const END_CONFIRM_TIMEOUT_MS = 5_000
+let endConfirmTimer: ReturnType<typeof setTimeout> | null = null
+
+function disarmEndConfirm() {
+  endConfirming.value = false
+  if (endConfirmTimer !== null) {
+    clearTimeout(endConfirmTimer)
+    endConfirmTimer = null
+  }
+}
 
 async function endBroadcast() {
   if (actionPending.value) return
   if (!endConfirming.value) {
     endConfirming.value = true
+    endConfirmTimer = setTimeout(disarmEndConfirm, END_CONFIRM_TIMEOUT_MS)
     return
   }
+  disarmEndConfirm()
   actionPending.value = true
   actionError.value = null
   try {
     await endLiveStream(auctionId.value)
-    endConfirming.value = false
     // 실 모드에서는 종료 이벤트가 상태를 바꾼다. 목에는 그 주체가 없어 시연 상태만 되돌린다.
     if (isMockApi()) demoState.value = 'wait'
   } catch (error) {
@@ -163,13 +177,24 @@ async function endBroadcast() {
 
 const questionItems = ref<QuestionQueueItem[]>([])
 const questionError = ref<string | null>(null)
-const resolvingQuestionId = ref<string | null>(null)
+/** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
+const resolvingQuestionIds = ref<string[]>([])
+
+/** 커서 페이지 상한 — 20건씩 5페이지(100건). 그보다 밀린 큐는 실시간 배선(328)에서 다룬다 */
+const MAX_QUESTION_PAGES = 5
 
 async function loadQuestions() {
   questionError.value = null
   try {
-    const page = await getQuestionQueue(auctionId.value)
-    questionItems.value = page.items
+    const items: QuestionQueueItem[] = []
+    let cursor: string | null = null
+    for (let page = 0; page < MAX_QUESTION_PAGES; page += 1) {
+      const result = await getQuestionQueue(auctionId.value, cursor === null ? {} : { cursor })
+      items.push(...result.items)
+      if (!result.hasNext || result.nextCursor === null) break
+      cursor = result.nextCursor
+    }
+    questionItems.value = items
   } catch (error) {
     const apiError = toApiError(error)
     // 호스트가 아니면 질문 큐부터 막힌다 — 콘솔 전체를 안내 화면으로 바꾼다
@@ -181,10 +206,13 @@ async function loadQuestions() {
   }
 }
 
-/** 답변 완료 = PENDING → RESOLVED. 이미 처리된 질문도 204라 재시도가 안전하다 */
+/**
+ * 답변 완료 = PENDING → RESOLVED. 이미 처리된 질문도 204라 재시도가 안전하다.
+ * 잠금은 **질문 단위**다 — 다른 질문 처리를 막을 이유가 없다.
+ */
 async function markAnswered(questionId: string) {
-  if (resolvingQuestionId.value !== null) return
-  resolvingQuestionId.value = questionId
+  if (resolvingQuestionIds.value.includes(questionId)) return
+  resolvingQuestionIds.value = [...resolvingQuestionIds.value, questionId]
   try {
     await resolveQuestion(auctionId.value, questionId)
     questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
@@ -197,23 +225,34 @@ async function markAnswered(questionId: string) {
     }
     questionError.value = apiError.message
   } finally {
-    resolvingQuestionId.value = null
+    resolvingQuestionIds.value = resolvingQuestionIds.value.filter((id) => id !== questionId)
   }
 }
 
+/** 마운트가 끝나기 전에 화면을 떠났는지. 그 경우 뒤늦게 붙은 연결을 되돌려야 한다 */
+let cancelled = false
+
 onMounted(async () => {
+  // 연결을 첫 await 앞에서 시작한다 — 방 상세를 기다리는 동안 지표가 비어 있지 않게.
+  const connecting = live.connect(auctionId.value)
   try {
     room.value = await getAuctionRoom(auctionId.value)
   } catch (error) {
     loadError.value = toApiError(error).message
   }
-  await Promise.all([loadQuestions(), live.connect(auctionId.value)])
+  await Promise.all([connecting, loadQuestions()])
+  // 기다리는 사이에 이탈했으면 onUnmounted가 이미 지나갔다 — 방금 붙은 연결이 뷰 없이 남는다.
+  if (cancelled) void live.disconnect()
 })
 
 onUnmounted(() => {
-  // disconnect()는 연결만 끊고 값은 남긴다 — 이어서 초기화까지 해야 다음 화면·다음 방이
-  // 이전 방의 지표·채팅을 잠깐이라도 그리지 않는다 (LiveView도 이탈 시 $reset 한다).
-  void live.disconnect().finally(() => live.$reset())
+  cancelled = true
+  if (endConfirmTimer !== null) clearTimeout(endConfirmTimer)
+  // ⚠️ `$reset()`은 **동기로 먼저** 부른다. 프라미스(`disconnect()`) 뒤에 붙이면
+  // 그 사이 라우터가 다음 컴포넌트를 마운트해 채운 상태를 뒤늦게 지운다
+  // (실 모드 disconnect는 소켓 청크를 동적 import 하느라 더 늦다). LiveView도 동기로 부른다.
+  live.$reset()
+  void live.disconnect()
 })
 </script>
 
@@ -321,7 +360,7 @@ onUnmounted(() => {
 
           <QuestionQueue
             :items="questionItems"
-            :resolving-id="resolvingQuestionId"
+            :resolving-ids="resolvingQuestionIds"
             @answer="markAnswered"
           />
           <p v-if="questionError" class="text-red mt-2 text-[11.5px]" role="alert">
@@ -330,7 +369,12 @@ onUnmounted(() => {
         </section>
 
         <aside class="bg-surface border-line rounded-2xl border p-4">
-          <BroadcastSlot :state="displayState" :pending="actionPending" @end="endBroadcast" />
+          <BroadcastSlot
+            :state="displayState"
+            :pending="actionPending"
+            :confirming="endConfirming"
+            @end="endBroadcast"
+          />
           <p v-if="endConfirming" class="text-red mt-2 text-[11.5px]" role="alert">
             한 번 더 누르면 방송이 종료돼요. 되돌릴 수 없습니다.
           </p>
