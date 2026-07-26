@@ -29,7 +29,9 @@ const redirectTo = computed(() => {
 })
 
 onMounted(() => {
-  auth.loadTerms()
+  // 목 로그인이 "기존 회원" 동의 이력을 만들려면 약관 목록이 먼저 필요하다.
+  // 실패해도 화면은 그대로 뜬다 — 스토어가 `termsError`에 담아 두고 온보딩 화면에서 다시 시도한다.
+  void auth.loadTerms()
 })
 
 async function handleKakao() {
