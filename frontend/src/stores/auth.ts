@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { toApiError } from '@/shared/api/errors'
+import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
 
 // 오너: FE1 (MEM)
@@ -43,6 +43,14 @@ export interface TermsAgreement {
 
 /** 온보딩에서 화면이 모아 넘기는 동의 결과 (약관 id → 동의 여부) */
 export type TermsAgreementInput = Record<number, boolean>
+
+/**
+ * 진행 중인 약관 조회. 로그인 화면 진입(`LoginView`)과 카카오 로그인이 겹치면 같은 조회가 두 번 나가고,
+ * 먼저 끝난 쪽의 실패 메시지가 나중에 성공한 목록을 덮어써 "목록은 있는데 에러도 남는" 상태가 된다.
+ * `http.ts`의 refresh와 같은 방식으로 프라미스를 공유한다 — 나중에 온 호출도 **기다릴 수 있어야** 하므로
+ * (`loginWithKakao`가 await한다) 조기 return이 아니라 같은 프라미스를 돌려준다.
+ */
+let inFlightTerms: Promise<void> | null = null
 
 /** 카카오 로그인 목 응답 — 실제로는 서버가 카카오 계정 식별자로 신규/기존을 판별한다 */
 interface MockKakaoResult {
@@ -119,17 +127,22 @@ export const useAuthStore = defineStore('auth', {
      * MEM-02 약관 조회 — 동의 화면을 그리기 전에 시행 중인 최신 약관을 받아 둔다.
      * `GET /terms?purpose=ONBOARDING`은 온보딩 미완료 회원도 호출할 수 있다.
      */
-    async loadTerms() {
+    async loadTerms(): Promise<void> {
+      if (inFlightTerms) return inFlightTerms
       this.termsPending = true
       this.termsError = null
-      try {
-        this.terms = await getTerms('ONBOARDING')
-        this.seedAgreementsFromTerms()
-      } catch (error) {
-        this.termsError = toApiError(error).message
-      } finally {
-        this.termsPending = false
-      }
+      inFlightTerms = (async () => {
+        try {
+          this.terms = await getTerms('ONBOARDING')
+          this.seedAgreementsFromTerms()
+        } catch (error) {
+          this.termsError = toApiError(error).message
+        } finally {
+          this.termsPending = false
+          inFlightTerms = null
+        }
+      })()
+      return inFlightTerms
     },
 
     /**
@@ -190,7 +203,11 @@ export const useAuthStore = defineStore('auth', {
         now = response.agreedAt
         onboardingCompleted = response.onboardingCompleted
       } catch (error) {
-        this.onboardingError = toApiError(error).message
+        const apiError = toApiError(error)
+        this.onboardingError = apiError.message
+        // 409 TERMS_VERSION_OUTDATED = 화면이 들고 있는 목록이 낡았다는 뜻이다.
+        // 다시 받지 않으면 같은 termId로 재제출 → 같은 409만 무한 반복된다.
+        if (hasErrorCode(apiError, API_ERROR_CODE.TERMS_VERSION_OUTDATED)) await this.loadTerms()
         return false
       }
 
