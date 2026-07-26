@@ -392,8 +392,7 @@ function mockAuctionRoomSummaries(): AuctionRoomSummary[] {
     reservePrice: room.startPrice,
     bidCount: room.bidCount,
     predictionParticipantCount: room.participantCount,
-    // 목 데이터는 시작 예정 시각을 라벨 문자열로만 갖고 있어 복원할 수 없다 — 서버는 시각을 준다
-    scheduledAt: null,
+    scheduledAt: room.startsAt === undefined ? null : toIsoDateTime(room.startsAt),
     endAt: room.endsAt === undefined ? null : toIsoDateTime(room.endsAt),
     status: AUCTION_STATUS_BY_ROOM_STATE[room.state],
     viewerCount: room.viewerCount,
