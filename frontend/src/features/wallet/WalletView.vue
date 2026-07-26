@@ -9,6 +9,7 @@
 // - 홀드 행은 두 델타의 합이 0이라 "증감 0"으로 보인다 → 금액 대신 "보류/해제" 라벨과 이동 방향으로 렌더.
 // - 원장은 append-only다 → 수정·삭제 UI를 두지 않는다.
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useWalletStore } from '@/stores/wallet'
 import type { LedgerEntry, WalletType } from '@/stores/wallet'
 import { formatLedgerTime, formatPoint, formatSignedPoint } from '@/shared/lib/point'
@@ -20,13 +21,16 @@ import {
   ledgerTone,
   type LedgerTone,
 } from './ledgerLabel'
-import ChargeModal from './ChargeModal.vue'
 import WithdrawModal from './WithdrawModal.vue'
 
+const route = useRoute()
+const router = useRouter()
 const wallet = useWalletStore()
 
 onMounted(() => {
-  wallet.loadWallet()
+  // 충전 화면(`/wallet/charge`)에서 돌아올 때 다시 부르면 목 데이터가 초기화돼 충전분이 사라진다.
+  // 실 API 전환 시에는 이 가드를 걷어내야 한다 — S15P11A704-333
+  if (!wallet.loaded) wallet.loadWallet()
 })
 
 const WALLET_TABS: { type: WalletType; label: string }[] = [
@@ -71,7 +75,6 @@ function amountText(entry: LedgerEntry): string {
   return formatSignedPoint(ledgerNetDelta(entry), entry.walletType)
 }
 
-const chargeOpen = ref(false)
 const withdrawOpen = ref(false)
 const toast = ref('')
 
@@ -82,11 +85,9 @@ function showToast(message: string) {
   }, 2400)
 }
 
-function onCharge(amount: number) {
-  wallet.chargeTradePoint(amount)
-  chargeOpen.value = false
-  wallet.setActiveWalletType('TRADE')
-  showToast(`${formatPoint(amount)} 충전 완료 · 테스트 결제`)
+// 충전은 전체 화면(`/wallet/charge`)으로 옮겼다 — 완료 후 이 화면으로 돌아온다 (슬라이스 5)
+function goCharge() {
+  void router.push({ name: 'wallet-charge', query: { redirect: route.fullPath } })
 }
 
 function onWithdraw(amount: number) {
@@ -136,7 +137,7 @@ function onWithdraw(amount: number) {
               <button
                 type="button"
                 class="bg-terra text-on-dark hover:bg-terra-d rounded-full px-3 py-1 text-[11.5px] font-semibold transition"
-                @click="chargeOpen = true"
+                @click="goCharge"
               >
                 충전
               </button>
@@ -295,13 +296,6 @@ function onWithdraw(amount: number) {
       </section>
     </div>
 
-    <ChargeModal
-      v-if="chargeOpen"
-      :available="wallet.tradeWallet.availableBalance"
-      :held="wallet.tradeWallet.heldBalance"
-      @close="chargeOpen = false"
-      @submit="onCharge"
-    />
     <WithdrawModal
       v-if="withdrawOpen"
       :available="wallet.tradeWallet.availableBalance"
