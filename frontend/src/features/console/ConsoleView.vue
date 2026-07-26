@@ -180,7 +180,9 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  void live.disconnect()
+  // disconnect()는 연결만 끊고 값은 남긴다 — 이어서 초기화까지 해야 다음 화면·다음 방이
+  // 이전 방의 지표·채팅을 잠깐이라도 그리지 않는다 (LiveView도 이탈 시 $reset 한다).
+  void live.disconnect().finally(() => live.$reset())
 })
 </script>
 
