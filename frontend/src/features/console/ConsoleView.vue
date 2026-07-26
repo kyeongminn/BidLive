@@ -11,6 +11,9 @@ import { isMockApi } from '@/shared/api/mock'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
+// LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
+import { endLiveStream } from '@/features/live/media/api'
+import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
 import QuestionQueue from './QuestionQueue.vue'
 
@@ -120,6 +123,29 @@ async function extendFiveMinutes() {
   try {
     const result = await extendAuction(auctionId.value)
     remainingExtensionsFromResponse.value = result.remainingExtensions
+  } catch (error) {
+    applyActionError(error)
+  } finally {
+    actionPending.value = false
+  }
+}
+
+/** 방송 종료는 되돌릴 수 없다 — 한 번 더 누르게 해서 오조작을 막는다 */
+const endConfirming = ref(false)
+
+async function endBroadcast() {
+  if (actionPending.value) return
+  if (!endConfirming.value) {
+    endConfirming.value = true
+    return
+  }
+  actionPending.value = true
+  actionError.value = null
+  try {
+    await endLiveStream(auctionId.value)
+    endConfirming.value = false
+    // 실 모드에서는 종료 이벤트가 상태를 바꾼다. 목에는 그 주체가 없어 시연 상태만 되돌린다.
+    if (isMockApi()) demoState.value = 'wait'
   } catch (error) {
     applyActionError(error)
   } finally {
@@ -263,7 +289,12 @@ onUnmounted(() => {
           <QuestionQueue :items="questionItems" @answer="markAnswered" />
         </section>
 
-        <aside class="bg-surface border-line rounded-2xl border p-4"></aside>
+        <aside class="bg-surface border-line rounded-2xl border p-4">
+          <BroadcastSlot :state="displayState" :pending="actionPending" @end="endBroadcast" />
+          <p v-if="endConfirming" class="text-red mt-2 text-[11.5px]" role="alert">
+            한 번 더 누르면 방송이 종료돼요. 되돌릴 수 없습니다.
+          </p>
+        </aside>
       </div>
 
       <div v-if="isMockApi()" class="mt-6 flex items-center gap-2">
