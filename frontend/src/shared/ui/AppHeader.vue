@@ -3,10 +3,11 @@
 // 로그인 상태(h-in)/비로그인(h-out)으로 우측 영역이 통째로 교체된다.
 // 지갑 금액은 아직 틀 단계의 자리표시다 — PNT 연동은 후속.
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
+const route = useRoute()
 
 // `member.nickname`은 nullable이다(온보딩 미완료). 그 상태는 가드가 /onboarding에 붙잡아
 // 헤더가 보이지 않지만, 방어적으로 물음표를 둔다.
@@ -34,10 +35,9 @@ const avatarInitial = computed(() => auth.user?.nickname?.[0] ?? '?')
     <div class="flex-1"></div>
 
     <div v-if="auth.isLoggedIn" class="flex items-center gap-3">
-      <!-- F3: /wallet/charge는 아직 stub — 실제 충전은 WalletView의 ChargeModal이다.
-           라우트·ChargeView는 남겨두되(추후 화면 이관 시 재연결) 칩은 동작하는 지갑 화면으로 보낸다. -->
+      <!-- 충전은 전체 화면이라 어디서 눌렀는지를 넘겨 완료 후 그 자리로 돌려보낸다 -->
       <RouterLink
-        to="/wallet/ledger"
+        :to="{ name: 'wallet-charge', query: { redirect: route.fullPath } }"
         title="충전하기"
         class="bg-terra-tint text-terra-tint-text flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums"
       >
