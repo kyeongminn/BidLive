@@ -36,25 +36,18 @@ const avatarInitial = computed(() => auth.user?.nickname?.[0] ?? '?')
 
     <div v-if="auth.isLoggedIn" class="flex items-center gap-3">
       <!--
-        와이어프레임은 칩 전체가 충전(`data-go="charge"`)이고 원장은 마이페이지의
-        "거래 내역 보기 →"로 들어간다. 그 화면이 아직 stub이라 원장에 닿을 클릭 경로가 없어서,
-        **임시로** 금액부를 원장으로 보낸다. 마이페이지를 구현하면 칩 전체를 충전으로 되돌린다.
+        와이어프레임대로 칩 전체가 충전이다(`data-go="charge"`). 원장은 마이페이지 지갑 카드의
+        "거래 내역 보기 →"로 들어간다 — 그 화면이 stub이던 동안만 칩을 갈라 뒀다가 되돌렸다.
         충전은 전체 화면이라 어디서 눌렀는지를 넘겨 완료 후 그 자리로 돌려보낸다.
       -->
-      <span
+      <RouterLink
+        :to="{ name: 'wallet-charge', query: { redirect: route.fullPath } }"
+        title="충전하기"
         class="bg-terra-tint text-terra-tint-text flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums"
       >
-        <RouterLink to="/wallet/ledger" title="거래 포인트 내역" class="flex items-center gap-1.5">
-          <span class="text-faint">거래</span><b>128,000P</b>
-        </RouterLink>
-        <RouterLink
-          :to="{ name: 'wallet-charge', query: { redirect: route.fullPath } }"
-          title="충전하기"
-          class="text-terra font-bold"
-        >
-          +
-        </RouterLink>
-      </span>
+        <span class="text-faint">거래</span><b>128,000P</b
+        ><span class="text-terra font-bold">+</span>
+      </RouterLink>
       <div
         class="bg-slate-tint text-slate-tint-text flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums"
       >
