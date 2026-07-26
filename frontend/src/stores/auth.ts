@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
+import { useWalletStore } from '@/stores/wallet'
 import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
 
 // 오너: FE1 (MEM)
@@ -290,6 +291,12 @@ export const useAuthStore = defineStore('auth', {
       this.terms = []
       this.onboardingError = null
       this.termsError = null
+
+      // 회원 범위 상태는 여기서 같이 비운다. 지갑은 `loaded` 가드 때문에 남겨 두면
+      // 다음 로그인 때 재조회를 건너뛰어 **이전 회원의 잔액이 그대로 보인다.**
+      // (live·prediction 스토어는 각 화면이 이탈 시 `$reset`하므로 여기서 건드리지 않는다.
+      //  `stores/live.ts`는 FE2 소유이기도 하다.)
+      useWalletStore().$reset()
     },
   },
 })
