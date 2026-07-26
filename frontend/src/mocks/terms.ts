@@ -1,7 +1,10 @@
 // MEM 약관 목 데이터 — 백엔드 `terms` 테이블 컬럼을 그대로 카멜케이스로 옮겼다.
 // 스키마: terms(terms_id, terms_type, version, title, content, is_required, is_active, effective_at)
-// 서버는 "현재 유효한 약관"(is_active = TRUE AND effective_at <= now)만 내려줄 것으로 보이지만(docs/04 §3.6),
-// 목에서는 비활성/미래 발효 케이스도 한 건 넣어 필터링이 실제로 동작하는지 확인할 수 있게 했다.
+// 명세의 「약관 조회」는 "현재 시행 중인 최신 약관만 반환한다"고 못 박았고(is_active AND effective_at <= now),
+// 목에서는 미래 발효 케이스도 한 건 넣어 그 필터가 실제로 동작하는지 확인할 수 있게 했다.
+//
+// ⚠️ 화면·스토어는 이 모양을 직접 쓰지 않는다. `shared/api/terms.ts`가 명세 응답 형태
+//    (`termId`·`code`·`required`·`agreed`)로 변환해 내려준다 — 필드 이름이 다른 이유다.
 
 /** `terms.terms_type` — CHECK 제약이 없어 값 목록은 백엔드 확인 대상 (docs/04 §6.1). 현재는 목 기준. */
 export type TermsType = 'SERVICE' | 'PRIVACY' | 'POINT' | 'MARKETING' | 'LOCATION'
@@ -22,8 +25,6 @@ export interface Terms {
   isActive: boolean
   /** `terms.effective_at` TIMESTAMPTZ — 목은 ISO 문자열로 둔다 */
   effectiveAt: string
-  /** 동의 목록 한 줄 요약 — 스키마에 없는 화면 전용 보조 문구 */
-  summary?: string
 }
 
 export const mockTerms: Terms[] = [
@@ -35,7 +36,6 @@ export const mockTerms: Terms[] = [
     isRequired: true,
     isActive: true,
     effectiveAt: '2026-01-01T00:00:00+09:00',
-    summary: '경매 참여, 낙찰 시 거래 의무에 관한 내용',
     content: [
       '제1조 (목적)',
       '이 약관은 BidLive(이하 "서비스")가 제공하는 실시간 비공개 경매 및 낙찰가 예측 서비스의 이용 조건과 절차를 정합니다.',
@@ -57,7 +57,6 @@ export const mockTerms: Terms[] = [
     isRequired: true,
     isActive: true,
     effectiveAt: '2026-01-01T00:00:00+09:00',
-    summary: '카카오 계정 식별자, 닉네임',
     content: [
       '1. 수집 항목',
       '카카오 계정 식별자(provider_user_id), 회원이 직접 입력한 닉네임.',
@@ -79,7 +78,6 @@ export const mockTerms: Terms[] = [
     isRequired: true,
     isActive: true,
     effectiveAt: '2026-03-01T00:00:00+09:00',
-    summary: '거래 포인트·베팅 포인트의 성격과 소멸 기준',
     content: [
       '1. 이중 포인트 구조',
       '거래 포인트(TRADE)는 충전·환급이 가능한 재화로 입찰과 낙찰 대금 지불에 사용합니다.',
@@ -101,7 +99,6 @@ export const mockTerms: Terms[] = [
     isRequired: false,
     isActive: true,
     effectiveAt: '2026-01-01T00:00:00+09:00',
-    summary: '관심 카테고리 경매 오픈 알림, 이벤트 소식',
     content: [
       '관심 카테고리의 경매가 열릴 때와 이벤트·혜택 소식을 카카오 알림톡으로 보내드립니다.',
       '동의하지 않아도 서비스 이용에는 제한이 없으며, 마이페이지에서 언제든 동의를 철회할 수 있습니다.',
@@ -115,7 +112,6 @@ export const mockTerms: Terms[] = [
     isRequired: false,
     isActive: true,
     effectiveAt: '2026-01-01T00:00:00+09:00',
-    summary: '가까운 지역의 직거래 가능 경매 추천',
     content: [
       '기기의 대략적인 위치를 이용해 직거래가 가능한 지역의 경매를 우선 추천합니다.',
       '동의하지 않아도 전체 경매를 그대로 이용할 수 있으며, 마이페이지에서 철회할 수 있습니다.',
@@ -130,7 +126,6 @@ export const mockTerms: Terms[] = [
     isRequired: true,
     isActive: true,
     effectiveAt: '2027-01-01T00:00:00+09:00',
-    summary: '발효 전 버전 — 목록 필터 확인용',
     content: '발효일 이후부터 적용되는 개정본입니다.',
   },
 ]
