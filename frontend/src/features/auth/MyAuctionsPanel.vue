@@ -13,6 +13,7 @@ import {
   type ParticipatedAuction,
   type WonAuction,
 } from '@/shared/api/myAuctions'
+import { dealStatusLabel } from '@/shared/lib/dealStatus'
 import { formatPoint } from '@/shared/lib/point'
 
 type DealTab = 'won' | 'hosted' | 'joined'
@@ -22,18 +23,6 @@ const TABS: { key: DealTab; label: string }[] = [
   { key: 'hosted', label: '개최한 경매' },
   { key: 'joined', label: '참여한 경매' },
 ]
-
-/**
- * `dealStatus` 표시 문구. **명세에 값 목록이 없어** 응답 예시에 실제로 등장한 값만 옮겼다.
- * 모르는 코드는 지어내지 않고 표시를 생략한다 — 화면에 `COMPLETED` 같은 원시 코드를 노출하지 않기 위해서다.
- * (값 목록은 BE 확인 대상. 「지금 할 일」 탭에서 본격적으로 쓰게 되면 그때 확정이 필요하다.)
- */
-const DEAL_STATUS_LABEL: Record<string, string> = {
-  WAITING_ADDRESS: '배송지 입력 대기',
-  WAITING_SHIPMENT: '발송 대기',
-  SHIPPED: '배송 중',
-  COMPLETED: '거래 완료',
-}
 
 const activeTab = ref<DealTab>('won')
 const pending = ref(false)
@@ -132,11 +121,12 @@ watch(activeTab, (tab) => void load(tab), { immediate: true })
             >
               {{ item.actionLabel }}
             </span>
+            <!-- 모르는 코드는 표시를 생략한다 (`dealStatusLabel`이 빈 문자열을 준다) -->
             <span
-              v-else-if="DEAL_STATUS_LABEL[item.dealStatus]"
+              v-else-if="dealStatusLabel(item.dealStatus)"
               class="text-faint flex-none text-[11.5px]"
             >
-              {{ DEAL_STATUS_LABEL[item.dealStatus] }}
+              {{ dealStatusLabel(item.dealStatus) }}
             </span>
           </div>
 
