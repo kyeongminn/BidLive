@@ -78,6 +78,9 @@ const router = createRouter({
       path: '/wallet/charge',
       name: 'wallet-charge',
       component: () => import('@/features/wallet/ChargeView.vue'),
+      // 진입 직전 경로로 복귀하는 전체 화면이다. 헤더를 띄우면 지갑 칩이 이 화면 자신을 가리켜
+      // `redirect`가 한 겹씩 쌓인다(취소해도 제자리). 이탈은 화면 안의 취소 버튼이 담당한다.
+      meta: { chrome: false },
     },
     {
       path: '/wallet/withdraw',

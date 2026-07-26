@@ -28,7 +28,8 @@ const router = useRouter()
 const wallet = useWalletStore()
 
 onMounted(() => {
-  // 충전 화면(`/wallet/charge`)에서 돌아올 때 다시 부르면 목 데이터가 초기화돼 충전분이 사라진다
+  // 충전 화면(`/wallet/charge`)에서 돌아올 때 다시 부르면 목 데이터가 초기화돼 충전분이 사라진다.
+  // 실 API 전환 시에는 이 가드를 걷어내야 한다 — S15P11A704-333
   if (!wallet.loaded) wallet.loadWallet()
 })
 
