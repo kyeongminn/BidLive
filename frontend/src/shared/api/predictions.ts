@@ -12,7 +12,8 @@ import { http } from '@/shared/api/http'
 import { newRequestId } from '@/shared/api/idempotency'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { AUCTIONS_PATH } from '@/shared/api/bids'
-import type { Id, IsoDateTime } from '@/shared/api/types'
+import { mockDailyLeaderboard } from '@/mocks/leaderboard'
+import type { CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 // ── 베팅 접수 (PRED-01) ──
 
@@ -130,5 +131,53 @@ export async function getPredictionResults(auctionId: Id): Promise<PredictionRes
   const { data } = await http.get<PredictionResultsResponse>(
     `${AUCTIONS_PATH}/${auctionId}/prediction-results`,
   )
+  return data
+}
+
+// ── PRED-05 일일 낙찰가 예측 리더보드 ──
+//
+// 명세 「일일 낙찰가 예측 리더보드 조회」: 당일 **정산된** 예측만 집계하고
+// `payoutRate = totalPayoutPoints ÷ totalStakedPoints × 100`으로 순위를 매긴다.
+// 진행 중·취소·유찰 환불 건과 스테이크 0인 사용자는 제외된다 — 순위 계산은 전적으로 서버 몫이다.
+//
+// 비고: 홈은 `size=10`, 마이페이지는 커서 페이지로 쓴다(기본 20, 최대 100).
+
+export const LEADERBOARD_PATH = '/predictions/leaderboards/daily'
+
+export interface LeaderboardEntry {
+  rank: number
+  nickname: string
+  /** 그날 정산이 끝난 예측 건수 */
+  settledPredictionCount: number
+  totalStakedPoints: number
+  totalPayoutPoints: number
+  /** 이미 100을 곱한 수익률(%). 400.0이면 스테이크의 4배를 받았다는 뜻 */
+  payoutRate: number
+}
+
+export interface LeaderboardQuery extends CursorPageQuery {
+  /** `YYYY-MM-DD`. 생략하면 Asia/Seoul 기준 오늘 */
+  date?: string
+}
+
+export interface DailyLeaderboardResponse {
+  rankingDate: string
+  calculatedAt: IsoDateTime
+  items: LeaderboardEntry[]
+  /** 내가 집계 대상이 아니면 null (그날 정산된 예측이 없거나 스테이크가 0) */
+  myRank: LeaderboardEntry | null
+  nextCursor: string | null
+  hasNext: boolean
+}
+
+/** PRED-05 일일 리더보드 — 순위·수익률 계산은 서버가 끝낸 값을 그대로 쓴다 */
+export async function getDailyLeaderboard(
+  query: LeaderboardQuery = {},
+): Promise<DailyLeaderboardResponse> {
+  if (isMockApi()) {
+    await mockDelay()
+    return mockDailyLeaderboard()
+  }
+  const { data } = await http.get<DailyLeaderboardResponse>(LEADERBOARD_PATH, { params: query })
   return data
 }

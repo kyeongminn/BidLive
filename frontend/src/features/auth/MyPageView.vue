@@ -11,12 +11,15 @@
 // 잔액은 `stores/wallet.ts`(목)를 그대로 읽는다 — 충전·출금·원장 화면과 같은 소스여야 숫자가 어긋나지 않는다.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { getDealTodos, type DealTodo } from '@/shared/api/deals'
 import { toApiError } from '@/shared/api/errors'
 import { getMyProfile, type MemberActivitySummary } from '@/shared/api/members'
 import { formatPoint } from '@/shared/lib/point'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore, type WalletType } from '@/stores/wallet'
+import LeaderboardPanel from './LeaderboardPanel.vue'
 import MyAuctionsPanel from './MyAuctionsPanel.vue'
+import MyTodosPanel from './MyTodosPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -83,7 +86,12 @@ const summaryText = computed(() => {
   return `판매 ${s.salesCount} · 구매 ${s.purchaseCount} · 예측 적중률 ${Math.round(s.predictionHitRate)}%`
 })
 
-const activeTabLabel = computed(() => TABS.find((tab) => tab.key === activeTab.value)?.label ?? '')
+// 「지금 할 일」은 **탭을 열지 않아도** 개수 배지를 보여야 한다(와이어프레임 `todoN`은 상시 노출).
+// 그래서 조회를 화면이 맡고 패널에는 결과만 내린다 — 패널이 자체 조회하면 배지가 늦게 뜬다.
+const todos = ref<DealTodo[]>([])
+const todoCount = ref<number | null>(null)
+const todosPending = ref(true)
+const todosError = ref<string | null>(null)
 
 onMounted(async () => {
   normalizeTabQuery()
@@ -93,6 +101,16 @@ onMounted(async () => {
     summary.value = (await getMyProfile()).activitySummary
   } catch (error) {
     profileError.value = toApiError(error).message
+  }
+
+  try {
+    const response = await getDealTodos()
+    todos.value = response.items
+    todoCount.value = response.totalCount
+  } catch (error) {
+    todosError.value = toApiError(error).message
+  } finally {
+    todosPending.value = false
   }
 })
 
@@ -147,8 +165,9 @@ function logout() {
 
       <div class="grid gap-5 lg:grid-cols-[180px_1fr]">
         <!-- 좌측 세로 탭 (좁은 폭에서는 가로 스크롤) -->
+        <!-- 넓은 폭에선 세로 탭. `self-start`가 없으면 그리드 셀 높이만큼 버튼이 늘어난다 -->
         <div
-          class="flex gap-2 overflow-x-auto lg:flex-col lg:overflow-visible"
+          class="flex gap-2 overflow-x-auto lg:flex-col lg:self-start lg:overflow-visible"
           role="tablist"
           aria-label="마이페이지 탭"
         >
@@ -158,7 +177,7 @@ function logout() {
             :key="tab.key"
             type="button"
             role="tab"
-            class="flex-none rounded-xl px-4 py-2.5 text-left text-[13.5px] font-semibold transition lg:flex-auto"
+            class="flex-none rounded-xl px-4 py-2.5 text-left text-[13.5px] font-semibold transition"
             :class="
               activeTab === tab.key
                 ? 'bg-ink text-on-dark'
@@ -169,6 +188,12 @@ function logout() {
             @click="selectTab(tab.key)"
           >
             {{ tab.label }}
+            <span
+              v-if="tab.key === 'todo' && todoCount !== null && todoCount > 0"
+              class="bg-terra text-on-dark ml-1.5 rounded-full px-1.5 py-0.5 text-[10.5px] tabular-nums"
+            >
+              {{ todoCount }}
+            </span>
           </button>
         </div>
 
@@ -290,17 +315,19 @@ function logout() {
           <MyAuctionsPanel />
         </section>
 
-        <!-- 남은 탭(지금 할 일·리더보드) — 대응 API는 있고 다음 슬라이스에서 채운다 -->
+        <!-- 지금 할 일 탭 -->
         <section
-          v-else
-          :id="`mypage-panel-${activeTab}`"
+          v-else-if="activeTab === 'todo'"
+          id="mypage-panel-todo"
           role="tabpanel"
-          :aria-labelledby="`mypage-tab-${activeTab}`"
-          class="border-line bg-surface flex min-h-50 items-center justify-center rounded-2xl border px-6 py-10 text-center"
+          aria-labelledby="mypage-tab-todo"
         >
-          <p class="text-faint text-[13px] leading-relaxed">
-            {{ activeTabLabel }} 탭은 다음 단계에서 채웁니다.
-          </p>
+          <MyTodosPanel :items="todos" :pending="todosPending" :load-error="todosError" />
+        </section>
+
+        <!-- 리더보드 탭 -->
+        <section v-else id="mypage-panel-board" role="tabpanel" aria-labelledby="mypage-tab-board">
+          <LeaderboardPanel />
         </section>
       </div>
     </div>

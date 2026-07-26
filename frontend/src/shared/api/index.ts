@@ -14,6 +14,7 @@
 //   terms          약관 조회·동의                                      (S15P11A704-316)
 //   questions      질문 큐 조회·항목 제거                              (S15P11A704-70)
 //   myAuctions     내 경매 목록 3종(낙찰·개최·참여)                    (S15P11A704-335)
+//   deals          거래 할 일 (마이페이지 「지금 할 일」)               (S15P11A704-336)
 
 export * from '@/shared/api/http'
 export * from '@/shared/api/authToken'
@@ -25,6 +26,7 @@ export * from '@/shared/api/mock'
 export * from '@/shared/api/auth'
 export * from '@/shared/api/members'
 export * from '@/shared/api/myAuctions'
+export * from '@/shared/api/deals'
 export * from '@/shared/api/terms'
 export * from '@/shared/api/rooms'
 export * from '@/shared/api/questions'
