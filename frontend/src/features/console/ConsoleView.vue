@@ -1,13 +1,409 @@
 <script setup lang="ts">
 // LIVE·ROOM·BID-03·CHAT-06 판매자 콘솔 (FE1, 송출 프리뷰만 FE2) — data-screen="console".
-// 틀 단계: 라우트 연결용 stub. 실제 구현은 슬라이스 4에서 채운다.
+// 대기(시작 전)와 라이브(진행 중)를 한 라우트가 겸한다. 종료는 결과(/result)·유찰(/nosale)이 받는다.
+//
+// 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { extendAuction } from '@/shared/api/bids'
+import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
+import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
+import { isMockApi } from '@/shared/api/mock'
+import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
+import { useCountdown } from '@/shared/lib/useCountdown'
+import { useLiveStore } from '@/stores/live'
+// LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
+import { endLiveStream } from '@/features/live/media/api'
+import BroadcastSlot from './BroadcastSlot.vue'
+import ConsoleMetrics from './ConsoleMetrics.vue'
+import QuestionQueue from './QuestionQueue.vue'
+
+const route = useRoute()
+const live = useLiveStore()
+
+const auctionId = computed(() => Number(route.params.id))
+const room = ref<AuctionRoomDetail | null>(null)
+const loadError = ref<string | null>(null)
+
+// 목 모드 시연 토글 (와이어프레임 demorow). 실 모드에서는 노출하지 않는다 —
+// 진행 상태는 서버 판정이라 클라이언트가 고르는 값이 아니다.
+const demoState = ref<'wait' | 'live' | null>(null)
+
+const displayState = computed<'wait' | 'live'>(() => {
+  if (isMockApi() && demoState.value !== null) return demoState.value
+  return live.auctionStatus === 'LIVE' ? 'live' : 'wait'
+})
+
+const roomTitle = computed(() => room.value?.title ?? '')
+
+// BID-05 서버 권위 타이머 — endsAt + serverOffset이 단일 소스다 (규칙 5: Date.now() 단독 계산 금지).
+const serverOffset = computed(() => live.serverOffset)
+const {
+  remainingMs,
+  display: remainingDisplay,
+  urgent: remainingUrgent,
+} = useCountdown(() => live.endsAt, { serverOffset })
+
+// 시작 예정 시각도 같은 규칙으로 센다. TIME_SYNC 전이면 '--:--'가 그대로 나온다.
+const scheduledAtMs = computed(() => {
+  const raw = room.value?.scheduledAt ?? null
+  if (raw === null) return null
+  const ms = Date.parse(raw)
+  return Number.isNaN(ms) ? null : ms
+})
+const { display: startsInDisplay } = useCountdown(scheduledAtMs, { serverOffset })
+
+// 대기 인원 — 소켓(LIVE-03)이 갱신하기 전에는 방 상세(REST)가 준 값이 초기값이다.
+const viewerCount = computed(() => live.viewerCount ?? room.value?.viewerCount ?? null)
+
+// ── 판매자 액션 (ROOM-06 시작 · BID-03 연장) ──
+
+/** `auction_room.extension_count BETWEEN 0 AND 3` */
+const MAX_EXTENSIONS = 3
+
+const actionPending = ref(false)
+const actionError = ref<string | null>(null)
+
+/**
+ * 판매자(호스트)가 아님.
+ * 방 상세 응답에 판매자 식별자가 없어(`seller`는 마스킹 닉네임·평점뿐) 직접 비교할 수가 없다.
+ * 대신 **진입 시 호출하는 질문 큐 조회가 호스트 전용**이라 그 `NOT_AUCTION_HOST`를 진입 판정으로 쓰고,
+ * 판매자 전용 액션의 `NOT_AUCTION_SELLER`도 같은 상태로 모은다.
+ * 우회 판정이므로 상세 응답에 `sellerId`/`isSeller` 추가는 BE 확인 대상이다 (S15P11A704-326).
+ */
+const notSeller = ref(false)
+
+/**
+ * 연장 응답이 알려준 잔여 횟수. 스토어(FE2 소유)에 쓰지 않고 화면이 들고 있는다.
+ * 스냅샷의 `remainingExtensions`가 아직 null인 동안의 표시 근거이기도 하다.
+ */
+const remainingExtensionsFromResponse = ref<number | null>(null)
+const remainingExtensions = computed(
+  () => live.remainingExtensions ?? remainingExtensionsFromResponse.value,
+)
+
+/**
+ * 남은 시간 1분 미만이면 연장 불가 (BID-03, 서버도 `EXTENSION_TOO_LATE`로 막는다).
+ * 잔여 횟수를 **모르는 동안(null)은 막지 않는다** — 없는 값을 0으로 단정하면
+ * 서버가 허용하는 연장을 화면이 임의로 잠그게 된다. 한도 판정은 서버(`EXTENSION_LIMIT_EXCEEDED`)가 한다.
+ */
+const canExtend = computed(
+  () =>
+    !actionPending.value &&
+    (remainingExtensions.value === null || remainingExtensions.value > 0) &&
+    remainingMs.value !== null &&
+    remainingMs.value >= 60_000,
+)
+
+function applyActionError(error: unknown) {
+  const apiError = toApiError(error)
+  if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_SELLER)) {
+    notSeller.value = true
+    return
+  }
+  actionError.value = apiError.message
+}
+
+async function startNow() {
+  if (actionPending.value) return
+  actionPending.value = true
+  actionError.value = null
+  try {
+    await startAuctionRoom(auctionId.value)
+    // 실 모드에서는 서버가 상태 전이를 이벤트로 알려준다. 목에는 그럴 주체가 없어 시연 상태만 바꾼다.
+    if (isMockApi()) demoState.value = 'live'
+  } catch (error) {
+    applyActionError(error)
+  } finally {
+    actionPending.value = false
+  }
+}
+
+async function extendFiveMinutes() {
+  if (!canExtend.value) return
+  actionPending.value = true
+  actionError.value = null
+  try {
+    const result = await extendAuction(auctionId.value)
+    remainingExtensionsFromResponse.value = result.remainingExtensions
+  } catch (error) {
+    applyActionError(error)
+  } finally {
+    actionPending.value = false
+  }
+}
+
+/**
+ * 방송 종료는 되돌릴 수 없다 — 한 번 더 누르게 해서 오조작을 막는다.
+ * 확인 상태를 무기한 열어 두면 한참 뒤 무심코 누른 클릭이 곧바로 종료가 되므로 5초 뒤 자동으로 닫는다.
+ */
+const endConfirming = ref(false)
+const END_CONFIRM_TIMEOUT_MS = 5_000
+let endConfirmTimer: ReturnType<typeof setTimeout> | null = null
+
+function disarmEndConfirm() {
+  endConfirming.value = false
+  if (endConfirmTimer !== null) {
+    clearTimeout(endConfirmTimer)
+    endConfirmTimer = null
+  }
+}
+
+async function endBroadcast() {
+  if (actionPending.value) return
+  if (!endConfirming.value) {
+    endConfirming.value = true
+    endConfirmTimer = setTimeout(disarmEndConfirm, END_CONFIRM_TIMEOUT_MS)
+    return
+  }
+  disarmEndConfirm()
+  actionPending.value = true
+  actionError.value = null
+  try {
+    await endLiveStream(auctionId.value)
+    // 실 모드에서는 종료 이벤트가 상태를 바꾼다. 목에는 그 주체가 없어 시연 상태만 되돌린다.
+    if (isMockApi()) demoState.value = 'wait'
+  } catch (error) {
+    applyActionError(error)
+  } finally {
+    actionPending.value = false
+  }
+}
+
+// ── CHAT-06 질문 큐 ──
+//
+// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고,
+// 조회는 PENDING만 돌려준다. 실시간 추가·제거(WS 「질문 큐 수신」) 배선은 후속이다.
+
+const questionItems = ref<QuestionQueueItem[]>([])
+const questionError = ref<string | null>(null)
+/** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
+const resolvingQuestionIds = ref<string[]>([])
+
+/** 커서 페이지 상한 — 20건씩 5페이지(100건). 그보다 밀린 큐는 실시간 배선(328)에서 다룬다 */
+const MAX_QUESTION_PAGES = 5
+
+async function loadQuestions() {
+  questionError.value = null
+  try {
+    const items: QuestionQueueItem[] = []
+    let cursor: string | null = null
+    for (let page = 0; page < MAX_QUESTION_PAGES; page += 1) {
+      const result = await getQuestionQueue(auctionId.value, cursor === null ? {} : { cursor })
+      items.push(...result.items)
+      if (!result.hasNext || result.nextCursor === null) break
+      cursor = result.nextCursor
+    }
+    questionItems.value = items
+  } catch (error) {
+    const apiError = toApiError(error)
+    // 호스트가 아니면 질문 큐부터 막힌다 — 콘솔 전체를 안내 화면으로 바꾼다
+    if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_HOST)) {
+      notSeller.value = true
+      return
+    }
+    questionError.value = apiError.message
+  }
+}
+
+/**
+ * 답변 완료 = PENDING → RESOLVED. 이미 처리된 질문도 204라 재시도가 안전하다.
+ * 잠금은 **질문 단위**다 — 다른 질문 처리를 막을 이유가 없다.
+ */
+async function markAnswered(questionId: string) {
+  if (resolvingQuestionIds.value.includes(questionId)) return
+  resolvingQuestionIds.value = [...resolvingQuestionIds.value, questionId]
+  try {
+    await resolveQuestion(auctionId.value, questionId)
+    questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+  } catch (error) {
+    const apiError = toApiError(error)
+    // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
+    if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) {
+      questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+      return
+    }
+    questionError.value = apiError.message
+  } finally {
+    resolvingQuestionIds.value = resolvingQuestionIds.value.filter((id) => id !== questionId)
+  }
+}
+
+/** 마운트가 끝나기 전에 화면을 떠났는지. 그 경우 뒤늦게 붙은 연결을 되돌려야 한다 */
+let cancelled = false
+
+onMounted(async () => {
+  // 연결을 첫 await 앞에서 시작한다 — 방 상세를 기다리는 동안 지표가 비어 있지 않게.
+  // 정리는 **연결 프라미스에만** 건다. 질문 큐(실 모드에서 최대 5번 순차 요청)까지 기다리면
+  // 그 시간만큼 뷰 없는 소켓이 스토어를 갱신하고, 다음 화면이 그 값을 읽는다.
+  const connecting = live.connect(auctionId.value)
+  void connecting.then(() => {
+    if (cancelled) void live.disconnect()
+  })
+
+  try {
+    room.value = await getAuctionRoom(auctionId.value)
+  } catch (error) {
+    loadError.value = toApiError(error).message
+  }
+  await Promise.all([connecting, loadQuestions()])
+})
+
+onUnmounted(() => {
+  cancelled = true
+  if (endConfirmTimer !== null) clearTimeout(endConfirmTimer)
+  // ⚠️ `$reset()`은 **동기로 먼저** 부른다. 프라미스(`disconnect()`) 뒤에 붙이면
+  // 그 사이 라우터가 다음 컴포넌트를 마운트해 채운 상태를 뒤늦게 지운다
+  // (실 모드 disconnect는 소켓 청크를 동적 import 하느라 더 늦다). LiveView도 동기로 부른다.
+  live.$reset()
+  void live.disconnect()
+})
 </script>
 
 <template>
-  <main class="mx-auto max-w-7xl px-6 py-10">
-    <h1 class="text-ink text-2xl font-bold">판매자 콘솔 (console)</h1>
-    <p class="text-dim mt-2 text-sm">
-      슬라이스 4에서 구현 예정 — 지표·연장·시작/종료·질문 큐·송출 슬롯
-    </p>
+  <main class="bg-cream min-h-screen px-6 py-8">
+    <!-- 판매자 아님 — 질문 큐 조회(호스트 전용)의 403으로 진입 시점에 판정한다 (S15P11A704-326) -->
+    <div v-if="notSeller" class="mx-auto w-full max-w-[560px] py-20 text-center">
+      <p class="text-ink text-lg font-bold">이 방의 판매자만 진행 콘솔을 쓸 수 있어요</p>
+      <p class="text-dim mt-2 text-[13px]">구매자 화면에서 참여할 수 있습니다.</p>
+      <RouterLink
+        :to="{ name: 'live', params: { id: auctionId } }"
+        class="bg-ink text-on-dark mt-5 inline-block rounded-xl px-5 py-3 text-sm font-semibold"
+      >
+        라이브로 이동
+      </RouterLink>
+    </div>
+
+    <div v-else class="mx-auto w-full max-w-[1180px]">
+      <h1 class="text-ink mb-4.5 text-[28px] font-bold tracking-tight">진행 콘솔</h1>
+
+      <p v-if="loadError" class="text-red mb-4 text-[13px]" role="alert">{{ loadError }}</p>
+
+      <div class="grid gap-4 lg:grid-cols-[1fr_320px]">
+        <section class="bg-surface border-line rounded-2xl border p-5">
+          <div class="flex items-center gap-2">
+            <span
+              v-if="displayState === 'live'"
+              class="bg-terra text-on-dark inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            >
+              <span class="bg-on-dark h-1.5 w-1.5 rounded-full" aria-hidden="true" />LIVE
+            </span>
+            <span
+              v-else
+              class="bg-slate-tint text-slate-tint-text rounded-full px-2.5 py-1 text-[11px] font-semibold"
+            >
+              대기
+            </span>
+            <span class="text-ink text-base font-bold tracking-tight">{{ roomTitle }}</span>
+          </div>
+
+          <ConsoleMetrics
+            :state="displayState"
+            :bid-count="live.bidCount"
+            :participant-count="live.participantCount"
+            :viewer-count="viewerCount"
+            :remaining-display="remainingDisplay"
+            :remaining-urgent="remainingUrgent"
+            :starts-in-display="startsInDisplay"
+          />
+
+          <!-- 라이브 액션 -->
+          <div v-if="displayState === 'live'" class="mt-5">
+            <div class="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                :disabled="!canExtend"
+                @click="extendFiveMinutes"
+              >
+                ＋ 방송 5분 연장
+              </button>
+              <span class="text-faint text-[12.5px] tabular-nums">
+                잔여
+                <b class="text-ink">{{ remainingExtensions ?? '—' }} / {{ MAX_EXTENSIONS }}회</b>
+              </span>
+            </div>
+            <p class="text-faint mt-2 text-[11.5px]">※ 남은 시간 1분 미만에는 연장할 수 없어요</p>
+          </div>
+
+          <!-- 대기 액션 -->
+          <div v-else class="mt-5">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                :disabled="actionPending"
+                @click="startNow"
+              >
+                지금 시작하기
+              </button>
+              <button
+                type="button"
+                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+                disabled
+                title="준비 중"
+              >
+                방 수정
+              </button>
+              <button
+                type="button"
+                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+                disabled
+                title="준비 중"
+              >
+                방 삭제
+              </button>
+            </div>
+            <p class="text-faint mt-2 text-[11.5px]">
+              ※ 예정 시각 전에도 시작할 수 있어요 · 시작하면 대기 중인 참여자가 자동으로 넘어와요.
+              방 수정·삭제는 시작 전에만 가능해요 (준비 중)
+            </p>
+          </div>
+
+          <p v-if="actionError" class="text-red mt-3 text-[12px]" role="alert">{{ actionError }}</p>
+
+          <QuestionQueue
+            :items="questionItems"
+            :resolving-ids="resolvingQuestionIds"
+            @answer="markAnswered"
+          />
+          <p v-if="questionError" class="text-red mt-2 text-[11.5px]" role="alert">
+            {{ questionError }}
+          </p>
+        </section>
+
+        <aside class="bg-surface border-line rounded-2xl border p-4">
+          <BroadcastSlot
+            :state="displayState"
+            :pending="actionPending"
+            :confirming="endConfirming"
+            @end="endBroadcast"
+          />
+          <p v-if="endConfirming" class="text-red mt-2 text-[11.5px]" role="alert">
+            한 번 더 누르면 방송이 종료돼요. 되돌릴 수 없습니다.
+          </p>
+        </aside>
+      </div>
+
+      <div v-if="isMockApi()" class="mt-6 flex items-center gap-2">
+        <span class="text-faint text-[11px]">시연</span>
+        <button
+          type="button"
+          class="border-line rounded-lg border px-3 py-1.5 text-[12px] transition"
+          :class="displayState === 'wait' ? 'bg-ink text-on-dark' : 'text-dim'"
+          @click="demoState = 'wait'"
+        >
+          대기방
+        </button>
+        <button
+          type="button"
+          class="border-line rounded-lg border px-3 py-1.5 text-[12px] transition"
+          :class="displayState === 'live' ? 'bg-ink text-on-dark' : 'text-dim'"
+          @click="demoState = 'live'"
+        >
+          라이브
+        </button>
+      </div>
+    </div>
   </main>
 </template>

@@ -21,6 +21,11 @@ export interface Room {
   endsAt?: number
   /** waiting: 시작 예정 시각 표시 문자열 */
   startsAtLabel?: string
+  /**
+   * waiting: 시작 예정 시각 (epoch ms).
+   * 라벨만으로는 카운트다운을 만들 수 없어 절대 시각을 같이 둔다 — 서버는 `scheduledAt`으로 시각을 준다.
+   */
+  startsAt?: number
   /** ended: 종료 시점 표시 문자열 */
   endedAtLabel?: string
   /** ended: 낙찰가 — 종료 후에만 공개 */
@@ -88,6 +93,7 @@ export const mockRooms: Room[] = [
     participantCount: 12,
     viewerCount: 0,
     startsAtLabel: '오늘 20:20',
+    startsAt: now + 12 * 60_000,
   },
   {
     id: 6,
@@ -99,6 +105,7 @@ export const mockRooms: Room[] = [
     participantCount: 31,
     viewerCount: 0,
     startsAtLabel: '오늘 21:00',
+    startsAt: now + 52 * 60_000,
   },
   {
     id: 7,
@@ -110,6 +117,7 @@ export const mockRooms: Room[] = [
     participantCount: 2,
     viewerCount: 0,
     startsAtLabel: '토요일 19:00',
+    startsAt: now + 2 * 60 * 60_000,
   },
   // ── 종료 (ended) — 낙찰가는 종료 후에만 공개 ──
   {
