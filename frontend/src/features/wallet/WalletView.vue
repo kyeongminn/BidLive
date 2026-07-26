@@ -21,7 +21,6 @@ import {
   ledgerTone,
   type LedgerTone,
 } from './ledgerLabel'
-import WithdrawModal from './WithdrawModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -75,30 +74,13 @@ function amountText(entry: LedgerEntry): string {
   return formatSignedPoint(ledgerNetDelta(entry), entry.walletType)
 }
 
-const withdrawOpen = ref(false)
-const toast = ref('')
-
-function showToast(message: string) {
-  toast.value = message
-  window.setTimeout(() => {
-    if (toast.value === message) toast.value = ''
-  }, 2400)
-}
-
-// 충전은 전체 화면(`/wallet/charge`)으로 옮겼다 — 완료 후 이 화면으로 돌아온다 (슬라이스 5)
+// 충전·출금은 전체 화면으로 옮겼다 — 완료 후 이 화면으로 돌아온다 (슬라이스 5·6)
 function goCharge() {
   void router.push({ name: 'wallet-charge', query: { redirect: route.fullPath } })
 }
 
-function onWithdraw(amount: number) {
-  const failure = wallet.withdrawTradePoint(amount)
-  if (failure) {
-    showToast(failure)
-    return
-  }
-  withdrawOpen.value = false
-  wallet.setActiveWalletType('TRADE')
-  showToast(`${formatPoint(amount)} 출금 신청 완료 · 테스트 송금`)
+function goWithdraw() {
+  void router.push({ name: 'wallet-withdraw', query: { redirect: route.fullPath } })
 }
 </script>
 
@@ -130,7 +112,7 @@ function onWithdraw(amount: number) {
               <button
                 type="button"
                 class="border-line text-dim bg-surface rounded-full border px-3 py-1 text-[11.5px] font-medium transition hover:bg-white/70"
-                @click="withdrawOpen = true"
+                @click="goWithdraw"
               >
                 출금
               </button>
@@ -294,22 +276,6 @@ function onWithdraw(amount: number) {
           <p v-else class="text-faint text-[12.5px]">더 이상 내역이 없어요</p>
         </div>
       </section>
-    </div>
-
-    <WithdrawModal
-      v-if="withdrawOpen"
-      :available="wallet.tradeWallet.availableBalance"
-      :held="wallet.tradeWallet.heldBalance"
-      @close="withdrawOpen = false"
-      @submit="onWithdraw"
-    />
-
-    <div
-      v-if="toast"
-      class="bg-stage text-on-dark fixed bottom-8 left-1/2 z-50 -translate-x-1/2 rounded-full px-5 py-3 text-[13px] font-medium shadow-lg"
-      role="status"
-    >
-      {{ toast }}
     </div>
   </main>
 </template>

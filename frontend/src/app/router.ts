@@ -86,6 +86,8 @@ const router = createRouter({
       path: '/wallet/withdraw',
       name: 'wallet-withdraw',
       component: () => import('@/features/wallet/WithdrawView.vue'),
+      // 충전과 같은 이유로 헤더를 띄우지 않는다 — 진입 직전 경로로 복귀하는 전체 화면이다
+      meta: { chrome: false },
     },
     { path: '/me', name: 'my-page', component: () => import('@/features/auth/MyPageView.vue') },
   ],
