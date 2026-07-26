@@ -12,6 +12,7 @@ import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 import ConsoleMetrics from './ConsoleMetrics.vue'
+import QuestionQueue from './QuestionQueue.vue'
 
 const route = useRoute()
 const live = useLiveStore()
@@ -124,6 +125,23 @@ async function extendFiveMinutes() {
   } finally {
     actionPending.value = false
   }
+}
+
+// ── CHAT-06 질문 큐 ──
+
+const answeredIds = ref<Set<number>>(new Set())
+
+// 질문 채팅만 올린다. 검열·판매자 삭제된 메시지는 큐에 세우지 않는다.
+const questionItems = computed(() =>
+  live.chat
+    .filter(
+      (message) => message.isQuestion && !message.isDeleted && !answeredIds.value.has(message.id),
+    )
+    .map((message) => ({ id: message.id, nickname: message.nickname, text: message.text })),
+)
+
+function markAnswered(messageId: number) {
+  answeredIds.value = new Set(answeredIds.value).add(messageId)
 }
 
 onMounted(async () => {
@@ -241,6 +259,8 @@ onUnmounted(() => {
           </div>
 
           <p v-if="actionError" class="text-red mt-3 text-[12px]" role="alert">{{ actionError }}</p>
+
+          <QuestionQueue :items="questionItems" @answer="markAnswered" />
         </section>
 
         <aside class="bg-surface border-line rounded-2xl border p-4"></aside>
