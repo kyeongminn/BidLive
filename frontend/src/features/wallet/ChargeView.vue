@@ -9,6 +9,7 @@
 //    PG 경유 충전(PNT-04 `POST /payments/charge`)은 별도 흐름이고, 명세 본문에 요청 형식이
 //    "확정해야 한다"로 남아 있어 결제 수단은 여기서 **표시만** 한다.
 import { computed, onMounted, ref } from 'vue'
+import { commafyInput, parseAmount } from '@/shared/lib/amountInput'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { useWalletStore } from '@/stores/wallet'
 import { useReturnTo } from './useReturnTo'
@@ -36,7 +37,7 @@ const doneMessage = ref('')
 
 const available = computed(() => wallet.tradeWallet.availableBalance)
 const held = computed(() => wallet.tradeWallet.heldBalance)
-const amount = computed(() => Number(rawAmount.value.replace(/[^\d]/g, '')) || 0)
+const amount = computed(() => parseAmount(rawAmount.value))
 
 // `charge_point_amount`와 `payment_amount`는 별도 컬럼이다 — 프로모션이 붙으면 달라질 수 있어 따로 표시한다.
 // TODO: 실제 보너스 정책은 서버가 계산해 내려준다 (BE 확인 필요)
@@ -52,7 +53,8 @@ onMounted(() => {
 })
 
 function onInput(event: Event) {
-  const value = Number((event.target as HTMLInputElement).value.replace(/[^\d]/g, '')) || 0
+  // 콤마를 다시 찍으면서 커서를 유지한다 (입찰·예측 dock과 같은 처리)
+  const value = commafyInput(event.target as HTMLInputElement)
   rawAmount.value = value > 0 ? formatAmount(value) : ''
 }
 

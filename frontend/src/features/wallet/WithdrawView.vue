@@ -10,7 +10,7 @@
 //    확인 요청은 S15P11A704-319. 그래서 계좌는 화면 로컬 상태로만 다룬다.
 import { computed, onMounted, ref } from 'vue'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
-import { parseAmount } from '@/shared/lib/amountInput'
+import { commafyInput, parseAmount } from '@/shared/lib/amountInput'
 import { useWalletStore } from '@/stores/wallet'
 import { useReturnTo } from './useReturnTo'
 
@@ -30,6 +30,8 @@ const BANKS = ['국민은행', '신한은행', '우리은행', '하나은행', '
 const rawAmount = ref('50,000')
 const submitting = ref(false)
 const doneMessage = ref('')
+/** 제출이 거절된 사유. 지금은 스토어 검증뿐이지만 실 API가 붙으면 서버 응답이 여기로 온다 */
+const submitError = ref('')
 
 // 등록 계좌 — 서버에 저장할 곳이 없어 화면이 들고 있는다 (S15P11A704-319)
 const account = ref({ bank: '국민은행', number: '123456-78-901234', holder: '준호' })
@@ -45,11 +47,15 @@ const accountText = computed(
   () => `${account.value.bank} ${account.value.number} · ${account.value.holder}`,
 )
 
-const error = computed(() => {
+/** 입력 단계 검증 — 최종 판정은 서버가 한다 */
+const inputError = computed(() => {
   if (amount.value <= 0) return ''
   if (amount.value > available.value) return '사용 가능 잔액을 넘을 수 없어요'
   return ''
 })
+
+/** 화면에 띄울 오류 한 줄. 입력이 이미 틀렸으면 그쪽을 먼저 보여준다 */
+const error = computed(() => inputError.value || submitError.value)
 
 // 충전 화면과 같은 이유로 직접 부른다. 이미 불러왔으면 부르지 않는다 —
 // 실 API 전환 시 이 가드는 반대로 해가 된다 — 제거는 S15P11A704-333.
@@ -58,8 +64,10 @@ onMounted(() => {
 })
 
 function onInput(event: Event) {
-  const value = parseAmount((event.target as HTMLInputElement).value)
+  // 콤마를 다시 찍으면서 커서를 유지한다 (입찰·예측 dock과 같은 처리)
+  const value = commafyInput(event.target as HTMLInputElement)
   rawAmount.value = value > 0 ? formatAmount(value) : ''
+  submitError.value = ''
 }
 
 function pickPreset(value: number) {
@@ -80,9 +88,12 @@ function saveAccount() {
 }
 
 function submit() {
-  if (amount.value <= 0 || error.value || submitting.value) return
+  if (amount.value <= 0 || inputError.value || submitting.value) return
+  submitError.value = ''
+  // 실패 사유를 버리지 않는다 — 실 API(319)가 붙으면 서버 검증·잔액 경합이 전부 이 분기로 온다
   const failure = wallet.withdrawTradePoint(amount.value)
   if (failure) {
+    submitError.value = failure
     doneMessage.value = ''
     return
   }
@@ -138,7 +149,7 @@ function submit() {
         </div>
         <label
           class="bg-surface mt-2 flex items-baseline gap-2.5 rounded-xl border px-3 py-2.5 transition"
-          :class="error ? 'border-red' : 'border-line focus-within:border-slate'"
+          :class="inputError ? 'border-red' : 'border-line focus-within:border-slate'"
         >
           <span class="text-dim flex-none self-center text-[11.5px]">직접 입력</span>
           <input
@@ -243,7 +254,7 @@ function submit() {
         <button
           type="button"
           class="bg-terra text-on-dark hover:bg-terra-d flex-1 rounded-xl px-4 py-3 text-[15px] font-semibold tabular-nums transition disabled:cursor-not-allowed disabled:opacity-45"
-          :disabled="amount <= 0 || !!error || submitting"
+          :disabled="amount <= 0 || !!inputError || submitting"
           @click="submit"
         >
           {{ amount > 0 ? `${formatPoint(amount)} 출금 신청` : '금액을 입력하세요' }}
