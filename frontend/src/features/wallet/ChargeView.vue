@@ -8,14 +8,15 @@
 // ⚠️ 실제 충전은 PNT-01 `POST /members/me/wallets/trade/charge`(확정)다.
 //    PG 경유 충전(PNT-04 `POST /payments/charge`)은 별도 흐름이고, 명세 본문에 요청 형식이
 //    "확정해야 한다"로 남아 있어 결제 수단은 여기서 **표시만** 한다.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { commafyInput, parseAmount } from '@/shared/lib/amountInput'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { useWalletStore } from '@/stores/wallet'
+import { useReturnTo } from './useReturnTo'
 
-const route = useRoute()
-const router = useRouter()
 const wallet = useWalletStore()
+// 완료·취소하면 진입 직전 경로로 (출금 화면과 공유하는 처리)
+const { goBack, scheduleReturn } = useReturnTo('/wallet/ledger')
 
 const PRESETS = [
   { amount: 10_000, label: '1만' },
@@ -36,17 +37,11 @@ const doneMessage = ref('')
 
 const available = computed(() => wallet.tradeWallet.availableBalance)
 const held = computed(() => wallet.tradeWallet.heldBalance)
-const amount = computed(() => Number(rawAmount.value.replace(/[^\d]/g, '')) || 0)
+const amount = computed(() => parseAmount(rawAmount.value))
 
 // `charge_point_amount`와 `payment_amount`는 별도 컬럼이다 — 프로모션이 붙으면 달라질 수 있어 따로 표시한다.
 // TODO: 실제 보너스 정책은 서버가 계산해 내려준다 (BE 확인 필요)
 const paymentAmount = computed(() => amount.value)
-
-/** 진입 직전 경로. 헤더 칩·지갑 화면 어디서 들어와도 그 자리로 돌아간다 */
-const returnTo = computed(() => {
-  const raw = route.query.redirect
-  return typeof raw === 'string' && raw.startsWith('/') ? raw : '/wallet/ledger'
-})
 
 // 모달일 때는 지갑 화면이 이미 불러온 잔액을 props로 받았다. 라우트로 독립했으니 직접 불러온다 —
 // 헤더 지갑 칩처럼 지갑 화면을 거치지 않고 들어오면 잔액이 0으로 보인다.
@@ -58,25 +53,13 @@ onMounted(() => {
 })
 
 function onInput(event: Event) {
-  const value = Number((event.target as HTMLInputElement).value.replace(/[^\d]/g, '')) || 0
+  // 콤마를 다시 찍으면서 커서를 유지한다 (입찰·예측 dock과 같은 처리)
+  const value = commafyInput(event.target as HTMLInputElement)
   rawAmount.value = value > 0 ? formatAmount(value) : ''
 }
 
 function pickPreset(value: number) {
   rawAmount.value = formatAmount(value)
-}
-
-function goBack() {
-  void router.replace(returnTo.value)
-}
-
-/** 복귀 예약 타이머. 화면을 먼저 떠나면(뒤로가기 등) 회수해야 사용자를 도로 끌고 가지 않는다 */
-let returnTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearReturnTimer() {
-  if (returnTimer === null) return
-  clearTimeout(returnTimer)
-  returnTimer = null
 }
 
 function submit() {
@@ -86,16 +69,8 @@ function submit() {
   wallet.setActiveWalletType('TRADE')
   // 결과를 잠깐 보여주고 돌아간다 — 복귀 화면으로 토스트 상태를 넘기지 않기 위해서다.
   doneMessage.value = `${formatPoint(amount.value)} 충전 완료 · 테스트 결제`
-  returnTimer = setTimeout(goBack, 900)
+  scheduleReturn(900)
 }
-
-// 이탈이 **시작될 때** 버린다. `onUnmounted`만으로는 부족하다 — 목적지 청크를 처음 불러오는 경우
-// 라우팅이 900ms를 넘겨서, 언마운트보다 타이머 발화가 먼저 일어나 사용자를 도로 끌고 간다(실측).
-onBeforeRouteLeave(() => {
-  clearReturnTimer()
-})
-
-onUnmounted(clearReturnTimer)
 </script>
 
 <template>
