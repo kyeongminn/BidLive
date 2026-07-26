@@ -29,7 +29,9 @@ const redirectTo = computed(() => {
 })
 
 onMounted(() => {
-  auth.loadTerms()
+  // 목 로그인이 "기존 회원" 동의 이력을 만들려면 약관 목록이 먼저 필요하다 — **목 전용** 준비다.
+  // 실 모드에서 부르면 토큰 없이 `GET /terms`를 쳐서 401만 받는다(응답의 `agreed`가 회원별 값이라 당연하다).
+  if (isMockApi()) void auth.loadTerms()
 })
 
 async function handleKakao() {

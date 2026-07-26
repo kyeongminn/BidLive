@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { activeTerms, type Terms } from '@/mocks/terms'
+import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
+import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
 
 // 오너: FE1 (MEM)
 // 스키마 정렬: `member`는 nickname / role / status / withdrawn_at 만 가진다.
@@ -31,7 +32,10 @@ export interface MemberProfile {
 export interface TermsAgreement {
   termsId: number
   isAgreed: boolean
-  /** `agreed_at` — 동의한 적이 없으면 null */
+  /**
+   * `agreed_at` — 동의한 적이 없으면 null.
+   * 조회 응답(`TermsItem.agreed`)에서 채운 행도 null이다 — 명세가 동의 **시각**은 주지 않는다.
+   */
   agreedAt: string | null
   /** `withdrawn_at` — 철회했으면 값이 있고 `is_agreed`는 FALSE다 */
   withdrawnAt: string | null
@@ -39,6 +43,14 @@ export interface TermsAgreement {
 
 /** 온보딩에서 화면이 모아 넘기는 동의 결과 (약관 id → 동의 여부) */
 export type TermsAgreementInput = Record<number, boolean>
+
+/**
+ * 진행 중인 약관 조회. 로그인 화면 진입(`LoginView`)과 카카오 로그인이 겹치면 같은 조회가 두 번 나가고,
+ * 먼저 끝난 쪽의 실패 메시지가 나중에 성공한 목록을 덮어써 "목록은 있는데 에러도 남는" 상태가 된다.
+ * `http.ts`의 refresh와 같은 방식으로 프라미스를 공유한다 — 나중에 온 호출도 **기다릴 수 있어야** 하므로
+ * (`loginWithKakao`가 await한다) 조기 return이 아니라 같은 프라미스를 돌려준다.
+ */
+let inFlightTerms: Promise<void> | null = null
 
 /** 카카오 로그인 목 응답 — 실제로는 서버가 카카오 계정 식별자로 신규/기존을 판별한다 */
 interface MockKakaoResult {
@@ -48,7 +60,7 @@ interface MockKakaoResult {
 
 // 목 시연 스위치: 첫 로그인 회원과 기존 회원을 둘 다 보여주기 위한 것.
 // 실제로는 서버가 `social_account.provider_user_id`로 판별하므로 클라이언트가 고르는 값이 아니다.
-function mockKakaoLogin(asNewMember: boolean, terms: Terms[]): MockKakaoResult {
+function mockKakaoLogin(asNewMember: boolean, terms: TermsItem[]): MockKakaoResult {
   if (asNewMember) {
     // 신규: 닉네임 없음(온보딩 미완료), 동의 이력 없음
     return {
@@ -61,9 +73,9 @@ function mockKakaoLogin(asNewMember: boolean, terms: Terms[]): MockKakaoResult {
   return {
     member: { id: 1002, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null },
     agreements: terms.map((t) => ({
-      termsId: t.id,
-      isAgreed: t.isRequired,
-      agreedAt: t.isRequired ? agreedAt : null,
+      termsId: t.termId,
+      isAgreed: t.required,
+      agreedAt: t.required ? agreedAt : null,
       withdrawnAt: null,
     })),
   }
@@ -72,10 +84,14 @@ function mockKakaoLogin(asNewMember: boolean, terms: Terms[]): MockKakaoResult {
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     user: null as MemberProfile | null,
-    /** 현재 유효한 약관 목록 (`terms` where is_active AND effective_at <= now) */
-    terms: [] as Terms[],
+    /** 시행 중인 최신 약관 목록. 필터링은 서버가 한다 (MEM-02 「약관 조회」) */
+    terms: [] as TermsItem[],
     /** 내 동의 이력 (`member_terms_agreement`) */
     agreements: [] as TermsAgreement[],
+    /** 약관 조회 진행 중 — 목록이 비어 있는 동안 동의 버튼을 열어 두면 안 된다 */
+    termsPending: false,
+    /** 약관 조회 실패 메시지. 재시도 버튼을 띄우는 근거 */
+    termsError: null as string | null,
     /** 카카오 인증 진행 중 — 버튼 중복 클릭 방지 */
     authPending: false,
     /** 닉네임 중복(409) 등 온보딩 제출 실패 메시지 */
@@ -88,11 +104,18 @@ export const useAuthStore = defineStore('auth', {
     /** 탈퇴 회원. `withdrawn_at`이 NOT NULL인 것이 스키마 제약 */
     isWithdrawn: (state) => state.user?.status === 'WITHDRAWN',
     /** 필수 약관 중 아직 동의가 없는 것 — 개정으로 새 버전이 생기면 여기 다시 걸린다 */
-    pendingRequiredTerms(state): Terms[] {
+    pendingRequiredTerms(state): TermsItem[] {
       const agreedIds = new Set(state.agreements.filter((a) => a.isAgreed).map((a) => a.termsId))
-      return state.terms.filter((t) => t.isRequired && !agreedIds.has(t.id))
+      return state.terms.filter((t) => t.required && !agreedIds.has(t.termId))
     },
-    /** 닉네임 미설정(nullable) 또는 필수 약관 미동의 → 온보딩 게이트에 잡힌다 */
+    /**
+     * 닉네임 미설정(nullable) 또는 필수 약관 미동의 → 온보딩 게이트에 잡힌다.
+     *
+     * 서버도 같은 판정을 `onboardingCompleted`(약관 동의 응답)·`onboardingRequired`(프로필 수정 응답)로
+     * 돌려주지만 **그 값을 이 게터에 먹이지 않는다.** 두 응답 모두 닉네임까지 포함한 판정인지
+     * 명세에 없고(S15P11A704-317), 서버 플래그를 상태로 들고 있으면 닉네임을 설정한 뒤에도
+     * 낡은 false가 남아 가드가 풀리지 않는다. 서버 값은 **제출 결과 확인용**으로만 쓴다.
+     */
     needsOnboarding(state): boolean {
       if (state.user === null) return false
       if (state.user.nickname === null) return true
@@ -100,10 +123,43 @@ export const useAuthStore = defineStore('auth', {
     },
   },
   actions: {
-    /** 동의 화면을 그리기 전에 현재 유효한 약관을 받아 둔다 */
-    loadTerms() {
-      // TODO: shared/api/http.ts 경유 실API로 교체 (GET /terms?active=true)
-      this.terms = activeTerms()
+    /**
+     * MEM-02 약관 조회 — 동의 화면을 그리기 전에 시행 중인 최신 약관을 받아 둔다.
+     * `GET /terms?purpose=ONBOARDING`은 온보딩 미완료 회원도 호출할 수 있다.
+     */
+    async loadTerms(): Promise<void> {
+      if (inFlightTerms) return inFlightTerms
+      this.termsPending = true
+      this.termsError = null
+      inFlightTerms = (async () => {
+        try {
+          this.terms = await getTerms('ONBOARDING')
+          this.seedAgreementsFromTerms()
+        } catch (error) {
+          this.termsError = toApiError(error).message
+        } finally {
+          this.termsPending = false
+          inFlightTerms = null
+        }
+      })()
+      return inFlightTerms
+    },
+
+    /**
+     * 조회 응답의 `agreed`(이 회원이 이 버전에 동의했는지)를 로컬 동의 이력의 초기값으로 삼는다.
+     * 이미 이력이 있는 약관은 건드리지 않는다 — 사용자가 방금 화면에서 바꾼 값이 더 최신이다.
+     */
+    seedAgreementsFromTerms() {
+      for (const item of this.terms) {
+        if (!item.agreed) continue
+        if (this.agreements.some((a) => a.termsId === item.termId)) continue
+        this.agreements.push({
+          termsId: item.termId,
+          isAgreed: true,
+          agreedAt: null,
+          withdrawnAt: null,
+        })
+      }
     },
 
     /**
@@ -115,7 +171,7 @@ export const useAuthStore = defineStore('auth', {
       // TODO: shared/api/http.ts 경유 실API로 교체 (카카오 인가코드 → POST /auth/kakao)
       this.authPending = true
       this.onboardingError = null
-      if (this.terms.length === 0) this.loadTerms()
+      if (this.terms.length === 0) await this.loadTerms()
       await new Promise((resolve) => setTimeout(resolve, 400))
       const result = mockKakaoLogin(asNewMember, this.terms)
       this.user = result.member
@@ -124,12 +180,37 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /**
-     * MEM 약관 동의 저장. `UNIQUE(member_id, terms_id)`라 같은 약관은 회원당 1행이며 재동의는 UPDATE다.
+     * MEM-02 약관 동의 저장 (`POST /members/me/terms-agreements`).
+     * `UNIQUE(member_id, terms_id)`라 같은 약관은 회원당 1행이며 재동의는 UPDATE다.
      * 상태 조합은 동의 / 미동의 / 철회 세 가지만 유효하다.
+     *
+     * 응답의 `onboardingCompleted`는 **제출이 서버 기준으로도 통과했는지 확인**하는 용도다.
+     * 닉네임 단계가 남았는지는 FE가 `needsOnboarding`으로 계속 따로 판정한다 (그 게터 주석 참조).
+     *
+     * @returns 저장 성공 여부. 실패 사유는 `onboardingError`에 담긴다.
      */
-    agreeToTerms(input: TermsAgreementInput) {
-      // TODO: shared/api/http.ts 경유 실API로 교체 (PUT /members/me/terms-agreements)
-      const now = new Date().toISOString()
+    async agreeToTerms(input: TermsAgreementInput): Promise<boolean> {
+      this.onboardingError = null
+      const agreements = Object.entries(input).map(([termsIdText, agreed]) => ({
+        termId: Number(termsIdText),
+        agreed,
+      }))
+
+      let now: string
+      let onboardingCompleted: boolean
+      try {
+        const response = await submitTermsAgreements(agreements)
+        now = response.agreedAt
+        onboardingCompleted = response.onboardingCompleted
+      } catch (error) {
+        const apiError = toApiError(error)
+        this.onboardingError = apiError.message
+        // 409 TERMS_VERSION_OUTDATED = 화면이 들고 있는 목록이 낡았다는 뜻이다.
+        // 다시 받지 않으면 같은 termId로 재제출 → 같은 409만 무한 반복된다.
+        if (hasErrorCode(apiError, API_ERROR_CODE.TERMS_VERSION_OUTDATED)) await this.loadTerms()
+        return false
+      }
+
       for (const [termsIdText, isAgreed] of Object.entries(input)) {
         const termsId = Number(termsIdText)
         const existing = this.agreements.find((a) => a.termsId === termsId)
@@ -154,6 +235,29 @@ export const useAuthStore = defineStore('auth', {
           existing.isAgreed = false
         }
       }
+
+      // 서버가 완료로 판정했다 = 필수 약관이 **서버 기준으로** 전부 충족됐다는 뜻이다.
+      // 이번 제출에 안 실린 필수 약관(이전 버전에서 이미 동의한 건)까지 로컬 이력을 맞춰 둔다.
+      if (onboardingCompleted) {
+        for (const item of this.terms) {
+          if (!item.required) continue
+          const existing = this.agreements.find((a) => a.termsId === item.termId)
+          if (existing?.isAgreed) continue
+          if (existing) {
+            existing.isAgreed = true
+            existing.agreedAt = now
+            existing.withdrawnAt = null
+            continue
+          }
+          this.agreements.push({
+            termsId: item.termId,
+            isAgreed: true,
+            agreedAt: now,
+            withdrawnAt: null,
+          })
+        }
+      }
+      return true
     },
 
     /**
@@ -182,7 +286,10 @@ export const useAuthStore = defineStore('auth', {
       // TODO: shared/api/http.ts 경유 실API로 교체 (POST /auth/logout)
       this.user = null
       this.agreements = []
+      // `TermsItem.agreed`가 회원별 값이라 목록도 버린다 — 다음 로그인에서 다시 받는다
+      this.terms = []
       this.onboardingError = null
+      this.termsError = null
     },
   },
 })

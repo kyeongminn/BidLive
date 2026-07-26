@@ -24,14 +24,19 @@ const redirectTo = computed(() => {
 
 const agreedIds = computed(() => auth.agreements.filter((a) => a.isAgreed).map((a) => a.termsId))
 
-onMounted(() => {
-  if (auth.terms.length === 0) auth.loadTerms()
-  // 약관은 이미 다 동의했고 닉네임만 없는 경우(재로그인 등)는 프로필 단계에서 시작
-  if (auth.isLoggedIn && auth.pendingRequiredTerms.length === 0) step.value = 1
+onMounted(async () => {
+  if (auth.terms.length === 0) await auth.loadTerms()
+  // 약관은 이미 다 동의했고 닉네임만 없는 경우(재로그인 등)는 프로필 단계에서 시작.
+  // 조회가 실패해 목록이 비면 pendingRequiredTerms도 0건이라, 약관 단계에 머물러 재시도하게 둔다.
+  if (auth.isLoggedIn && auth.terms.length > 0 && auth.pendingRequiredTerms.length === 0)
+    step.value = 1
 })
 
-function handleTerms(checked: Record<number, boolean>) {
-  auth.agreeToTerms(checked)
+async function handleTerms(checked: Record<number, boolean>) {
+  submitting.value = true
+  const ok = await auth.agreeToTerms(checked)
+  submitting.value = false
+  if (!ok) return
   // 닉네임이 이미 있으면(약관 개정 재동의 케이스) 프로필 단계를 건너뛰고 끝낸다
   if (auth.user?.nickname) {
     router.replace(redirectTo.value)
@@ -72,12 +77,30 @@ function back() {
         </li>
       </ol>
 
-      <TermsAgreement
-        v-if="step === 0"
-        :terms="auth.terms"
-        :agreed-ids="agreedIds"
-        @submit="handleTerms"
-      />
+      <!-- 약관 조회는 서버 호출이다 — 목록이 오기 전에 동의 버튼을 열어 두지 않는다 -->
+      <template v-if="step === 0">
+        <p v-if="auth.termsPending" class="text-dim py-10 text-center text-[13px]">
+          약관을 불러오는 중이에요…
+        </p>
+        <div v-else-if="auth.terms.length === 0" class="py-10 text-center">
+          <p class="text-dim text-[13px]">{{ auth.termsError ?? '약관을 불러오지 못했어요' }}</p>
+          <button
+            type="button"
+            class="border-line text-ink hover:bg-surface mt-3 rounded-lg border px-4 py-2 text-[13px] font-semibold transition"
+            @click="auth.loadTerms()"
+          >
+            다시 시도
+          </button>
+        </div>
+        <TermsAgreement
+          v-else
+          :terms="auth.terms"
+          :agreed-ids="agreedIds"
+          :pending="submitting"
+          :error="auth.onboardingError"
+          @submit="handleTerms"
+        />
+      </template>
       <OnboardingStep
         v-else
         :error="auth.onboardingError"
