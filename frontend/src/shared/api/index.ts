@@ -12,6 +12,8 @@
 //   mock.ts        목 어댑터 스위치 (`VITE_API_MOCK=false`로 실 API 전환)
 //   auth/members/rooms/bids/predictions/results/wallets  도메인별 모듈  (S15P11A704-59)
 //   terms          약관 조회·동의                                      (S15P11A704-316)
+//   questions      질문 큐 조회·항목 제거                              (S15P11A704-70)
+//   myAuctions     내 경매 목록 3종(낙찰·개최·참여)                    (S15P11A704-335)
 
 export * from '@/shared/api/http'
 export * from '@/shared/api/authToken'
@@ -22,6 +24,7 @@ export * from '@/shared/api/mock'
 
 export * from '@/shared/api/auth'
 export * from '@/shared/api/members'
+export * from '@/shared/api/myAuctions'
 export * from '@/shared/api/terms'
 export * from '@/shared/api/rooms'
 export * from '@/shared/api/questions'
