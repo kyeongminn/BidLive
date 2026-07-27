@@ -53,6 +53,13 @@ export interface ChatMessage {
   isDeleted: boolean
   /** 수신 시각 (ISO 8601) — 타임스탬프 표시·재접속 병합 정렬 기준 */
   createdAt: string
+  /**
+   * 전송 대기 — 낙관 추가 후 서버 에코(승격)가 오기 전까지 true (S15P11A704-376).
+   * 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값(pending 없음)으로 통째 교체해 자연히 해제된다.
+   * 재연결 중 큐잉·상한 폐기·영구 미연결이면 계속 true로 남아 「전송 중」 표시가 유지된다(미전송 가시화).
+   * 목 모드(전송 대상 서버 없음)는 에코가 없어 처음부터 false로 둔다 — 영구 「전송 중」을 피한다.
+   */
+  pending?: boolean
 }
 
 /**
@@ -276,6 +283,8 @@ export const useLiveStore = defineStore('live', {
           moderationStatus: null,
           isDeleted: false,
           createdAt: new Date().toISOString(),
+          // 실 전송(chatPublish 주입됨)이면 에코 승격 전까지 대기 표시. 목 모드(null)는 에코가 없어 대기로 안 둔다.
+          pending: chatPublish !== null,
         },
       ].slice(-CHAT_KEEP)
       // 실 STOMP 연결 중이면 SEND(연결 시 주입됨). 미연결(목 모드)이면 무동작 — 위 낙관 반영만 남는다.
