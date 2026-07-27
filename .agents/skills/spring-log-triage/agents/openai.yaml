@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spring Log Triage"
+  short_description: "Spring Boot 요청 로그의 오류 원인과 영향 분석"
+  default_prompt: "Use $spring-log-triage to analyze recent Spring Boot request failures and report evidence-based causes."
