@@ -204,7 +204,9 @@ const questionError = ref<string | null>(null)
 /** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
 const resolvingQuestionIds = ref<string[]>([])
 
-/** 커서 페이지 상한 — 20건씩 5페이지(100건). 그보다 밀린 큐는 실시간 배선(328)에서 다룬다 */
+// 커서 페이지 상한 — 20건씩 5페이지(100건).
+// ⚠️ 소켓 배선(-328/-364)이 이 상한을 걷어주지는 **않는다** — /questions는 신규 QUESTION_ADDED만 나르므로,
+//    시드 시점에 이미 100건을 넘겨 밀려 있던 과거 질문은 그대로 잘린 채 남는다(S15P11A704-371).
 const MAX_QUESTION_PAGES = 5
 
 async function loadQuestions() {

@@ -4,7 +4,7 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 지금까지는 서버가 없어 **흐름·타입·빌드 기준으로만** 확인했다 — 아래는 그 미검증 지점을 실행 가능한 체크리스트로 정리한 것이다.
 
 - 실행 조건: `VITE_API_MOCK=false` + 실 API/미디어/WS 서버 기동.
-- ⚠️ **§2·§4는 추가 선행 필요** — 콘솔(`ConsoleView`)은 구현 완료(70~72, !39 머지)이나 그 안에 `PublisherPreview` **슬롯이 아직 없다**(**S15P11A704-343** — import해 ④ 영역에 배치하는 배선만 남음). 서버가 준비돼도 이 배선 전엔 §2·§4의 8개 항목을 실행할 수 없다(프리뷰 블록이 화면에 안 꽂혀 있고, `useAuctionSnapshot` 트리거도 `PublisherPreview` setup에서만 돌기 때문).
+- ℹ️ **§2·§4 선행은 해소됐다** — 콘솔 배선(S15P11A704-343, !65 — `BroadcastSlot.vue`가 `PublisherPreview`를 마운트)과 실 송출(S15P11A704-363 — `session.publish`)이 모두 머지됐다. 서버만 준비되면 §2·§4를 그대로 실행할 수 있다. 다만 §4는 **도달 가능해졌을 뿐 실행이 확인되지 않았다** — §4 머리말 참조.
 - 각 항목: **[ ] 확인** / 기대 동작 / 관련 파일·티켓. `⚠️ FE 가정`은 실측으로 확정하거나 BE와 맞춰야 하는 계약이다.
 - 어긋나면 이 파일에 결과를 적고 개별 티켓으로 분리한다.
 
@@ -20,16 +20,15 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 - [ ] 방 전환(`roomId` 변경) 시 이전 세션 정리 후 재연결(세션 누수 없음).
 - ⚠️ FE 가정: **미디어 토큰 응답 형태** — 현재 `{ token }`만 사용(209). BE가 세션 URL 등 추가 필드를 주면 `LiveMediaToken` 조정.
 
-## 2. 미디어 — 판매자 송출 프리뷰 (LIVE-01·02, S15P11A704-211)
+## 2. 미디어 — 판매자 송출 프리뷰·실 송출 (LIVE-01·02, S15P11A704-211·363)
 
-`features/live/media/PublisherPreview.vue`
-
-> ⛔ **선행: S15P11A704-343** — `PublisherPreview`가 콘솔(FE1)에 슬롯되기 전엔 아래 전부(프리뷰 표시·장치 토글·트랙 해제 포함) 실행 불가. 서버 준비만으로는 안 됨.
+`features/live/media/PublisherPreview.vue`, `features/console/BroadcastSlot.vue`
 
 - [ ] 콘솔에서 로컬 카메라 프리뷰 표시(`getUserMedia`), 카메라/마이크 토글 동작.
 - [ ] 권한 거부 → 플레이스홀더 + 다시 시도, 허용 후 복구.
 - [ ] 언마운트 시 트랙 해제(카메라 LED 꺼짐 — 장치 점유 안 남음).
-- [ ] `POST /rooms/{id}/live/publisher` 발급 토큰으로 실제 방송(session.publish) 연동은 콘솔(FE1) 배선 후 검증. (프리뷰≠실송출)
+- [ ] 실 송출(S15P11A704-363): 방이 `LIVE`로 전환되고 프리뷰가 `ready`가 되면 `POST /rooms/{id}/live/publisher` 토큰으로 `session.connect` → `session.publish` 자동 실행 → 시청자(§1)에게 스트림이 보인다. 목 모드는 자체 스킵이므로 실 모드로만 검증.
+- [ ] 송출 실패 시 판매자에게 오류 표시 + 수동 재시도(`retryBroadcast`)로 복구(상태가 안 변해 watch가 재발화하지 않는 경로).
 
 ## 3. 미디어 — 네트워크 대응 (LIVE-04, S15P11A704-213)
 
@@ -45,7 +44,7 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 
 `features/live/media/snapshot.ts`, `PublisherPreview.vue`
 
-> ⛔ **선행: S15P11A704-343** — 트리거(`useAuctionSnapshot`)가 `PublisherPreview` setup에서만 호출되므로, 콘솔 배선 전엔 아래 전부 실행 불가.
+> ℹ️ **도달 가능해졌을 뿐, 실행은 아직 확인되지 않았다.** 콘솔 배선(-343)으로 트리거(`useAuctionSnapshot`)는 살아났지만 자동화 브라우저에 카메라 장치가 없어 `PublisherPreview`가 `starting`에서 멈춘다 — `starting`·`denied`만 확인됐고 **`ready`는 미확인**이다. 실제 캡처는 `LIVE → SETTLED` 전이 + 카메라 ON이 동시에 필요하고 목 모드에서는 업로드가 no-op이라, `-343`의 완료 조건 중 「카메라 OFF 시 스냅샷 건너뜀 확인」은 **충족되지 않은 채 티켓이 닫혔다.** 아래 항목을 「이미 확인된 것」으로 오해하지 말 것.
 
 - [ ] 낙찰 확정(`auctionStatus` → `SETTLED`) 순간 판매자 송출 프레임 1회 캡처 → `POST /rooms/{id}/live/snapshot` 업로드.
 - [ ] 카메라 OFF 상태로 낙찰 → 캡처 건너뜀(검은 이미지 안 올라감).
