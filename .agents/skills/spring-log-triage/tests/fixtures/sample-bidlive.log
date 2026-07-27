@@ -1,0 +1,9 @@
+{"@timestamp":"2026-07-27T10:00:00+09:00","logger_name":"com.ssafy.bidlive.common.logging.RequestLoggingFilter","level":"INFO","requestId":"req-info-1","httpMethod":"GET","requestUri":"/health","httpStatus":200,"durationMs":4}
+{"@timestamp":"2026-07-27T10:01:00+09:00","logger_name":"com.ssafy.bidlive.common.logging.RequestLoggingFilter","level":"WARN","requestId":"req-warn-1","httpMethod":"GET","requestUri":"/missing","httpStatus":404,"durationMs":3}
+{"@timestamp":"2026-07-27T10:01:01+09:00","logger_name":"com.ssafy.bidlive.common.logging.RequestLoggingFilter","level":"WARN","requestId":"req-warn-2","httpMethod":"GET","requestUri":"/missing","httpStatus":404,"durationMs":5}
+{"@timestamp":"2026-07-27T10:02:00+09:00","logger_name":"com.ssafy.bidlive.common.logging.RequestLoggingFilter","level":"ERROR","requestId":"req-error-1","httpMethod":"POST","requestUri":"/explode","httpStatus":500,"durationMs":10}
+{"@timestamp":"2026-07-27T10:02:01+09:00","logger_name":"com.ssafy.bidlive.common.logging.RequestLoggingFilter","level":"ERROR","requestId":"req-error-2","httpMethod":"POST","requestUri":"/explode","httpStatus":500,"durationMs":12}
+{"@timestamp":"2026-07-27T10:02:02+09:00","logger_name":"com.ssafy.bidlive.common.logging.RequestLoggingFilter","level":"ERROR","requestId":"req-error-3","httpMethod":"POST","requestUri":"/explode","httpStatus":500,"durationMs":11}
+{"broken":
+{"@timestamp":"2026-07-27T10:03:00+09:00","logger_name":"org.hibernate.SQL","level":"ERROR","message":"Unrelated logger error"}
+{"@timestamp":"2026-07-27T10:04:00+09:00","logger_name":"com.ssafy.bidlive.common.logging.RequestLoggingFilter","level":"ERROR","requestId":"req-invalid-1","httpMethod":"GET","requestUri":"/invalid","httpStatus":"not-a-number","durationMs":1}
