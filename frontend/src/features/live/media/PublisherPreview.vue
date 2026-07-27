@@ -14,7 +14,6 @@ import type { OpenVidu, Publisher, Session } from 'openvidu-browser'
 import { isMockApi } from '@/shared/api/mock'
 import { useLiveStore } from '@/stores/live'
 import { issuePublisherToken } from './api'
-import { useAuctionSnapshot } from './snapshot'
 
 type PreviewStatus = 'starting' | 'ready' | 'denied'
 const status = ref<PreviewStatus>('starting')
@@ -139,13 +138,8 @@ watch(
   },
 )
 
-// LIVE-06 낙찰 스냅샷 — 낙찰 확정(auctionStatus → 'SETTLED') 시 이 로컬 송출 프레임을 방당 1회 캡처해 올린다.
-// 판매자 측 단일 권위 프레임이라 여기(송출 컴포넌트)에만 배선한다(트리거만 담당, snapshot.ts 참조).
-// 캡처 가능 조건: 프리뷰 준비됨 + 카메라 ON — OFF면 검은 프레임이라 캡처를 건너뛴다(snapshot.ts 리뷰 2).
-useAuctionSnapshot(
-  () => videoRef.value,
-  () => status.value === 'ready' && cameraOn.value,
-)
+// LIVE-06 낙찰 스냅샷은 여기서 트리거하지 않는다 — BE 명세상 서버가 OpenVidu에서 직접 캡처·저장하는 내부 흐름이다
+// (S15P11A704-369). 214의 클라 캡처 트리거(useAuctionSnapshot)는 명세와 반대라 제거했다.
 
 onUnmounted(() => {
   disposed = true
