@@ -47,13 +47,22 @@ export interface MockLiveFeedOptions {
   viewerCount?: number
 }
 
+/** 목 라이브 피드 핸들. `stop`은 언마운트 시 타이머 정리, `bump`은 내 입찰을 즉시 집계에 반영(데모). */
+export interface MockLiveFeedHandle {
+  stop: () => void
+  bump: () => void
+}
+
 /**
- * 목 라이브 피드를 시작한다. 반환값은 **정지 함수** — 화면 언마운트 시 반드시 호출해야 타이머가 남지 않는다.
+ * 목 라이브 피드를 시작한다. 반환값은 핸들({@link MockLiveFeedHandle}) — `stop`을 언마운트 시 반드시 호출해야 타이머가 남지 않는다.
  *
  * 흐름: TIME_SYNC로 serverOffset·endsAt를 세팅(타이머가 서버 권위로 뜨게) → 입찰·채팅·시청자 이벤트를 주기적으로 흘린다.
  * 마감/연장/낙찰 같은 일회성 전이는 아래 emit* 함수로 데모 컨트롤에서 직접 쏜다.
  */
-export function startMockLiveFeed(store: LiveStore, options: MockLiveFeedOptions = {}): () => void {
+export function startMockLiveFeed(
+  store: LiveStore,
+  options: MockLiveFeedOptions = {},
+): MockLiveFeedHandle {
   const { durationSec = 252, bidCount = 12, participantCount = 9, viewerCount = 24 } = options
 
   let bids = bidCount
@@ -76,23 +85,32 @@ export function startMockLiveFeed(store: LiveStore, options: MockLiveFeedOptions
 
   const timers: ReturnType<typeof setInterval>[] = []
 
-  // 입찰 접수 — 건수 증가, 가끔 참여자 증가, Vibe 문구(공개 범위는 이 셋뿐 — 규칙 6)
+  // 현재 카운터로 BID_ACCEPTED를 방출한다(공개 범위는 건수·참여자·Vibe뿐 — 규칙 6)
+  const emitBid = (vibe: string) => {
+    dispatchAuctionTopic(store, {
+      type: 'BID_ACCEPTED',
+      data: { bidCount: bids, participantCount: participants, vibeMessage: vibe },
+    })
+  }
+
+  // 입찰 접수 — 건수 증가, 가끔 참여자 증가, Vibe 문구
   timers.push(
     setInterval(() => {
       // 마감 후엔 입찰 브로드캐스트가 멈춘다(실서버 동작) — 집계중 오버레이 뒤로 건수가 계속 오르지 않게
       if (store.auctionStatus !== 'LIVE') return
       bids += 1
       if (Math.random() < 0.35) participants += 1
-      dispatchAuctionTopic(store, {
-        type: 'BID_ACCEPTED',
-        data: {
-          bidCount: bids,
-          participantCount: participants,
-          vibeMessage: VIBE_MESSAGES[vibeIndex++ % VIBE_MESSAGES.length],
-        },
-      })
+      emitBid(VIBE_MESSAGES[vibeIndex++ % VIBE_MESSAGES.length])
     }, 5200),
   )
+
+  // 내 입찰 즉시 반영(데모) — 목 피드는 자체 카운터라 내 행동을 모르므로, 이 진입점으로 건수를 올린다.
+  // 실 모드는 서버 BID_ACCEPTED가 담당하므로 store에서 이 함수를 노출하지 않는다(S15P11A704-355 리뷰 3).
+  const bumpBid = () => {
+    if (store.auctionStatus !== 'LIVE') return
+    bids += 1
+    emitBid('내 입찰이 반영됐어요')
+  }
 
   // 채팅 — 순서대로 흘린다(발신자·질문 칩 구분은 핸들러/ChatPanel이 처리)
   timers.push(
@@ -123,9 +141,12 @@ export function startMockLiveFeed(store: LiveStore, options: MockLiveFeedOptions
     }, 6000),
   )
 
-  return () => {
-    timers.forEach(clearInterval)
-    timers.length = 0
+  return {
+    stop: () => {
+      timers.forEach(clearInterval)
+      timers.length = 0
+    },
+    bump: bumpBid,
   }
 }
 

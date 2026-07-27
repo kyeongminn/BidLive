@@ -56,9 +56,10 @@ watch(
 )
 
 // 집계값·Vibe는 이제 live 스토어(핸들러가 갱신)에서 읽는다 — 목은 startMockLiveFeed, 실은 소켓이 공급(S15P11A704-355).
-// 비크리 공개 범위는 건수·참여자 수뿐이다(규칙 6). null(미수신)은 0으로 표시한다.
-const bidCount = computed(() => live.bidCount ?? 0)
-const participantCount = computed(() => live.participantCount ?? 0)
+// 비크리 공개 범위는 건수·참여자 수뿐이다(규칙 6). null(미수신)은 0으로 접지 않고 '—'로 표시한다 —
+// 스토어가 null을 남긴 이유가 "0건 0명"을 사실처럼 렌더하지 않기 위함이다(stores/live.ts, 리뷰 2).
+const bidCount = computed(() => live.bidCount)
+const participantCount = computed(() => live.participantCount)
 const vibeMessage = computed(() => live.vibeFeed[live.vibeFeed.length - 1] ?? '')
 
 const bidLocked = computed(() => participationType.value === 'PREDICTION')
@@ -99,10 +100,11 @@ const roomTitle = computed(
   () => currentRoom.value?.title ?? '기계식 키보드 커스텀 풀빌드 (게이트론 저소음 적축)',
 )
 
-// 마감·낙찰 공개(reveal)가 시작되면 목 라이브 피드를 멈춘다 — 실서버는 마감 후 BID_ACCEPTED를 멈추지만
-// 목 피드는 자체로 멈추지 않아, 연출 뒤에서 집계가 계속 올라 오버레이 카운트업이 튄다(disconnect는 상태를 지우지 않아 채팅 표시는 유지).
+// 마감·낙찰 공개(reveal)가 시작되면 **목** 라이브 피드를 멈춘다 — 목 피드는 자체로 멈추지 않아 연출 뒤에서
+// 집계가 계속 올라 오버레이 카운트업이 튄다. 실 모드는 서버가 마감 후 BID_ACCEPTED를 멈추므로 불필요하고,
+// 오히려 여기서 끊으면 정산 브로드캐스트를 못 받으니 isMockApi 가드를 건다(리뷰 4). disconnect는 상태를 지우지 않아 채팅 표시는 유지.
 watch(auctionEnded, (ended) => {
-  if (ended) void live.disconnect()
+  if (ended && isMockApi()) void live.disconnect()
 })
 
 onMounted(() => {
@@ -142,8 +144,9 @@ function onBidSubmitted(result: BidResult) {
     tradeWallet.heldBalance += result.additionalHoldAmount
   }
 
-  // 집계(bidCount·participantCount) 갱신은 서버 BID_ACCEPTED 브로드캐스트가 담당한다 —
-  // 목 모드에선 startMockLiveFeed가 계속 흘리므로 여기서 로컬로 더하지 않는다(스토어가 단일 소스).
+  // 집계 갱신은 서버 BID_ACCEPTED 브로드캐스트가 담당한다(스토어 단일 소스). 목 모드는 목 피드가 내 입찰을
+  // 모르므로, 데모에서 내 행동이 건수에 반영되도록 스토어 진입점으로 즉시 반영한다(실 모드는 무동작, 리뷰 3).
+  live.bumpMyBid()
 }
 
 /** PRED-01 접수 성공 — 스테이크만큼 베팅 지갑이 홀드로 넘어간다 */
@@ -200,8 +203,11 @@ function onBack() {
           aria-live="polite"
         >
           <span class="tabular-nums">
-            입찰 <b class="text-ink">{{ formatAmount(bidCount) }}</b
-            >건 · 참여 <b class="text-ink">{{ formatAmount(participantCount) }}</b
+            입찰 <b class="text-ink">{{ bidCount === null ? '—' : formatAmount(bidCount) }}</b
+            >건 · 참여
+            <b class="text-ink">{{
+              participantCount === null ? '—' : formatAmount(participantCount)
+            }}</b
             >명
           </span>
           <span v-if="vibeMessage" class="text-terra truncate text-[11px]">{{ vibeMessage }}</span>
@@ -253,7 +259,7 @@ function onBack() {
   <RevealOverlay
     v-if="revealPhase !== 'hidden'"
     :phase="revealPhase"
-    :bid-count="bidCount"
+    :bid-count="bidCount ?? 0"
     :winner-label="revealWinnerLabel"
     :final-price="revealFinalPrice"
     :highest-bid-amount="revealHighestBid"
