@@ -127,10 +127,12 @@ onMounted(() => {
 onUnmounted(() => {
   stopRevealFeed?.()
   stopRevealFeed = null
-  // 라이브 소스 정리 — 목 피드/실 소켓을 끊고 스토어를 초기화한다(disconnect는 목에서 동기적으로 피드를 멈춘다).
-  void live.disconnect()
-  live.$reset()
-  prediction.$reset()
+  // 목 피드/실 소켓 종료가 끝난 뒤 초기화 — disconnect가 async(실 모드 dynamic import)라 순서를 보장한다(WaitingRoomView와 동일, 리뷰 1).
+  // 나란히 두면 소켓이 살아 있는 사이 $reset이 먼저 돌아, 초기화된 스토어로 이벤트가 dispatch되고 connectionStatus도 뒤늦게 덮인다.
+  void live.disconnect().then(() => {
+    live.$reset()
+    prediction.$reset()
+  })
 })
 
 /** BID-06 접수 성공 — 개인 결과는 REST 응답이 단일 소스다(소켓엔 집계값만 온다) */
