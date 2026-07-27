@@ -4,7 +4,7 @@
 //
 // 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
 import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
 import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
@@ -20,11 +20,24 @@ import ConsoleMetrics from './ConsoleMetrics.vue'
 import QuestionQueue from './QuestionQueue.vue'
 
 const route = useRoute()
+const router = useRouter()
 const live = useLiveStore()
 
 const auctionId = computed(() => Number(route.params.id))
 const room = ref<AuctionRoomDetail | null>(null)
 const loadError = ref<string | null>(null)
+
+// RoomEditView.vue가 status !== 'WAITING'일 때 여기로 replace하며 안내 사유를 쿼리로 넘긴다
+// (spec 「라우트·진입·복귀」). 조용히 튕기면 "방 수정" 버튼이 안 먹은 줄 알기 쉬워 한 줄 문구로 보여준다.
+const consoleNotice = ref<string | null>(
+  route.query.notice === 'edit-unavailable'
+    ? '지금은 방을 수정할 수 없어요 · 대기 중일 때만 가능해요'
+    : null,
+)
+if (route.query.notice !== undefined) {
+  const { notice: _notice, ...rest } = route.query
+  void router.replace({ query: rest })
+}
 
 // 목 모드 시연 토글 (와이어프레임 demorow). 실 모드에서는 노출하지 않는다 —
 // 진행 상태는 서버 판정이라 클라이언트가 고르는 값이 아니다.
@@ -287,6 +300,12 @@ onUnmounted(() => {
     <div v-else class="mx-auto w-full max-w-[1180px]">
       <h1 class="text-ink mb-4.5 text-[28px] font-bold tracking-tight">진행 콘솔</h1>
 
+      <p
+        v-if="consoleNotice"
+        class="bg-slate-tint text-slate-tint-text mb-4 rounded-xl px-4 py-3 text-[13px]"
+      >
+        {{ consoleNotice }}
+      </p>
       <p v-if="loadError" class="text-red mb-4 text-[13px]" role="alert">{{ loadError }}</p>
 
       <div class="grid gap-4 lg:grid-cols-[1fr_320px]">
