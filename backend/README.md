@@ -40,6 +40,10 @@ BidLive 서비스의 Spring Boot 백엔드 프로젝트입니다. 도메인별 �
 | `KAKAO_CLIENT_SECRET` | 필수 | 없음 | 카카오 앱의 Client Secret |
 | `FRONTEND_OAUTH_CALLBACK_URI` | 선택 | `http://localhost:5173/oauth/callback` | OAuth 처리 후 이동할 프론트 주소 |
 | `OAUTH_LOGIN_CODE_TTL` | 선택 | `2m` | 일회용 로그인 코드 Redis 만료 시간 |
+| `JWT_ISSUER` | 선택 | `bidlive` | JWT 발급자 |
+| `JWT_SECRET_BASE64` | 필수 | 없음 | 32바이트 이상의 JWT HMAC 키를 Base64로 인코딩한 값 |
+| `JWT_ACCESS_TOKEN_TTL` | 선택 | `30m` | Access Token 만료 시간 |
+| `JWT_REFRESH_TOKEN_TTL` | 선택 | `14d` | Refresh Token 만료 시간 |
 
 저장소의 `.env.example`을 복사하여 로컬 설정 파일을 만듭니다.
 
@@ -94,6 +98,47 @@ http://localhost:5173/oauth/callback?code={oneTimeLoginCode}
 
 카카오 Access Token은 DB에 저장하거나 프론트에 전달하지 않습니다. 프론트는
 일회용 코드를 `POST /api/v1/auth/oauth2/token`으로 교환합니다.
+
+```http
+POST /api/v1/auth/oauth2/token
+Content-Type: application/json
+
+{
+  "loginCode": "one-time-code"
+}
+```
+
+교환에 성공하면 Access Token과 회원 요약 정보를 응답 본문으로 반환하고,
+Refresh Token은 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키로 발급합니다.
+FE의 로그인 직후 권한 및 이용 상태 판단을 위해 `member.status`와
+`member.role`을 함께 반환합니다.
+
+```json
+{
+  "tokenType": "Bearer",
+  "accessToken": "eyJ...",
+  "expiresIn": 1800,
+  "member": {
+    "memberId": 25,
+    "nickname": null,
+    "onboardingRequired": true,
+    "status": "ACTIVE",
+    "role": "USER"
+  }
+}
+```
+
+`SUSPENDED` 회원은 로그인할 수 있으며 상태가 응답에 포함됩니다. 실제 입찰,
+베팅, 채팅 제한은 각 보호 API에서도 서버 인가 규칙으로 적용해야 합니다.
+`WITHDRAWN` 회원은 토큰을 발급하지 않습니다.
+
+개발용 JWT 키는 다음 PowerShell 명령으로 만들 수 있습니다.
+
+```powershell
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+[Convert]::ToBase64String($bytes)
+```
 
 ## 실행
 

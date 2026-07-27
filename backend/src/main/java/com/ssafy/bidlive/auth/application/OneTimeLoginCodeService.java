@@ -3,7 +3,6 @@ package com.ssafy.bidlive.auth.application;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
@@ -27,7 +26,7 @@ public class OneTimeLoginCodeService {
 		return loginCode;
 	}
 
-	public Optional<Long> consume(String loginCode) {
+	public LoginCodeConsumeResult consume(String loginCode) {
 		return loginCodeStore.consume(loginCode);
 	}
 }
