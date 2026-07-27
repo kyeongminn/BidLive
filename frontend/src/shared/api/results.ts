@@ -9,7 +9,11 @@ import { http } from '@/shared/api/http'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { AUCTION_ROOMS_PATH } from '@/shared/api/rooms'
 import type { MaskedBidEntry } from '@/shared/api/bids'
-import type { PredictionBandResult } from '@/shared/api/predictions'
+import type {
+  PredictionBand,
+  PredictionBandResult,
+  PredictionRewardMultiplier,
+} from '@/shared/api/predictions'
 import type { Id } from '@/shared/api/types'
 
 /** 유찰·강제 종료 사유 (명세 「종료 사유」 표의 3값) */
@@ -34,9 +38,12 @@ export type PriceDecisionType = 'SECOND_PRICE' | 'RESERVE_PRICE'
 // 명세 §규칙: "입찰 참여자는 myBidSettlement, 예측 참여자는 myPredictionSettlement,
 // 관전자는 둘 다 null". 즉 배타 참여가 응답 구조로 표현된다.
 
+/** 입찰 결과값. 예측의 `HIT`/`MISS`와 섞어 쓰지 않는다 */
+export type BidResultValue = 'WON' | 'LOST'
+
 /** 입찰자 개인 정산 */
 export interface MyBidSettlement {
-  result: 'WON' | 'LOST'
+  result: BidResultValue
   /** 내가 제출한 입찰가(홀드된 금액) */
   submittedAmount?: number
   /** 낙찰 시 실제 결제액. 비크리라 `submittedAmount`보다 작다(2등가) */
@@ -45,17 +52,23 @@ export interface MyBidSettlement {
   releasedAmount?: number
 }
 
+/**
+ * 예측 결과값. **입찰의 `WON`/`LOST`와 섞어 쓰지 않는다** —
+ * 명세가 "`HIT`, `MISS`는 낙찰가 예측 결과에만 사용한다"로 못박았다(S15P11A704-323에서 통일 확정).
+ */
+export type PredictionResultValue = 'HIT' | 'MISS' | 'REFUNDED'
+
 /** 예측자 개인 정산 */
 export interface MyPredictionSettlement {
   predictionId?: Id
   predictedPrice?: number
   stakeAmount: number
-  /**
-   * ⚠️ 값 집합이 문서마다 다르다 — 「경매 결과 조회」는 `WON`, 「참여한 경매 조회」(MEM-02)는
-   * `HIT`/`MISS`/`REFUNDED`다. 확정 전까지 좁히지 않는다 (S15P11A704-323).
-   */
-  result: string
-  /** 적중 시 지급액(원금 포함 여부는 PRED-03 확인 필요) */
+  result: PredictionResultValue
+  /** 적중 밴드. `REFUNDED`면 null (미적중이면 `MISS`) */
+  errorBand?: PredictionBand | null
+  /** 정산 시점에 적용된 배수. 배수는 운영 정책으로 바뀔 수 있어 **서버 값을 그대로 쓴다** */
+  multiplier?: PredictionRewardMultiplier | null
+  /** 지급액 = `stakeAmount × multiplier`이므로 **원금이 포함된 값**이다 (PRED-03 §정산 규칙) */
   payoutAmount?: number
   /** 유찰·강제 종료로 환불된 스테이크 */
   refundAmount?: number

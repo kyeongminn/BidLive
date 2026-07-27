@@ -9,13 +9,19 @@
 //    합치면 대부분이 옵셔널이 되어 화면이 무엇을 그릴 수 있는지 타입으로 알 수 없다.
 //    카드도 탭별로 따로 그린다(`features/auth/MyAuctionsPanel.vue`).
 //
-// ⚠️ `participated`의 `result`가 예측일 때 `HIT`/`MISS`인데 「경매 결과 조회」는 같은 자리에 `WON`을 쓴다.
-//    두 문서가 어긋나 확인 요청 중이다 (S15P11A704-323) — 여기서는 이 문서(확정)를 따른다.
+// `result`는 참여 유형으로 갈린다 — 입찰은 `WON`/`LOST`, 예측은 `HIT`/`MISS`/`REFUNDED`.
+// 「경매 결과 조회」의 `myPredictionSettlement.result`도 같은 값을 쓴다(S15P11A704-323에서 통일 확정).
 
 import { http } from '@/shared/api/http'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
 import { mockHostedAuctions, mockParticipatedAuctions, mockWonAuctions } from '@/mocks/myAuctions'
 import type { ParticipationType } from '@/shared/api/bids'
+import type { PredictionBand } from '@/shared/api/predictions'
+import type {
+  AuctionResultType,
+  BidResultValue,
+  PredictionResultValue,
+} from '@/shared/api/results'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 export const MY_AUCTIONS_PATH = {
@@ -93,10 +99,15 @@ export interface ParticipatedAuction {
   productTitle: string
   imageUrl: string | null
   roomStatus: string
-  resultType: string | null
-  /** 입찰이면 `WON`/`LOST`, 예측이면 `HIT`/`MISS`, 유찰 환불이면 `REFUNDED` */
-  result: string | null
-  /** 서버가 주는 표시 문구 (예: "미낙찰", "예측 적중") */
+  /** `SOLD` · `NO_BID` · `HOST_LEFT` · `FORCED`. 종료 전이면 null */
+  resultType: AuctionResultType | null
+  /**
+   * 내 결과. `participationType`으로 값 집합이 갈린다 —
+   * `BID`면 `WON`/`LOST`, `PREDICTION`이면 `HIT`/`MISS`/`REFUNDED`.
+   * 진행 중인 참여 내역이면 null이다.
+   */
+  result: BidResultValue | PredictionResultValue | null
+  /** 서버가 주는 표시 문구 (예: "미낙찰", "예측 적중"). 화면이 코드로 문구를 짜지 않는다 */
   resultLabel: string | null
   finalPrice: number | null
   // ── 입찰 참여일 때 ──
@@ -104,12 +115,15 @@ export interface ParticipatedAuction {
   holdReleasedAmount: number | null
   // ── 예측 참여일 때 ──
   predictedPrice: number | null
-  /** 오차율(%) */
+  /** 오차율(%) — 이미 100을 곱한 값이다 (예: 2.70) */
   errorRate: number | null
-  /** `WITHIN_1` · `WITHIN_3` · `WITHIN_5` · `MISS` */
-  errorBand: string | null
+  /** 환불·결과 미확정이면 null */
+  errorBand: PredictionBand | null
   stakeAmount: number | null
+  /** 미적중이면 `0` */
   payoutAmount: number | null
+  /** 유찰·이탈·강제 종료로 환불된 금액. 환불이 아니면 null */
+  refundAmount: number | null
   endedAt: IsoDateTime | null
 }
 
