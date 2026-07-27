@@ -23,6 +23,7 @@ import type { BidResult } from '@/features/bid/api'
 import { asRevealScenario, startMockRevealFeed } from '@/mocks/resultReveal'
 import { isMockApi } from '@/shared/api/mock'
 import LiveStage from '@/features/live/media/LiveStage.vue'
+import VibeOverlay from '@/features/live/media/VibeOverlay.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
 import LiveLayout from './LiveLayout.vue'
 
@@ -55,12 +56,12 @@ watch(
   },
 )
 
-// 집계값·Vibe는 이제 live 스토어(핸들러가 갱신)에서 읽는다 — 목은 startMockLiveFeed, 실은 소켓이 공급(S15P11A704-355).
+// 집계값은 이제 live 스토어(핸들러가 갱신)에서 읽는다 — 목은 startMockLiveFeed, 실은 소켓이 공급(S15P11A704-355).
 // 비크리 공개 범위는 건수·참여자 수뿐이다(규칙 6). null(미수신)은 0으로 접지 않고 '—'로 표시한다 —
 // 스토어가 null을 남긴 이유가 "0건 0명"을 사실처럼 렌더하지 않기 위함이다(stores/live.ts, 리뷰 2).
+// Vibe는 #action 단일 라인 대신 스테이지 오버레이(VibeOverlay, #video)로 렌더한다(S15P11A704-357).
 const bidCount = computed(() => live.bidCount)
 const participantCount = computed(() => live.participantCount)
-const vibeMessage = computed(() => live.vibeFeed[live.vibeFeed.length - 1] ?? '')
 
 const bidLocked = computed(() => participationType.value === 'PREDICTION')
 const predictionLocked = computed(() => participationType.value === 'BID')
@@ -175,6 +176,8 @@ function onBack() {
     <!-- FE2 — WebRTC 스테이지 (features/live/media/LiveStage.vue). 실 모드는 OpenVidu 수신, 목 모드는 플레이스홀더 -->
     <template #video>
       <LiveStage :room-id="auctionId" />
+      <!-- FE2 — BID-04 Vibe 오버레이. 스테이지 위로 "지금 벌어지는 일" 칩이 떠오른다(S15P11A704-357) -->
+      <VibeOverlay />
     </template>
 
     <!-- FE1 — 입찰↔예측 토글 + dock -->
@@ -202,11 +205,8 @@ function onBack() {
           </button>
         </div>
 
-        <!-- BID_ACCEPTED 집계 + Vibe. 공개 가능한 값은 건수·참여자 수뿐이다 (규칙 6). -->
-        <div
-          class="text-dim flex flex-none items-center justify-between gap-2 px-1 text-[11.5px]"
-          aria-live="polite"
-        >
+        <!-- BID_ACCEPTED 집계. 공개 가능한 값은 건수·참여자 수뿐이다 (규칙 6). Vibe는 스테이지 오버레이로 이관(357). -->
+        <div class="text-dim flex flex-none items-center px-1 text-[11.5px]" aria-live="polite">
           <span class="tabular-nums">
             입찰 <b class="text-ink">{{ bidCount === null ? '—' : formatAmount(bidCount) }}</b
             >건 · 참여
@@ -215,7 +215,6 @@ function onBack() {
             }}</b
             >명
           </span>
-          <span v-if="vibeMessage" class="text-terra truncate text-[11px]">{{ vibeMessage }}</span>
         </div>
 
         <!-- 마감되면 제출 경로를 통째로 막는다.
