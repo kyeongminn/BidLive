@@ -17,6 +17,10 @@ import { uploadLiveSnapshot } from './api'
 /** 낙찰 확정으로 보는 상태 문자열 — 유찰·취소와 구분한다(핸들러 handleAuctionSettled 기준). */
 const SETTLED_STATUS = 'SETTLED'
 
+// 방당 1회 — 이미 스냅샷을 올린 roomId. **모듈 스코프**라 PublisherPreview 언마운트·재마운트에도 살아남는다
+// (컴포저블 클로저 변수로 두면 재마운트 때 초기화돼 같은 방에 중복 업로드될 수 있다, 리뷰 3).
+const uploadedRooms = new Set<number>()
+
 /**
  * `<video>`의 현재 프레임을 JPEG Blob으로 캡처한다.
  * 프레임이 아직 없거나(readyState/크기 0), canvas가 교차 오리진 스트림으로 오염돼 export가 막히면 null을 준다 —
@@ -51,28 +55,35 @@ export async function captureVideoFrame(
 }
 
 /**
- * 낙찰 확정(auctionStatus → 'SETTLED') 시점에 라이브 프레임을 **1회** 캡처해 서버에 올린다 (LIVE-06).
+ * 낙찰 확정(auctionStatus → 'SETTLED') 시점에 라이브 프레임을 **방당 1회** 캡처해 서버에 올린다 (LIVE-06).
  * 판매자 송출 컴포넌트(PublisherPreview)의 setup에서 로컬 video 접근자를 넘겨 호출한다.
  *
- * @param getVideo 캡처 대상 <video>를 반환하는 접근자(마운트 시점 이후 videoRef 값)
+ * @param getVideo    캡처 대상 <video>를 반환하는 접근자(마운트 이후 videoRef 값)
+ * @param canCapture  지금 유효한 프레임을 캡처할 수 있는지(카메라 ON·프리뷰 준비됨). 기본 true.
  */
-export function useAuctionSnapshot(getVideo: () => HTMLVideoElement | null): void {
+export function useAuctionSnapshot(
+  getVideo: () => HTMLVideoElement | null,
+  canCapture: () => boolean = () => true,
+): void {
   const live = useLiveStore()
-  // 한 번만 — 재정산·재구독으로 SETTLED가 다시 세팅돼도 재업로드하지 않는다(중복 스냅샷 방지).
-  let captured = false
 
-  // immediate 없음: 이미 SETTLED인 상태로 뒤늦게 마운트(정산 후 콘솔 재진입)됐을 땐 캡처하지 않고,
-  // 라이브 중 SETTLED로 넘어가는 '낙찰의 순간'에만 반응한다.
   watch(
     () => live.auctionStatus,
-    async (status) => {
-      if (status !== SETTLED_STATUS || captured) return
+    async (status, prev) => {
+      if (status !== SETTLED_STATUS) return
+      // '낙찰의 순간'에만 반응한다. connect()가 joinRoom()→$reset()으로 먼저 'WAITING'을 만든 뒤
+      // WS-03 스냅샷(applySnapshot)이 'SETTLED'를 넣는 정산-후-재진입 경로는 prev가 'WAITING'이다 —
+      // 정상 낙찰은 LIVE/SETTLING에서 넘어오므로(대기 중 종료는 NO_SALE·CANCELED) 이 한 줄로 갈린다(리뷰 1).
+      if (prev === 'WAITING') return
       const roomId = live.roomId
-      if (roomId === null) return
-      captured = true // 캡처 결과와 무관하게 트리거는 소진 — 재전이에 재반응하지 않게 선점
+      if (roomId === null || uploadedRooms.has(roomId)) return
+      // 카메라 OFF면 publishVideo(false)라도 트랙은 살아 검은 프레임이 흐른다(readyState·크기 그대로).
+      // captureVideoFrame으로는 못 걸러 검은 JPEG이 올라가므로, 캡처 가능 여부를 호출부가 판정해 넘긴다(리뷰 2).
+      if (!canCapture()) return
+      uploadedRooms.add(roomId) // 커밋 지점 — 이후 재전이·재진입에 재반응하지 않게 선점
 
       const frame = await captureVideoFrame(getVideo())
-      if (!frame) return // 프레임 없음(카메라 꺼짐 등) — 트리거만 담당, 실패는 조용히 넘긴다
+      if (!frame) return // 준비 지연 등으로 프레임이 비면 조용히 넘긴다(트리거만 담당)
 
       try {
         await uploadLiveSnapshot(roomId, frame)
