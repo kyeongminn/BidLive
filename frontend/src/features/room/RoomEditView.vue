@@ -104,10 +104,22 @@ const step1Errors = computed(() => {
 
 const step2Errors = computed(() => {
   const errors: Partial<Record<'reservePrice' | 'durationMinutes' | 'scheduledAt', string>> = {}
-  if (reservePrice.value === null || reservePrice.value <= 0)
-    errors.reservePrice = '하한가를 입력해 주세요'
-  if (durationMinutes.value === null || durationMinutes.value <= 0)
-    errors.durationMinutes = '진행 시간을 입력해 주세요'
+  // reserve_price > 0 — RoomCreateView.vue의 규칙·문구를 그대로 옮긴다 (같은 필드라 규칙이 달라지면 안 된다)
+  if (reservePrice.value === null || Number.isNaN(reservePrice.value)) {
+    errors.reservePrice = '하한가를 입력해 주세요.'
+  } else if (!Number.isInteger(reservePrice.value)) {
+    errors.reservePrice = '하한가는 1P 단위 정수로 입력해 주세요.'
+  } else if (reservePrice.value <= 0) {
+    errors.reservePrice = '하한가는 1P 이상이어야 해요.'
+  }
+  // duration_minutes > 0
+  if (durationMinutes.value === null || Number.isNaN(durationMinutes.value)) {
+    errors.durationMinutes = '진행 시간을 입력해 주세요.'
+  } else if (!Number.isInteger(durationMinutes.value)) {
+    errors.durationMinutes = '진행 시간은 분 단위 정수로 입력해 주세요.'
+  } else if (durationMinutes.value <= 0) {
+    errors.durationMinutes = '진행 시간은 1분 이상이어야 해요.'
+  }
   if (startType.value === 'SCHEDULED') {
     if (!scheduledAtDate.value) errors.scheduledAt = '시작 예정 시각을 입력해 주세요'
     else if (scheduledAtDate.value.getTime() <= Date.now())
