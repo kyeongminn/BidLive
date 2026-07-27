@@ -4,7 +4,7 @@
 // 개설은 1→2단계 마법사지만 수정은 **단일 폼**이다 — PATCH가 부분 수정이라 한 필드만 고치는 게 기본이고,
 // EMPTY_UPDATE_REQUEST를 피하려면 변경분 유무를 한 화면에서 보여줘야 한다 (spec 참조).
 // RoomCreateStep1·Step2는 defineModel 기반 순수 폼 섹션이라 **수정 없이** 재사용한다.
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getAuctionRoom,
@@ -265,7 +265,16 @@ async function syncPendingImages() {
       const uploaded = await uploadProductImage(file)
       if (cancelled) return
       const target = images.value.find((img) => img.id === item.id)
-      if (target) target.imageUrl = uploaded
+      if (target) {
+        const previous = target.imageUrl
+        target.imageUrl = uploaded
+        // 덮어쓴 순간 이전 blob은 아무도 참조하지 않는데, Step1의 언마운트 정리는 배열의
+        // **현재** 값만 훑으므로 이걸 못 잡는다 — 여기서 놓아주지 않으면 교체할 때마다 샌다.
+        // DOM이 새 src로 갱신된 뒤에 revoke해야 교체 순간 깨진 이미지가 스치지 않는다.
+        if (previous !== uploaded && previous.startsWith('blob:')) {
+          void nextTick(() => URL.revokeObjectURL(previous))
+        }
+      }
     }
   } catch (caught) {
     if (!cancelled) imageError.value = `사진을 올리지 못했어요 — ${toApiError(caught).message}`
