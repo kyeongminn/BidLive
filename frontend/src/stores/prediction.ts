@@ -99,7 +99,11 @@ export const usePredictionStore = defineStore('prediction', {
     /**
      * 재접속 복원 (WS-03).
      * 스냅샷의 `myParticipationType === 'PREDICTION'`이면 이 방의 예측은 확정된 상태다.
-     * ⚠️ 스냅샷에는 `myBidAmount`만 있고 **내 예측가·스테이크가 없다** — 값 복원은 아직 불가하다.
+     *
+     * 스냅샷은 이제 `myPredictedPrice`·`myStakeAmount`를 준다 — 값 복원이 **가능하다.**
+     * 다만 그 값이 여기까지 오는 경로(`RealtimeState` → `handlers.applySnapshot` → `live` 스토어)가
+     * 전부 FE2 소유라 배선은 합의 후 별건으로 한다 (S15P11A704-388).
+     * 그때까지는 인자 없이 호출돼 금액이 비고 "잠김" 상태만 복원된다.
      */
     restoreSubmitted(predictedPrice: number | null = null, stakeAmount = 0) {
       this.submitted = true
