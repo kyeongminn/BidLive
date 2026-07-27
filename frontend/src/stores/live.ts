@@ -65,6 +65,8 @@ export const CHAT_KEEP = 200
 export interface ModerationWarning {
   id: number
   reason: string
+  /** 경고 대상 메시지 id — 지금은 표시에 안 쓰지만, 나중에 "해당 메시지 강조" 등을 위해 함께 담아 둔다. */
+  messageId: number | null
 }
 
 /**
