@@ -13,6 +13,9 @@ export function useRoomDelete(auctionId: () => number) {
   const pending = ref(false)
   const error = ref<string | null>(null)
   let timer: ReturnType<typeof setTimeout> | null = null
+  // I-2: DELETE 응답을 기다리는 동안 사용자가 다른 화면으로 나가면 뒤늦은 router.replace('/')가
+  // 그 화면을 홈으로 덮어쓴다. RoomEditView.vue의 cancelled 가드와 같은 패턴이다.
+  let cancelled = false
 
   function clearTimer() {
     if (timer !== null) {
@@ -45,9 +48,12 @@ export function useRoomDelete(auctionId: () => number) {
     error.value = null
     try {
       await deleteAuctionRoom(auctionId())
+      // 응답을 기다리는 동안 화면을 떠났으면 뒤늦은 replace로 다른 화면을 덮지 않는다 (I-2)
+      if (cancelled) return
       // 와이어프레임 dropRoom이 go('main') — 방을 지운 판매자는 홈으로 돌아간다
       await router.replace('/')
     } catch (caught) {
+      if (cancelled) return
       const apiError = toApiError(caught)
       if (hasErrorCode(apiError, API_ERROR_CODE.AUCTION_ALREADY_STARTED)) {
         error.value = '이미 시작된 방은 삭제할 수 없어요.'
@@ -59,11 +65,14 @@ export function useRoomDelete(auctionId: () => number) {
         error.value = apiError.message
       }
     } finally {
-      pending.value = false
+      if (!cancelled) pending.value = false
     }
   }
 
-  onUnmounted(clearTimer)
+  onUnmounted(() => {
+    cancelled = true
+    clearTimer()
+  })
 
   return { confirming, pending, error, requestDelete, cancel }
 }
