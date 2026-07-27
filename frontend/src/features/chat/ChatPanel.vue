@@ -53,8 +53,15 @@ const lockText = computed(() => {
 const draft = ref('')
 const asQuestion = ref(false)
 
-/** BLOCKED 검열은 내용을 가린다(AI-05). 값 목록은 shared/api/types ModerationStatus */
+// 검열 상태 표시 정책 (AI-05, 확정 S15P11A704-303). 값 목록: shared/api/types ModerationStatus
+// (PENDING | PASSED | FLAGGED | BLOCKED).
+//  - BLOCKED : 확정 차단 → 내용을 가린다("검열로 가려진 메시지예요").
+//  - FLAGGED : AI가 의심했으나 미확정 → 내용은 그대로 보이되 '검토 중' 표식만 붙인다.
+//              (오탐인 정상 메시지를 가리지 않으면서 검열 신호는 surface — BLOCKED처럼 가리지 않는다.)
+//  - PENDING/PASSED/null : 정상 노출. PENDING은 아직 판정 전이며, 서버 판정이 나면 에코로
+//              moderationStatus가 승격돼(handlers.handleChatMessage) FLAGGED/BLOCKED 표시로 바뀐다.
 const isBlocked = (m: ChatMessage) => m.moderationStatus === 'BLOCKED'
+const isFlagged = (m: ChatMessage) => m.moderationStatus === 'FLAGGED'
 
 const listEl = ref<HTMLElement | null>(null)
 function scrollToBottom() {
@@ -132,6 +139,13 @@ function send() {
       >
         <span v-if="isBlocked(m)" class="text-faint italic">검열로 가려진 메시지예요</span>
         <template v-else>
+          <!-- FLAGGED(미확정 검열) — 내용은 보이되 중립 '검토 중' 표식. 레드는 라이브·입찰 기능색이라 안 쓴다(규칙 1) -->
+          <span
+            v-if="isFlagged(m)"
+            class="bg-line/60 text-dim mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+            title="AI가 검토 중인 메시지예요"
+            >검토 중</span
+          >
           <span
             v-if="m.isQuestion"
             class="bg-slate-tint text-slate-tint-text mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"

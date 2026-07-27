@@ -178,6 +178,15 @@ function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
   }
   store.chat = [...store.chat, toChatMessage(data)].slice(-CHAT_KEEP)
 }
+// ⚠️ moderationStatus 갱신 한계 (S15P11A704-303 리뷰): 위 승격은 **내 메시지의 에코**(clientMessageId 매칭)에만
+// 일어난다. 남이 보낸 메시지는 최초 브로드캐스트에 실린 값이 화면상 최종값이라, 나중에 AI가 FLAGGED/BLOCKED로
+// 판정해도 반영할 경로가 없다(메시지별 상태 갱신 이벤트도, messageId 기반 제자리 교체도 없다). 이 MR의 FLAGGED
+// 표시는 그래서 "브로드캐스트 시점에 이미 FLAGGED거나, 내 메시지"인 경우에만 뜬다.
+// 해소는 BE 계약에 달렸다(be-question):
+//   (a) 메시지별 상태 갱신 이벤트를 준다 → messageId로 제자리 교체하는 핸들러를 추가한다.
+//   (b) 판정 완료 후에만 브로드캐스트한다(=PENDING이 남에게 안 보임) → 현재 코드로 충분.
+// 참고: 지금은 clientMessageId로만 중복을 거르므로, BE가 같은 메시지를 재브로드캐스트하면 messageId 중복이
+//       쌓일 수 있다 — (a)로 가면 messageId dedup도 함께 넣는다.
 
 /** NOTICE_* — 고정 공지 등록·교체·해제 (CHAT-02). content가 비면 해제로 본다 */
 function handleNotice(store: LiveStore, data: NoticeData): void {
