@@ -52,6 +52,16 @@ const initial = ref<{
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
+/** ISO 시각 → `RoomCreateStep2`의 date/time 입력칸이 쓰는 `YYYY-MM-DD`·`HH:mm` 한 쌍으로 분해한다.
+ * `fill()`(최초 프리필)과 I-1의 예약 복귀 복원이 **같은 분해 로직**을 써야 어긋나지 않는다. */
+function decomposeScheduledAt(iso: string): { date: string; time: string } {
+  const d = new Date(iso)
+  return {
+    date: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+    time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
+  }
+}
+
 function fill(detail: AuctionRoomDetail) {
   title.value = detail.product.title
   description.value = detail.product.description
@@ -67,13 +77,13 @@ function fill(detail: AuctionRoomDetail) {
   // startType은 응답에 없다. ck_auction_room_schedule(IMMEDIATE면 scheduledAt이 반드시 null)로 추론한다
   startType.value = detail.scheduledAt === null ? 'IMMEDIATE' : 'SCHEDULED'
   if (detail.scheduledAt) {
-    const d = new Date(detail.scheduledAt)
-    scheduledDate.value = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-    scheduledTime.value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+    const parts = decomposeScheduledAt(detail.scheduledAt)
+    scheduledDate.value = parts.date
+    scheduledTime.value = parts.time
   }
   initial.value = {
-    title: detail.product.title,
-    description: detail.product.description,
+    title: detail.product.title.trim(),
+    description: detail.product.description.trim(),
     imageUrl: detail.product.imageUrl,
     reservePrice: detail.reservePrice,
     durationMinutes: detail.durationMinutes,
@@ -85,7 +95,22 @@ function fill(detail: AuctionRoomDetail) {
   }
 }
 
-// ── 검증 규칙 (RoomCreateView와 동일 — 같은 필드라 규칙이 달라지면 안 된다) ──
+// I-1: RoomCreateStep2는 IMMEDIATE 선택 시 scheduledDate·scheduledTime을 지운다(무수정 전제,
+// selectStartType 참조). 개설 화면은 잃을 값이 없지만 수정 화면에선 그게 서버 프리필이라
+// SCHEDULED→IMMEDIATE→SCHEDULED 왕복에 값이 증발한다. 여기서 initial.scheduledAt으로 복원한다.
+// 필드가 이미 채워져 있으면(=지워진 적이 없으면) 덮어쓰지 않는다.
+watch(startType, (next, prev) => {
+  if (next !== 'SCHEDULED' || prev !== 'IMMEDIATE') return
+  if (scheduledDate.value || scheduledTime.value) return
+  const iso = initial.value?.scheduledAt
+  if (!iso) return
+  const parts = decomposeScheduledAt(iso)
+  scheduledDate.value = parts.date
+  scheduledTime.value = parts.time
+})
+
+// ── 검증 규칙 (RoomCreateView.vue와 같은 필드·같은 분기·같은 문구를 쓴다 — 같은 필드라 규칙이
+//    달라지면 안 된다. 예약 시각만 예외가 하나 있다: I-3, 프리필을 안 바꿨으면 과거여도 통과) ──
 const TITLE_MAX = 100
 
 const scheduledAtDate = computed<Date | null>(() => {
@@ -97,9 +122,12 @@ const scheduledAtDate = computed<Date | null>(() => {
 
 const step1Errors = computed(() => {
   const errors: Partial<Record<'title' | 'description' | 'categoryCode', string>> = {}
-  if (!title.value.trim()) errors.title = '상품명을 입력해 주세요'
-  else if (title.value.trim().length > TITLE_MAX) errors.title = `${TITLE_MAX}자 이내로 써 주세요`
-  if (!description.value.trim()) errors.description = '상품 설명을 입력해 주세요'
+  const trimmedTitle = title.value.trim()
+  if (trimmedTitle.length === 0) errors.title = '제목을 입력해 주세요.'
+  else if (trimmedTitle.length > TITLE_MAX)
+    errors.title = `제목은 ${TITLE_MAX}자 이내로 입력해 주세요.`
+  // product.description은 NOT NULL — 공백만 입력하는 것도 막는다
+  if (description.value.trim().length === 0) errors.description = '상품 설명을 입력해 주세요.'
   return errors
 })
 
@@ -121,10 +149,21 @@ const step2Errors = computed(() => {
   } else if (durationMinutes.value <= 0) {
     errors.durationMinutes = '진행 시간은 1분 이상이어야 해요.'
   }
+  // SCHEDULED면 scheduled_at NOT NULL — RoomCreateView.vue와 같은 3분기
   if (startType.value === 'SCHEDULED') {
-    if (!scheduledAtDate.value) errors.scheduledAt = '시작 예정 시각을 입력해 주세요'
-    else if (scheduledAtDate.value.getTime() <= Date.now())
-      errors.scheduledAt = '미래 시각으로 정해 주세요'
+    if (!scheduledDate.value || !scheduledTime.value) {
+      errors.scheduledAt = '예약 시작은 날짜와 시각을 모두 입력해야 해요.'
+    } else if (scheduledAtDate.value === null) {
+      errors.scheduledAt = '시작 예정 시각을 올바르게 입력해 주세요.'
+    } else {
+      // I-3: 프리필된 예약 시각은 안내용이고 실제 시작은 판매자 수동이라, "지난 예약 시각의
+      // WAITING 방"은 정상 상태다. 사용자가 실제로 시각을 바꿨을 때만(=프리필과 달라졌을 때만)
+      // 미래 시각을 요구한다 — 안 바꿨으면 과거여도 통과시켜 다른 필드 저장을 막지 않는다.
+      const iso = scheduledAtDate.value.toISOString()
+      if (iso !== initial.value?.scheduledAt && scheduledAtDate.value.getTime() <= Date.now()) {
+        errors.scheduledAt = '시작 예정 시각은 현재보다 뒤여야 해요.'
+      }
+    }
   }
   return errors
 })
@@ -242,8 +281,10 @@ onMounted(async () => {
     const detail = await getAuctionRoom(auctionId.value)
     if (cancelled) return
     if (detail.status !== 'WAITING') {
-      // 서버도 AUCTION_UPDATE_NOT_ALLOWED로 막지만 화면이 먼저 거른다
-      await router.replace(consolePath.value)
+      // 서버도 AUCTION_UPDATE_NOT_ALLOWED로 막지만 화면이 먼저 거른다.
+      // 조용히 replace만 하면 사용자는 "방 수정" 버튼이 안 먹은 줄 안다 — 쿼리로 사유를 넘겨
+      // ConsoleView가 안내 문구를 띄우게 한다 (spec 「라우트·진입·복귀」).
+      await router.replace({ path: consolePath.value, query: { notice: 'edit-unavailable' } })
       return
     }
     fill(detail)
@@ -268,7 +309,9 @@ const saveError = ref('')
 async function save() {
   attempted.value = true
   saveError.value = ''
-  if (!valid.value || !dirty.value || saving.value) return
+  // I-4: 업로드 중인 blob: URL은 patch에서 제외되므로(옳은 방어) 이 상태로 저장하면
+  // "사진 저장 성공"처럼 보이는 에러 없는 실패가 된다. 업로드가 끝날 때까지 저장 자체를 막는다.
+  if (!valid.value || !dirty.value || saving.value || imageUploading.value) return
 
   const body = patch.value
   if (body === null) return
@@ -299,8 +342,10 @@ async function save() {
 </script>
 
 <template>
-  <div class="bg-cream min-h-dvh">
-    <div class="mx-auto w-full max-w-[1000px] px-5 py-8">
+  <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다. RoomCreateView.vue와 같은 폼 컴포넌트를
+       쓰는 화면이라 컨테이너 폭·패딩도 맞춘다 (M-1). -->
+  <main class="bg-cream min-h-[calc(100dvh-var(--header-h))]">
+    <div class="mx-auto max-w-5xl px-6 py-10">
       <h1 class="text-ink text-[30px] font-bold tracking-[-0.028em]">경매 방 수정</h1>
       <p class="text-dim mt-2 text-[13.5px]">시작 전에만 고칠 수 있어요 · 바꾼 항목만 저장돼요</p>
 
@@ -336,7 +381,7 @@ async function save() {
           <button
             type="button"
             class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
-            :disabled="!dirty || saving"
+            :disabled="!dirty || saving || imageUploading"
             @click="save"
           >
             {{ saving ? '저장 중…' : '저장' }}
@@ -348,10 +393,15 @@ async function save() {
           >
             취소
           </button>
-          <span v-if="!dirty" class="text-faint text-[11.5px]">변경한 내용이 없어요</span>
+          <!-- I-4: 업로드 중에는 "변경한 내용이 없어요"를 띄우지 않는다 — 사진만 바꾼 상태에서
+               잘못된 안내가 뜨는 부수 증상을 함께 정리한다 -->
+          <span v-if="imageUploading" class="text-faint text-[11.5px]">
+            사진을 올리는 중이에요 · 끝나면 저장할 수 있어요
+          </span>
+          <span v-else-if="!dirty" class="text-faint text-[11.5px]">변경한 내용이 없어요</span>
         </div>
         <p v-if="saveError" class="text-red text-[12px]" role="alert">{{ saveError }}</p>
       </div>
     </div>
-  </div>
+  </main>
 </template>
