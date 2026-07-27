@@ -4,7 +4,7 @@
 // 개설은 1→2단계 마법사지만 수정은 **단일 폼**이다 — PATCH가 부분 수정이라 한 필드만 고치는 게 기본이고,
 // EMPTY_UPDATE_REQUEST를 피하려면 변경분 유무를 한 화면에서 보여줘야 한다 (spec 참조).
 // RoomCreateStep1·Step2는 defineModel 기반 순수 폼 섹션이라 **수정 없이** 재사용한다.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getAuctionRoom,
@@ -13,6 +13,7 @@ import {
   type UpdateAuctionRoomRequest,
 } from '@/shared/api/rooms'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
+import { uploadProductImage } from '@/shared/api/uploads'
 import { mockCategories } from '@/mocks/categories'
 import type { ConditionStatus, ProductImageDraft, StartType } from '@/stores/room'
 import RoomCreateStep1 from './RoomCreateStep1.vue'
@@ -177,6 +178,56 @@ const dirty = computed(() => patch.value !== null)
  * (ConsoleView.vue의 `cancelled` 플래그와 같은 패턴 — 커밋 b8d1f56 참조) */
 let cancelled = false
 
+// ── 대표 이미지 업로드 배선 ──
+// RoomCreateStep1은 파일을 고르면 images에 blob URL 항목을 넣는다. 그 blob 항목을 감지해
+// 업로드로 바꿔치기한다 — Step1을 고치지 않고 경계를 밖에 두는 방식이다(spec).
+const imageUploading = ref(false)
+const imageError = ref('')
+
+/**
+ * 이미 처리한 이미지 항목 id.
+ *
+ * ⚠️ 이게 없으면 **목 모드에서 무한 루프가 난다.** 목의 `uploadProductImage`는 또 다른 blob URL을
+ * 돌려주므로 "blob이면 업로드한다"만으로는 종료 조건이 성립하지 않는다 —
+ * 업로드 → images 변경 → watch 재발화 → 다시 blob → 업로드… 가 끝없이 돈다.
+ * id 기준으로 한 번만 처리한다.
+ */
+const syncedImageIds = new Set<string>()
+
+/**
+ * Step1이 만든 blob 항목을 업로드 URL로 바꾼다.
+ * Step1은 `URL.createObjectURL(file)`을 쓰므로 blob: 스킴으로 구별할 수 있다.
+ */
+async function syncPendingImages() {
+  if (imageUploading.value) return
+  const pending = images.value.filter(
+    (img) => img.imageUrl.startsWith('blob:') && !syncedImageIds.has(img.id),
+  )
+  if (pending.length === 0) return
+
+  imageUploading.value = true
+  imageError.value = ''
+  try {
+    for (const item of pending) {
+      // 처리 시도 자체를 기록한다 — 실패해도 다시 집지 않는다(재시도는 사용자가 다시 고르는 것)
+      syncedImageIds.add(item.id)
+      const response = await fetch(item.imageUrl)
+      const blob = await response.blob()
+      const file = new File([blob], 'product-image', { type: blob.type })
+      const uploaded = await uploadProductImage(file)
+      if (cancelled) return
+      const target = images.value.find((img) => img.id === item.id)
+      if (target) target.imageUrl = uploaded
+    }
+  } catch (caught) {
+    if (!cancelled) imageError.value = `사진을 올리지 못했어요 — ${toApiError(caught).message}`
+  } finally {
+    if (!cancelled) imageUploading.value = false
+  }
+}
+
+watch(images, () => void syncPendingImages(), { deep: true })
+
 onMounted(async () => {
   try {
     const detail = await getAuctionRoom(auctionId.value)
@@ -258,8 +309,10 @@ async function save() {
           :errors="shownStep1Errors"
         />
         <p class="text-faint text-[11.5px]">
-          카테고리는 고르면 변경돼요 · 비워두면 지금 카테고리가 그대로 유지돼요
+          사진은 대표 1장만 저장돼요 · 카테고리는 고르면 변경돼요(비워두면 유지)
         </p>
+        <p v-if="imageUploading" class="text-dim text-[11.5px]">사진 올리는 중…</p>
+        <p v-if="imageError" class="text-red text-[11.5px]" role="alert">{{ imageError }}</p>
 
         <RoomCreateStep2
           v-model:reserve-price="reservePrice"
