@@ -237,7 +237,17 @@ function handleQuestionAdded(store: LiveStore, data: QuestionAddedData): void {
 /** 질문 제거 — 답변 완료(RESOLVED)·검열 FILTERED 등으로 큐에서 빠진다. */
 function handleQuestionRemoved(store: LiveStore, data: QuestionRemovedData): void {
   const questionId = String(data.questionId)
-  store.questions = store.questions.filter((q) => q.questionId !== questionId)
+  const next = store.questions.filter((q) => q.questionId !== questionId)
+  if (next.length === store.questions.length) {
+    // 일치 항목 없음 — 소켓 questionId(Id/number)와 REST ULID의 형·값 불일치 가능성(S15P11A704-364 BE 확인 대기).
+    // String() 정규화는 형만 맞출 뿐 값이 다르면 못 지운다. 실 서버서 "왜 안 지워지지"를 바로 잡게 신호를 남긴다(리뷰 2).
+    console.warn(
+      '[live/socket] QUESTION_REMOVED가 큐에서 일치 항목을 못 찾음(questionId 정합 확인):',
+      questionId,
+    )
+    return
+  }
+  store.questions = next
 }
 
 /** 질문 큐 토픽 라우팅 (CHAT-06). 콘솔 큐 UI는 FE1이 store.questions를 읽어 그린다. */

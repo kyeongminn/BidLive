@@ -3,7 +3,7 @@
 // 대기(시작 전)와 라이브(진행 중)를 한 라우트가 겸한다. 종료는 결과(/result)·유찰(/nosale)이 받는다.
 //
 // 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
 import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
@@ -258,6 +258,16 @@ async function markAnswered(questionId: string) {
     resolvingQuestionIds.value = resolvingQuestionIds.value.filter((id) => id !== questionId)
   }
 }
+
+// 재연결 시 질문 큐 재시드 — /questions 구독은 onConnect마다 다시 걸리지만 REST 시드는 마운트 1회뿐이라,
+// 끊긴 사이 놓친 QUESTION_ADDED/REMOVED 구간이 영영 빈다(메인 토픽의 스냅샷 재생 같은 장치가 질문 큐엔 없음, 리뷰 1).
+// 시드가 dedupe 병합이라 재실행이 안전하다. 'reconnecting'→'connected' 전이에만 걸어 첫 연결의 중복 로드를 피한다.
+watch(
+  () => live.connectionStatus,
+  (status, prev) => {
+    if (status === 'connected' && prev === 'reconnecting') void loadQuestions()
+  },
+)
 
 /** 마운트가 끝나기 전에 화면을 떠났는지. 그 경우 뒤늦게 붙은 연결을 되돌려야 한다 */
 let cancelled = false
