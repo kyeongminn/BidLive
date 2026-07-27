@@ -6,8 +6,13 @@
 // RoomCreateStep1·Step2는 defineModel 기반 순수 폼 섹션이라 **수정 없이** 재사용한다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
-import { toApiError } from '@/shared/api/errors'
+import {
+  getAuctionRoom,
+  updateAuctionRoom,
+  type AuctionRoomDetail,
+  type UpdateAuctionRoomRequest,
+} from '@/shared/api/rooms'
+import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { mockCategories } from '@/mocks/categories'
 import type { ConditionStatus, ProductImageDraft, StartType } from '@/stores/room'
 import RoomCreateStep1 from './RoomCreateStep1.vue'
@@ -72,9 +77,89 @@ function fill(detail: AuctionRoomDetail) {
     reservePrice: detail.reservePrice,
     durationMinutes: detail.durationMinutes,
     startType: startType.value,
-    scheduledAt: detail.scheduledAt,
+    // scheduledDate·scheduledTime은 분 단위까지만 담아, 서버 원본(초 단위)을 그대로 스냅샷하면
+    // 아무것도 안 바꿔도 patch의 scheduledAtDate 재구성값과 어긋나 dirty가 true로 뜬다.
+    // 같은 필드에서 재구성한 값으로 스냅샷해 비교 기준의 정밀도를 맞춘다.
+    scheduledAt: scheduledAtDate.value?.toISOString() ?? null,
   }
 }
+
+// ── 검증 규칙 (RoomCreateView와 동일 — 같은 필드라 규칙이 달라지면 안 된다) ──
+const TITLE_MAX = 100
+
+const scheduledAtDate = computed<Date | null>(() => {
+  if (startType.value !== 'SCHEDULED') return null
+  if (!scheduledDate.value || !scheduledTime.value) return null
+  const parsed = new Date(`${scheduledDate.value}T${scheduledTime.value}`)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+})
+
+const step1Errors = computed(() => {
+  const errors: Partial<Record<'title' | 'description' | 'categoryCode', string>> = {}
+  if (!title.value.trim()) errors.title = '상품명을 입력해 주세요'
+  else if (title.value.trim().length > TITLE_MAX) errors.title = `${TITLE_MAX}자 이내로 써 주세요`
+  if (!description.value.trim()) errors.description = '상품 설명을 입력해 주세요'
+  return errors
+})
+
+const step2Errors = computed(() => {
+  const errors: Partial<Record<'reservePrice' | 'durationMinutes' | 'scheduledAt', string>> = {}
+  if (reservePrice.value === null || reservePrice.value <= 0)
+    errors.reservePrice = '하한가를 입력해 주세요'
+  if (durationMinutes.value === null || durationMinutes.value <= 0)
+    errors.durationMinutes = '진행 시간을 입력해 주세요'
+  if (startType.value === 'SCHEDULED') {
+    if (!scheduledAtDate.value) errors.scheduledAt = '시작 예정 시각을 입력해 주세요'
+    else if (scheduledAtDate.value.getTime() <= Date.now())
+      errors.scheduledAt = '미래 시각으로 정해 주세요'
+  }
+  return errors
+})
+
+const attempted = ref(false)
+const valid = computed(
+  () => Object.keys(step1Errors.value).length === 0 && Object.keys(step2Errors.value).length === 0,
+)
+const shownStep1Errors = computed(() => (attempted.value ? step1Errors.value : {}))
+const shownStep2Errors = computed(() => (attempted.value ? step2Errors.value : {}))
+
+// ── 변경분 계산 ──
+const thumbnailUrl = computed(
+  () => images.value.find((img) => img.isThumbnail)?.imageUrl ?? images.value[0]?.imageUrl ?? '',
+)
+
+/** 바뀐 필드만 담은 PATCH 페이로드. 바뀐 게 없으면 null */
+const patch = computed<UpdateAuctionRoomRequest | null>(() => {
+  const base = initial.value
+  if (!base) return null
+
+  const product: NonNullable<UpdateAuctionRoomRequest['product']> = {}
+  if (title.value.trim() !== base.title) product.title = title.value.trim()
+  if (description.value.trim() !== base.description) product.description = description.value.trim()
+  // 프리필이 항상 빈 값이므로 고르기만 하면 변경이다
+  if (categoryCode.value) product.category = categoryCode.value
+  if (thumbnailUrl.value && thumbnailUrl.value !== base.imageUrl)
+    product.imageUrl = thumbnailUrl.value
+
+  const auction: NonNullable<UpdateAuctionRoomRequest['auction']> = {}
+  if (reservePrice.value !== null && reservePrice.value !== base.reservePrice)
+    auction.reservePrice = reservePrice.value
+  if (durationMinutes.value !== null && durationMinutes.value !== base.durationMinutes)
+    auction.durationMinutes = durationMinutes.value
+  if (startType.value !== base.startType) auction.startType = startType.value
+  // SCHEDULED일 때만 시각을 비교·전송한다. IMMEDIATE로 바꾸면 서버가 scheduledAt을 제거한다
+  if (startType.value === 'SCHEDULED') {
+    const iso = scheduledAtDate.value?.toISOString() ?? null
+    if (iso && iso !== base.scheduledAt) auction.scheduledAt = iso
+  }
+
+  const result: UpdateAuctionRoomRequest = {}
+  if (Object.keys(product).length > 0) result.product = product
+  if (Object.keys(auction).length > 0) result.auction = auction
+  return Object.keys(result).length > 0 ? result : null
+})
+
+const dirty = computed(() => patch.value !== null)
 
 /** 마운트가 끝나기 전에 화면을 떠났는지. 그 경우 뒤늦게 도착한 응답으로 상태를 쓰지 않는다
  * (ConsoleView.vue의 `cancelled` 플래그와 같은 패턴 — 커밋 b8d1f56 참조) */
@@ -104,6 +189,41 @@ onUnmounted(() => {
 function cancel() {
   void router.push(consolePath.value)
 }
+
+const saving = ref(false)
+const saveError = ref('')
+
+async function save() {
+  attempted.value = true
+  saveError.value = ''
+  if (!valid.value || !dirty.value || saving.value) return
+
+  const body = patch.value
+  if (body === null) return
+
+  saving.value = true
+  try {
+    await updateAuctionRoom(auctionId.value, body)
+    // 저장 중 화면을 떠났으면 뒤늦은 push로 사용자를 도로 끌고 오지 않는다 (onMounted와 같은 cancelled 가드)
+    if (cancelled) return
+    await router.push(consolePath.value)
+  } catch (caught) {
+    if (cancelled) return
+    const apiError = toApiError(caught)
+    if (hasErrorCode(apiError, API_ERROR_CODE.AUCTION_UPDATE_NOT_ALLOWED)) {
+      saveError.value = '이미 시작된 방은 수정할 수 없어요.'
+    } else if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_SELLER)) {
+      saveError.value = '이 방의 판매자만 수정할 수 있어요.'
+    } else if (hasErrorCode(apiError, API_ERROR_CODE.EMPTY_UPDATE_REQUEST)) {
+      // 화면이 막고 있어 정상 경로에서는 안 나온다 — 방어용
+      saveError.value = '변경한 내용이 없어요.'
+    } else {
+      saveError.value = apiError.message
+    }
+  } finally {
+    if (!cancelled) saving.value = false
+  }
+}
 </script>
 
 <template>
@@ -123,7 +243,7 @@ function cancel() {
           v-model:condition-status="conditionStatus"
           v-model:images="images"
           :categories="mockCategories"
-          :errors="{}"
+          :errors="shownStep1Errors"
         />
         <p class="text-faint text-[11.5px]">
           카테고리는 고르면 변경돼요 · 비워두면 지금 카테고리가 그대로 유지돼요
@@ -135,10 +255,18 @@ function cancel() {
           v-model:start-type="startType"
           v-model:scheduled-date="scheduledDate"
           v-model:scheduled-time="scheduledTime"
-          :errors="{}"
+          :errors="shownStep2Errors"
         />
 
-        <div class="flex items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+            :disabled="!dirty || saving"
+            @click="save"
+          >
+            {{ saving ? '저장 중…' : '저장' }}
+          </button>
           <button
             type="button"
             class="border-line text-dim rounded-xl border px-5 py-3 text-[13.5px] font-semibold transition"
@@ -146,7 +274,9 @@ function cancel() {
           >
             취소
           </button>
+          <span v-if="!dirty" class="text-faint text-[11.5px]">변경한 내용이 없어요</span>
         </div>
+        <p v-if="saveError" class="text-red text-[12px]" role="alert">{{ saveError }}</p>
       </div>
     </div>
   </div>
