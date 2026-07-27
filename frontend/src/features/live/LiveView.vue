@@ -12,7 +12,6 @@ import { useLiveStore } from '@/stores/live'
 import { useWalletStore } from '@/stores/wallet'
 import { useRoomStore } from '@/stores/room'
 import { usePredictionStore } from '@/stores/prediction'
-import type { ParticipationType } from '@/shared/lib/participation'
 import { formatAmount } from '@/shared/lib/point'
 import BidDock from '@/features/bid/BidDock.vue'
 import PredictionDock from '@/features/prediction/PredictionDock.vue'
@@ -39,20 +38,16 @@ const auctionId = computed(() => Number(route.params.id) || 0)
 /** 레일 상단 토글 — **역할 확정 여부와 무관하게** 항상 동작한다 (docs/03 §4-1) */
 const mode = ref<'bid' | 'bet'>('bid')
 
-/**
- * 확정된 참여 역할. 첫 액션 시점에 정해지고 이후 되돌릴 수 없다.
- *
- * ⚠️ `stores/live.ts`(FE2 소유)에는 아직 이 값이 없어 화면 로컬로 들고 있다.
- * 실소켓·스냅샷이 붙으면 스토어로 올리는 것이 맞다 — 최종 보고 참조.
- */
-const participationType = ref<ParticipationType>('NONE')
-// 실 모드 재접속 스냅샷이 배타 잠금(store.myParticipationType)을 복원하면 로컬 상태에 반영한다(WS-03).
-// (배타 잠금의 스토어 단일화는 별도 과제 — 도크 로직을 건드리지 않고 동기화만 한다.)
+// 확정된 참여 역할(배타 잠금, 규칙 7)은 **live 스토어 단일 소스**(myParticipationType)를 읽고 쓴다(S15P11A704-365).
+// 첫 액션 시점에 정해지고 이후 되돌릴 수 없다. 로컬 ref는 제거됐다(201에서 스토어로 이관된 값).
+//
+// 재접속 스냅샷(applySnapshot)이 PREDICTION으로 복원할 때만 예측 제출 상태를 되살린다 —
+// `!prediction.submitted` 가드가 신규 제출(onPredictionSubmitted가 store를 세팅)에서 restoreSubmitted가
+// 재발화해 방금 제출값(myStake 등)을 기본값으로 덮는 것을 막는다(제출은 PredictionDock이 이미 submitted=true로 만든다).
 watch(
   () => live.myParticipationType,
   (t) => {
-    if (t !== 'NONE') participationType.value = t
-    if (t === 'PREDICTION') prediction.restoreSubmitted()
+    if (t === 'PREDICTION' && !prediction.submitted) prediction.restoreSubmitted()
   },
 )
 
@@ -63,8 +58,8 @@ watch(
 const bidCount = computed(() => live.bidCount)
 const participantCount = computed(() => live.participantCount)
 
-const bidLocked = computed(() => participationType.value === 'PREDICTION')
-const predictionLocked = computed(() => participationType.value === 'BID')
+const bidLocked = computed(() => live.myParticipationType === 'PREDICTION')
+const predictionLocked = computed(() => live.myParticipationType === 'BID')
 
 /**
  * BID-10 마감·집계·공개 오버레이 (S15P11A704-66).
@@ -141,8 +136,7 @@ onUnmounted(() => {
 
 /** BID-06 접수 성공 — 개인 결과는 REST 응답이 단일 소스다(소켓엔 집계값만 온다) */
 function onBidSubmitted(result: BidResult) {
-  live.$patch({ myBid: result.myBidAmount })
-  participationType.value = 'BID'
+  live.$patch({ myBid: result.myBidAmount, myParticipationType: 'BID' })
 
   const tradeWallet = wallet.wallets.find((w) => w.walletType === 'TRADE')
   if (tradeWallet) {
@@ -157,7 +151,7 @@ function onBidSubmitted(result: BidResult) {
 
 /** PRED-01 접수 성공 — 스테이크만큼 베팅 지갑이 홀드로 넘어간다 */
 function onPredictionSubmitted() {
-  participationType.value = 'PREDICTION'
+  live.myParticipationType = 'PREDICTION'
 
   const bettingWallet = wallet.wallets.find((w) => w.walletType === 'BETTING')
   if (bettingWallet) {
@@ -227,9 +221,9 @@ function onBack() {
             :my-bid="live.myBid"
             :available-balance="wallet.tradeWallet.availableBalance"
             :locked="bidLocked"
-            :role-confirmed="participationType === 'BID'"
+            :role-confirmed="live.myParticipationType === 'BID'"
             @submitted="onBidSubmitted"
-            @locked-by-server="participationType = 'PREDICTION'"
+            @locked-by-server="live.myParticipationType = 'PREDICTION'"
           />
 
           <PredictionDock
@@ -237,9 +231,9 @@ function onBack() {
             :auction-id="auctionId"
             :available-betting-point="wallet.bettingWallet.availableBalance"
             :locked="predictionLocked"
-            :role-confirmed="participationType === 'PREDICTION'"
+            :role-confirmed="live.myParticipationType === 'PREDICTION'"
             @submitted="onPredictionSubmitted"
-            @locked-by-server="participationType = 'BID'"
+            @locked-by-server="live.myParticipationType = 'BID'"
           />
         </div>
 
