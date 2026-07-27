@@ -129,7 +129,10 @@ onUnmounted(() => {
   stopRevealFeed = null
   // 목 피드/실 소켓 종료가 끝난 뒤 초기화 — disconnect가 async(실 모드 dynamic import)라 순서를 보장한다(WaitingRoomView와 동일, 리뷰 1).
   // 나란히 두면 소켓이 살아 있는 사이 $reset이 먼저 돌아, 초기화된 스토어로 이벤트가 dispatch되고 connectionStatus도 뒤늦게 덮인다.
+  // 이 화면이 소유하던 방을 캡처해, 지연 $reset()이 다음 방의 joinRoom() 뒤에 도착해 새 방을 지우는 경합을 막는다(S15P11A704-347과 동일 가드).
+  const leaving = live.roomId
   void live.disconnect().then(() => {
+    if (leaving !== live.roomId) return
     live.$reset()
     prediction.$reset()
   })
