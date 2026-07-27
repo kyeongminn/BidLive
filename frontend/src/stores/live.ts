@@ -59,6 +59,15 @@ export interface ChatMessage {
 export const CHAT_KEEP = 200
 
 /**
+ * 개인 검열 경고 (AI-05, MODERATION_WARNING). 발신자에게만 일시 배너로 알린다.
+ * `id`는 단조 증가 — 같은 `reason`이 연달아 와도 값이 바뀌어 화면(ChatPanel)이 다시 띄우게 하는 트리거다.
+ */
+export interface ModerationWarning {
+  id: number
+  reason: string
+}
+
+/**
  * BID-03 방송 연장 상한 (`auction_room.extension_count BETWEEN 0 AND 3`, docs/04 §3.4).
  * 재접속 스냅샷엔 사용 횟수(extendCount)만 와서 남은 횟수를 이 상한에서 유도한다(handlers.applySnapshot, S15P11A704-301).
  * 목 피드(liveFeed)도 같은 상수를 공유한다 — 매직넘버가 두 곳에서 어긋나지 않게.
@@ -135,6 +144,8 @@ export const useLiveStore = defineStore('live', {
     pinnedNotice: null as PinnedNotice | null, // CHAT-02 고정 공지
     muted: false, // AI-05 CHAT_MUTED (muted/mutedUntil 정합·영구제한 의미는 후속)
     mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
+    // AI-05 MODERATION_WARNING — 개인 검열 경고. null=경고 없음. 갱신 주체는 handlers.dispatchModeration (S15P11A704-356).
+    moderationWarning: null as ModerationWarning | null,
   }),
   actions: {
     /**
