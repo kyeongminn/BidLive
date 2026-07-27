@@ -1,0 +1,131 @@
+# 내 거래 목록 조회
+
+> Notion 최종 종합 명세에서 동기화한 로컬 구현 계약이다.  
+> 원본: [내 거래 목록 조회](https://app.notion.com/4a7776ebfd688318a81701f40b373e56)
+
+## 메타데이터
+
+| 항목 | 값 |
+| --- | --- |
+| 기능 ID | `DEAL-01` |
+| 저장소 도메인 | `deal` |
+| Notion 도메인 | 경매 |
+| Method | `GET` |
+| Path / Destination | `/api/v1/members/me/deals` |
+| 상태 | 확정 |
+| 인증 | 필요 |
+| 공개 범위 | Internal |
+| 담당자 | 신희원 |
+| 우선순위 | High |
+| 연결 구분 | Front↔BE |
+| 의존 대상 | Front, PostgreSQL, 경매 |
+| 마지막 수정 | 2026-07-27 02:08:12Z |
+
+## 요약
+
+기존 통합 거래 목록은 마이페이지 용도에 따라 지금 할 일·낙찰 받은·개최한·참여한 경매 조회 API로 분리되었다.
+
+## 개요
+로그인 사용자가 구매자 또는 판매자로 참여한 거래 목록을 커서 기반으로 조회한다.
+## Request
+```javascript
+GET /api/v1/members/me/deals?role=BUYER&status=COMPLETED&cursor={cursor}&size=20
+Authorization: Bearer {accessToken}
+```
+### Query Parameter
+<table>
+<tr>
+<td>필드</td>
+<td>타입</td>
+<td>필수</td>
+<td>설명</td>
+</tr>
+<tr>
+<td>`role`</td>
+<td>Enum</td>
+<td>선택</td>
+<td>`BUYER` 또는 `SELLER`. 생략하면 전체 거래 조회</td>
+</tr>
+<tr>
+<td>`status`</td>
+<td>Enum</td>
+<td>선택</td>
+<td>거래 상태 필터</td>
+</tr>
+<tr>
+<td>`cursor`</td>
+<td>String</td>
+<td>선택</td>
+<td>이전 응답의 `nextCursor`. 최초 조회 시 생략</td>
+</tr>
+<tr>
+<td>`size`</td>
+<td>Integer</td>
+<td>선택</td>
+<td>조회 개수. 기본 20, 최대 100</td>
+</tr>
+</table>
+## Response
+### 200 OK
+```json
+{
+  "items": [
+    {
+      "dealId": 300,
+      "auctionId": 100,
+      "role": "BUYER",
+      "productName": "키크론 Q1 Pro",
+      "thumbnailUrl": "https://cdn.example.com/products/501.png",
+      "finalPrice": 74000,
+      "status": "COMPLETED",
+      "counterpartyNickname": "판**",
+      "settledAt": "2026-07-20T22:00:00+09:00"
+    }
+  ],
+  "nextCursor": null,
+  "hasNext": false
+}
+```
+## 검증 규칙
+- Access Token의 `memberId`가 구매자 또는 판매자로 포함된 거래만 조회한다.
+- 지원하는 역할과 거래 상태만 필터로 사용할 수 있다.
+- 거래 상태는 `PAYMENT_PENDING`, `PAID`, `SHIPPING`, `DELIVERED`, `COMPLETED`, `DISPUTED`, `CANCELED` 등을 사용한다.
+- 거래 상대방 정보는 정책에 따라 마스킹한다.
+## 오류 응답
+<table>
+<tr>
+<td>HTTP</td>
+<td>코드</td>
+<td>설명</td>
+</tr>
+<tr>
+<td>400</td>
+<td>`INVALID_DEAL_FILTER`</td>
+<td>지원하지 않는 역할 또는 상태 필터</td>
+</tr>
+<tr>
+<td>400</td>
+<td>`INVALID_CURSOR`</td>
+<td>커서 형식 오류</td>
+</tr>
+<tr>
+<td>401</td>
+<td>`UNAUTHORIZED`</td>
+<td>인증 실패</td>
+</tr>
+</table>
+## 처리 흐름
+```plain text
+인증 사용자 확인
+→ 역할·상태·cursor 검증
+→ 사용자 관련 거래 size+1건 조회
+→ 상대방 공개 정보 마스킹
+→ nextCursor와 hasNext 계산
+→ 거래 목록 반환
+```
+
+## 출처
+
+- [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
+- [내 거래 목록 조회 원본](https://app.notion.com/4a7776ebfd688318a81701f40b373e56)
+
