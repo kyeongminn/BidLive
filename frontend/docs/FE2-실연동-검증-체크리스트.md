@@ -4,6 +4,7 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 지금까지는 서버가 없어 **흐름·타입·빌드 기준으로만** 확인했다 — 아래는 그 미검증 지점을 실행 가능한 체크리스트로 정리한 것이다.
 
 - 실행 조건: `VITE_API_MOCK=false` + 실 API/미디어/WS 서버 기동.
+- ⚠️ **§2·§4는 추가 선행 필요** — `PublisherPreview`가 아직 레포 어디에도 마운트되지 않았다(콘솔은 FE1 stub, 슬롯 없음, **S15P11A704-343**). 서버가 준비돼도 이 배선 전엔 §2·§4의 8개 항목을 실행할 수 없다(프리뷰 화면 자체가 없고, `useAuctionSnapshot` 트리거도 `PublisherPreview` setup에서만 돌기 때문).
 - 각 항목: **[ ] 확인** / 기대 동작 / 관련 파일·티켓. `⚠️ FE 가정`은 실측으로 확정하거나 BE와 맞춰야 하는 계약이다.
 - 어긋나면 이 파일에 결과를 적고 개별 티켓으로 분리한다.
 
@@ -23,6 +24,8 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 
 `features/live/media/PublisherPreview.vue`
 
+> ⛔ **선행: S15P11A704-343** — `PublisherPreview`가 콘솔(FE1)에 슬롯되기 전엔 아래 전부(프리뷰 표시·장치 토글·트랙 해제 포함) 실행 불가. 서버 준비만으로는 안 됨.
+
 - [ ] 콘솔에서 로컬 카메라 프리뷰 표시(`getUserMedia`), 카메라/마이크 토글 동작.
 - [ ] 권한 거부 → 플레이스홀더 + 다시 시도, 허용 후 복구.
 - [ ] 언마운트 시 트랙 해제(카메라 LED 꺼짐 — 장치 점유 안 남음).
@@ -41,6 +44,8 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 ## 4. 미디어 — 낙찰 스냅샷 트리거 (LIVE-06, S15P11A704-214)
 
 `features/live/media/snapshot.ts`, `PublisherPreview.vue`
+
+> ⛔ **선행: S15P11A704-343** — 트리거(`useAuctionSnapshot`)가 `PublisherPreview` setup에서만 호출되므로, 콘솔 배선 전엔 아래 전부 실행 불가.
 
 - [ ] 낙찰 확정(`auctionStatus` → `SETTLED`) 순간 판매자 송출 프레임 1회 캡처 → `POST /rooms/{id}/live/snapshot` 업로드.
 - [ ] 카메라 OFF 상태로 낙찰 → 캡처 건너뜀(검은 이미지 안 올라감).
