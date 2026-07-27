@@ -5,13 +5,15 @@
 // 열린 실 모드에서만 성립한다(목 모드에선 store.connect가 호출되지 않아 이 모듈이 로드조차 되지 않는다).
 //
 // 범위: 연결·Bearer 인증(WS-01)·heart-beat·자동 재연결·토픽 구독→핸들러 라우팅(WS-02)·채팅 SEND·
-//       AUTH_EXPIRED 재인증(WS-01)·에러 큐(WS-04). 연결/재연결 시 스냅샷 1회 복원(WS-03 최소).
-// 후속(S15P11A704-300 인접): WS-03 재접속 버퍼 재생(receipt 버퍼링 + stateVersion 정합), 질문 큐 구독.
+//       AUTH_EXPIRED 재인증(WS-01)·에러 큐(WS-04). 연결/재연결 시 WS-03 재접속 재생 절차(receipt 버퍼링 →
+//       스냅샷 → stateVersion 정합 재생, S15P11A704-228, snapshotReplay.ts).
+// 후속: 질문 큐 구독(CHAT-06).
 
 import { Client, type IMessage, type StompHeaders } from '@stomp/stompjs'
 import { API_BASE_URL, refreshAccessToken } from '@/shared/api/http'
 import { getAccessToken } from '@/shared/api/authToken'
-import { fetchRealtimeState } from '@/features/bid/realtimeState'
+import { fetchRealtimeState } from './realtimeState'
+import { planReplay } from './snapshotReplay'
 import type { useLiveStore } from '@/stores/live'
 import type { ChatSendPayload, ViewerCountData } from './types'
 import {
@@ -31,6 +33,12 @@ interface RawEvent {
 
 /** 한 번에 하나의 라이브 연결만 유지한다(방 전환 시 이전 연결을 끊고 새로 연다) */
 let active: { client: Client; roomId: number } | null = null
+
+/**
+ * RECEIPT 폴백 대기(ms). 브로커가 RECEIPT를 안 돌려주는 구성(예: Spring 내장 심플 브로커)에서
+ * 재생이 영구히 안 시작돼 메인 토픽이 버퍼에만 쌓이는 걸 막는다(WS-03, 리뷰 1).
+ */
+const RECEIPT_TIMEOUT_MS = 3_000
 
 /** 명세 WS-01: CONNECT /ws. API_BASE_URL 오리진 + /ws로 브로커 URL을 만든다(http→ws, https→wss) */
 function resolveBrokerUrl(): string {
@@ -88,6 +96,9 @@ async function reauth(): Promise<void> {
 export function connectLiveSocket(store: LiveStore, roomId: number): void {
   disconnectLiveSocket()
 
+  // RECEIPT 폴백 타이머 — onConnect가 걸고, receipt 수신·연결 종료 시 정리한다(연결당 하나).
+  let pendingReplayFallback: ReturnType<typeof setTimeout> | null = null
+
   const client = new Client({
     brokerURL: resolveBrokerUrl(),
     connectHeaders: bearerHeaders(),
@@ -106,10 +117,25 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
     store.connectionStatus = 'connected'
     const base = `/topic/auctions/${roomId}`
 
-    client.subscribe(base, (m) => {
-      const e = parse(m)
-      if (e) dispatchAuctionTopic(store, e)
-    })
+    // ── WS-03 재접속 재생 절차 (docs/03 §6-5, S15P11A704-228) ──
+    // 메인 토픽만 버퍼링한다: 스냅샷(applySnapshot)이 덮어쓰는 스칼라 상태(bidCount·endsAt 등)가 여기 있어,
+    // 스냅샷 조회 지연 사이 도착한 더 신선한 이벤트가 스냅샷에 덮이는 레이스를 막아야 한다.
+    // 채팅·시청자·검열은 추가/멱등이라(스냅샷이 chat 배열을 안 건드림) 버퍼링 없이 그대로 흘린다.
+    const buffer: RawEvent[] = []
+    let buffering = true
+    const receiptId = `sub-auction-${roomId}`
+
+    // 1단계: receipt를 달아 구독한다. RECEIPT 수신 전 메인 토픽 이벤트는 버퍼로.
+    client.subscribe(
+      base,
+      (m) => {
+        const e = parse(m)
+        if (!e) return
+        if (buffering) buffer.push(e)
+        else dispatchAuctionTopic(store, e)
+      },
+      { receipt: receiptId },
+    )
     client.subscribe(`${base}/chat`, (m) => {
       const e = parse(m)
       if (e) dispatchChatTopic(store, e)
@@ -127,12 +153,69 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
       if (e) handleWsError(e)
     })
 
-    // WS-03(최소) — 연결/재연결 시 서버 권위 스냅샷으로 1회 복원. 버퍼 재생은 후속.
-    void fetchRealtimeState(roomId)
-      .then((snapshot) => applySnapshot(store, snapshot))
-      .catch(() => {})
+    // 버퍼를 도착 순서대로 흘려보내고 실시간 모드로 전환한다(스냅샷 실패 폴백 — 버퍼를 잃지 않는다).
+    const flushRaw = (): void => {
+      const pending = buffer.splice(0)
+      buffering = false
+      pending.forEach((e) => dispatchAuctionTopic(store, e))
+    }
+
+    // 2~5단계: 스냅샷 조회 → 반영 → 버퍼 재생. 불연속·역전이면 재조회(추측 적용 금지, 1회만).
+    const runReplay = async (resyncDepth = 0): Promise<void> => {
+      let snapshot
+      try {
+        snapshot = await fetchRealtimeState(roomId)
+      } catch {
+        if (active?.client !== client) return // await 사이 방 전환 — 옛 세션이 새 방 스토어를 오염시키지 않게(리뷰 2)
+        flushRaw() // 스냅샷 실패 — 버퍼는 도착 순서대로라도 반영하고 실시간 전환
+        return
+      }
+      if (active?.client !== client) return // await 사이 방 전환/재연결 — 낡은 세션은 폐기
+      applySnapshot(store, snapshot)
+      const pending = buffer.splice(0) // 이번 회차 대상 확보 + 버퍼 비움
+      const plan = planReplay(pending, snapshot.stateVersion)
+      if (plan.needsResync && resyncDepth < 1) {
+        // 버전 불연속·역전 — 이번 버퍼는 버리고 스냅샷을 다시 조회한다(재조회 중 도착분은 다시 버퍼링됨).
+        // 새 스냅샷이 더 신선해 버린 버퍼를 포섭하므로 유실이 아니다(5단계, 추측 적용 금지).
+        await runReplay(resyncDepth + 1)
+        return
+      }
+      buffering = false // 이후 메인 토픽 이벤트는 실시간 dispatch
+      if (plan.needsResync) {
+        // 재조회 후에도 불연속(예: 221 전환 과도기의 버전/무버전 혼재) — 버전 정렬을 신뢰할 수 없으니
+        // kept만 적용해 무버전 이벤트를 버리지 말고, 도착 순서대로 전부 흘린다(유실 방지, 리뷰 3).
+        pending.forEach((e) => dispatchAuctionTopic(store, e))
+      } else {
+        plan.apply.forEach((e) => dispatchAuctionTopic(store, e))
+      }
+    }
+
+    // 재생은 한 번만 시작한다 — RECEIPT와 폴백 타이머가 겹쳐도 이중 진입을 막는다(재조회 재귀는 runReplay가 직접).
+    let replayStarted = false
+    const startReplay = (): void => {
+      if (replayStarted) return
+      replayStarted = true
+      void runReplay()
+    }
+
+    // RECEIPT가 안 와도(브로커 미지원 등) 재생이 멈추지 않도록 타임아웃 폴백(리뷰 1). receipt가 먼저 오면 취소.
+    pendingReplayFallback = setTimeout(startReplay, RECEIPT_TIMEOUT_MS)
+
+    // RECEIPT = 서버에 구독이 활성화됨(이후 누락 없음). 이때 스냅샷 조회·재생을 시작한다.
+    client.watchForReceipt(receiptId, () => {
+      if (pendingReplayFallback !== null) {
+        clearTimeout(pendingReplayFallback)
+        pendingReplayFallback = null
+      }
+      startReplay()
+    })
   }
   client.onWebSocketClose = () => {
+    // 연결이 끊기면 대기 중인 폴백 타이머를 정리한다 — 다음 (재)연결의 onConnect가 새 세션으로 새로 건다.
+    if (pendingReplayFallback !== null) {
+      clearTimeout(pendingReplayFallback)
+      pendingReplayFallback = null
+    }
     // 이 클라이언트가 아직 활성일 때만 상태를 바꾼다 — 의도적 disconnect()/방 전환으로 닫힌 경우
     // (active가 null이거나 이미 새 클라이언트) close 콜백이 'closed'를 'reconnecting'으로 덮는 걸 막는다.
     if (active?.client === client) store.connectionStatus = 'reconnecting'
