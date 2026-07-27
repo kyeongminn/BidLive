@@ -276,15 +276,23 @@ onUnmounted(() => {
   subscription?.unsubscribe()
   subscription = null
 
+  // 이 화면이 소유하던 방을 캡처해 둔다 — 지연 $reset()이 실행될 때 스토어가 아직 이 방인지 확인해,
+  // A→B 방 전환에서 A의 지연 $reset()이 B의 joinRoom() 뒤에 도착해 B를 지우는 경합을 막는다(S15P11A704-347).
+  const leaving = live.roomId
+
   if (!isMockApi()) {
     // 실 모드: 전환·이탈 어느 경로든 이 화면이 연 STOMP 연결을 직접 닫는다 — 연결을 라이브와 나눠 갖지 않아
     // 누수(재연결 루프·$reset된 스토어로의 dispatch)를 만들지 않는다(리뷰 1). 라이브는 자기 연결을 새로 연다(299).
     // 이탈이면 소켓 종료(disconnect 완료) 후 $reset해 경합을 없앤다(리뷰 2). 전환이면 endsAt 핸드오프를 위해 상태를 남긴다.
     if (transitioning.value) void live.disconnect()
-    else void live.disconnect().then(() => live.$reset())
+    else
+      void live.disconnect().then(() => {
+        if (leaving === live.roomId) live.$reset()
+      })
     return
   }
   // 목 모드: 소켓이 없다. 방을 떠날 때만 초기화한다(전환 중엔 endsAt 핸드오프를 위해 상태 유지).
+  // 동기 실행이라 위 지연-경합이 없어 가드가 불필요하다.
   if (!transitioning.value) live.$reset()
 })
 
