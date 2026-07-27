@@ -193,7 +193,10 @@ function send() {
         v-for="m in messages"
         :key="m.clientMessageId ?? m.id"
         class="text-[13px] leading-relaxed"
-        :class="highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : ''"
+        :class="[
+          highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
+          m.pending ? 'opacity-60' : '',
+        ]"
       >
         <span v-if="isBlocked(m)" class="text-faint italic">검열로 가려진 메시지예요</span>
         <template v-else>
@@ -211,6 +214,10 @@ function send() {
           >
           <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
           <span class="text-dim">{{ m.text }}</span>
+          <!-- 전송 대기(S15P11A704-376) — 에코 승격 전. 중립색만(레드=기능색, 규칙 1). 에코 오면 pending 해제돼 사라진다 -->
+          <span v-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
+            >전송 중…</span
+          >
         </template>
       </div>
     </div>
