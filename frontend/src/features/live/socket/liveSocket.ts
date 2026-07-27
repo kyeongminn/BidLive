@@ -34,6 +34,12 @@ interface RawEvent {
 /** 한 번에 하나의 라이브 연결만 유지한다(방 전환 시 이전 연결을 끊고 새로 연다) */
 let active: { client: Client; roomId: number } | null = null
 
+/**
+ * RECEIPT 폴백 대기(ms). 브로커가 RECEIPT를 안 돌려주는 구성(예: Spring 내장 심플 브로커)에서
+ * 재생이 영구히 안 시작돼 메인 토픽이 버퍼에만 쌓이는 걸 막는다(WS-03, 리뷰 1).
+ */
+const RECEIPT_TIMEOUT_MS = 3_000
+
 /** 명세 WS-01: CONNECT /ws. API_BASE_URL 오리진 + /ws로 브로커 URL을 만든다(http→ws, https→wss) */
 function resolveBrokerUrl(): string {
   const base = new URL(API_BASE_URL, globalThis.location?.origin ?? 'http://localhost:8080')
@@ -89,6 +95,9 @@ async function reauth(): Promise<void> {
  */
 export function connectLiveSocket(store: LiveStore, roomId: number): void {
   disconnectLiveSocket()
+
+  // RECEIPT 폴백 타이머 — onConnect가 걸고, receipt 수신·연결 종료 시 정리한다(연결당 하나).
+  let pendingReplayFallback: ReturnType<typeof setTimeout> | null = null
 
   const client = new Client({
     brokerURL: resolveBrokerUrl(),
@@ -157,28 +166,56 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
       try {
         snapshot = await fetchRealtimeState(roomId)
       } catch {
+        if (active?.client !== client) return // await 사이 방 전환 — 옛 세션이 새 방 스토어를 오염시키지 않게(리뷰 2)
         flushRaw() // 스냅샷 실패 — 버퍼는 도착 순서대로라도 반영하고 실시간 전환
         return
       }
       if (active?.client !== client) return // await 사이 방 전환/재연결 — 낡은 세션은 폐기
       applySnapshot(store, snapshot)
-      const plan = planReplay(buffer, snapshot.stateVersion)
-      buffer.length = 0
+      const pending = buffer.splice(0) // 이번 회차 대상 확보 + 버퍼 비움
+      const plan = planReplay(pending, snapshot.stateVersion)
       if (plan.needsResync && resyncDepth < 1) {
-        // 버전 불연속·역전 — 버퍼를 버리고 스냅샷을 다시 조회한다(재조회 중 도착분은 다시 버퍼링됨)
+        // 버전 불연속·역전 — 이번 버퍼는 버리고 스냅샷을 다시 조회한다(재조회 중 도착분은 다시 버퍼링됨).
+        // 새 스냅샷이 더 신선해 버린 버퍼를 포섭하므로 유실이 아니다(5단계, 추측 적용 금지).
         await runReplay(resyncDepth + 1)
         return
       }
       buffering = false // 이후 메인 토픽 이벤트는 실시간 dispatch
-      plan.apply.forEach((e) => dispatchAuctionTopic(store, e))
+      if (plan.needsResync) {
+        // 재조회 후에도 불연속(예: 221 전환 과도기의 버전/무버전 혼재) — 버전 정렬을 신뢰할 수 없으니
+        // kept만 적용해 무버전 이벤트를 버리지 말고, 도착 순서대로 전부 흘린다(유실 방지, 리뷰 3).
+        pending.forEach((e) => dispatchAuctionTopic(store, e))
+      } else {
+        plan.apply.forEach((e) => dispatchAuctionTopic(store, e))
+      }
     }
+
+    // 재생은 한 번만 시작한다 — RECEIPT와 폴백 타이머가 겹쳐도 이중 진입을 막는다(재조회 재귀는 runReplay가 직접).
+    let replayStarted = false
+    const startReplay = (): void => {
+      if (replayStarted) return
+      replayStarted = true
+      void runReplay()
+    }
+
+    // RECEIPT가 안 와도(브로커 미지원 등) 재생이 멈추지 않도록 타임아웃 폴백(리뷰 1). receipt가 먼저 오면 취소.
+    pendingReplayFallback = setTimeout(startReplay, RECEIPT_TIMEOUT_MS)
 
     // RECEIPT = 서버에 구독이 활성화됨(이후 누락 없음). 이때 스냅샷 조회·재생을 시작한다.
     client.watchForReceipt(receiptId, () => {
-      void runReplay()
+      if (pendingReplayFallback !== null) {
+        clearTimeout(pendingReplayFallback)
+        pendingReplayFallback = null
+      }
+      startReplay()
     })
   }
   client.onWebSocketClose = () => {
+    // 연결이 끊기면 대기 중인 폴백 타이머를 정리한다 — 다음 (재)연결의 onConnect가 새 세션으로 새로 건다.
+    if (pendingReplayFallback !== null) {
+      clearTimeout(pendingReplayFallback)
+      pendingReplayFallback = null
+    }
     // 이 클라이언트가 아직 활성일 때만 상태를 바꾼다 — 의도적 disconnect()/방 전환으로 닫힌 경우
     // (active가 null이거나 이미 새 클라이언트) close 콜백이 'closed'를 'reconnecting'으로 덮는 걸 막는다.
     if (active?.client === client) store.connectionStatus = 'reconnecting'
