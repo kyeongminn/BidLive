@@ -3,7 +3,7 @@
 //
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
 import LockNote from '@/shared/ui/LockNote.vue'
 
@@ -53,6 +53,38 @@ const lockText = computed(() => {
 const draft = ref('')
 const asQuestion = ref(false)
 
+// AI-05 개인 검열 경고(MODERATION_WARNING) — 발신자에게만 일시 배너로 띄우고 몇 초 뒤 사라진다.
+// 스토어의 moderationWarning.id가 바뀔 때마다(같은 사유 반복 포함) 다시 띄운다. 입력 잠금은 CHAT_MUTED(locked) 담당.
+const WARNING_VISIBLE_MS = 6000
+const warningText = ref<string | null>(null)
+let warningTimer: ReturnType<typeof setTimeout> | null = null
+watch(
+  () => live.moderationWarning,
+  (w) => {
+    if (!w) {
+      // 스토어에서 경고가 지워지면($reset·방 재입장) 떠 있던 토스트도 즉시 내린다(리뷰 3).
+      warningText.value = null
+      if (warningTimer !== null) {
+        clearTimeout(warningTimer)
+        warningTimer = null
+      }
+      return
+    }
+    // reason이 표시용 문구인지 서버 코드(PROFANITY 등)인지 미확정이라(BE 234/245 확인 대기), 확정 전까진
+    // 코드가 사용자에게 그대로 노출되지 않도록 **항상 폴백 문구**를 띄우고 reason은 콘솔로만 남긴다(리뷰 1).
+    // 표시용 문구로 확정되면 아래 폴백을 reason 노출로 바꾼다.
+    if (w.reason) console.warn('[chat] MODERATION_WARNING reason:', w.reason)
+    warningText.value = '부적절한 내용으로 검열 경고를 받았어요'
+    if (warningTimer !== null) clearTimeout(warningTimer)
+    warningTimer = setTimeout(() => {
+      warningText.value = null
+    }, WARNING_VISIBLE_MS)
+  },
+)
+onUnmounted(() => {
+  if (warningTimer !== null) clearTimeout(warningTimer)
+})
+
 // 검열 상태 표시 정책 (AI-05, 확정 S15P11A704-303). 값 목록: shared/api/types ModerationStatus
 // (PENDING | PASSED | FLAGGED | BLOCKED).
 //  - BLOCKED : 확정 차단 → 내용을 가린다("검열로 가려진 메시지예요").
@@ -92,10 +124,36 @@ function send() {
 </script>
 
 <template>
-  <div class="bg-surface border-line flex h-full flex-col overflow-hidden rounded-[14px] border">
+  <div
+    class="bg-surface border-line relative flex h-full flex-col overflow-hidden rounded-[14px] border"
+  >
     <!-- 헤더 -->
     <div class="border-line text-ink flex-none border-b px-4 py-3 text-[13.5px] font-semibold">
       {{ title }}
+    </div>
+
+    <!-- AI-05 개인 검열 경고 토스트 — 발신자에게만, 몇 초 뒤 사라짐. 레드=기능색이라 중립 다크 pill 사용(규칙 1) -->
+    <div
+      v-if="warningText"
+      class="text-on-dark bg-ink/90 absolute top-14 left-1/2 z-[2] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full px-3.5 py-2 text-[12px] shadow-lg backdrop-blur-md"
+      role="alert"
+    >
+      <svg
+        class="h-3.5 w-3.5 flex-none"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path
+          d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+        />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </svg>
+      <span class="truncate">{{ warningText }}</span>
     </div>
 
     <!-- 정적 안내(대기방 문맥 등) — 서버 공지(pinnedNotice)와 별개. 디자인 원본 `.notice`는 레드 틴트 -->

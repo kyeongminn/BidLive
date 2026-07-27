@@ -233,9 +233,15 @@ export function dispatchModeration(store: LiveStore, event: RawEvent): void {
     return
   }
   if (event.type === 'MODERATION_WARNING') {
-    // 경고는 상태 변경 없음 — 표시는 호출부. 필드가 필요하면 여기서 확장한다.
-    const _warning = event.data as ModerationWarningData
-    void _warning
+    // 개인 검열 경고(AI-05) — 발신자에게만 일시 배너로 알린다(ChatPanel). 입력을 잠그지는 않는다(그건 CHAT_MUTED).
+    // id를 증가시켜 같은 사유가 연달아 와도 값이 바뀌어 화면이 다시 뜨게 한다(S15P11A704-356).
+    const data = event.data as ModerationWarningData
+    store.moderationWarning = {
+      id: (store.moderationWarning?.id ?? 0) + 1,
+      reason: data.reason,
+      // messageId는 지금 표시엔 안 쓰지만 버리지 않고 담는다(향후 대상 메시지 강조 등). 소켓 BIGINT 직렬화 방어로 Number 코어싱.
+      messageId: data.messageId === null ? null : Number(data.messageId),
+    }
     return
   }
   console.warn('[live/socket] 미정의 검열 이벤트 무시:', event.type)
