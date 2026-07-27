@@ -17,30 +17,39 @@ const MAX_CHIPS = 4
 const CHIP_LIFE_MS = 4200 // .vibe-chip 애니메이션 길이와 맞춘다
 const chips = ref<{ id: number; text: string }[]>([])
 let seq = 0
+const timers = new Set<ReturnType<typeof setTimeout>>()
 
-// vibeFeed가 늘어날 때(새 Vibe)만 마지막 메시지를 칩으로 띄운다. 줄어듦($reset 등)은 무시한다.
+// vibeFeed는 새 Vibe마다 **새 배열로 교체**된다(handlers.handleBidAccepted). 길이는 상한(VIBE_KEEP=8)에서 고정되므로
+// 길이 증가만 보면 9번째부터 칩이 안 뜬다 — **참조 변화**를 봐야 한다(리뷰 1). 같은 문구 연속도 참조가 바뀌어 정상 동작.
 watch(
-  () => live.vibeFeed.length,
-  (len, prev) => {
-    if (len <= (prev ?? 0)) return
-    const text = live.vibeFeed[len - 1]
+  () => live.vibeFeed,
+  (next, prev) => {
+    if (next === prev || next.length === 0) return // $reset의 빈 배열도 여기서 걸린다
+    const text = next[next.length - 1]
     if (!text) return
     const id = ++seq
     chips.value = [...chips.value, { id, text }].slice(-MAX_CHIPS)
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       chips.value = chips.value.filter((c) => c.id !== id)
+      timers.delete(timer)
     }, CHIP_LIFE_MS)
+    timers.add(timer)
   },
 )
 
 onUnmounted(() => {
+  // 예약된 제거 타이머까지 정리한다(리뷰 3) — 언마운트 뒤 fire되어도 무해하지만 누수 없이 깔끔하게.
+  timers.forEach(clearTimeout)
+  timers.clear()
   chips.value = []
 })
 </script>
 
 <template>
   <div class="pointer-events-none absolute inset-0 z-[5] overflow-hidden" aria-hidden="true">
-    <div class="absolute bottom-4 left-4 flex flex-col items-start gap-1.5">
+    <!-- LiveLayout 하단 타이틀 바(bottom-0, z-[6], 약 90px·모바일 상시 노출)에 가리지 않게 그 위로 올린다(리뷰 2).
+         슬롯 래퍼가 z-auto라 z로는 z-[6]을 못 이겨 위치로 피한다(!46 배지와 같은 처리). -->
+    <div class="absolute bottom-24 left-4 flex flex-col items-start gap-1.5">
       <span
         v-for="c in chips"
         :key="c.id"
