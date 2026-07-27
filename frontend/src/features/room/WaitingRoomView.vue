@@ -11,7 +11,7 @@
 //
 // **자동 시작은 없다.** `scheduledAt`은 안내용이고(명세 「대기방 입장 및 상태 조회」 검증 규칙),
 // 실제 시작은 판매자의 ROOM-05 호출뿐이다. 그래서 카운트다운이 0이 되어도 화면은 아무것도 하지 않는다.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getAuctionRoom,
@@ -36,7 +36,11 @@ import {
 import WaitingStage from './WaitingStage.vue'
 import WaitingLockedDock from './WaitingLockedDock.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
-import { dispatchChatTopic, handleViewerCount } from '@/features/live/socket/handlers'
+import {
+  dispatchAuctionTopic,
+  dispatchChatTopic,
+  handleViewerCount,
+} from '@/features/live/socket/handlers'
 
 const route = useRoute()
 const router = useRouter()
@@ -156,7 +160,8 @@ function failWith(error: unknown) {
 function handleRoomEvent(event: WaitingRoomEvent) {
   switch (event.type) {
     case 'AUCTION_STARTED':
-      onAuctionStarted(event)
+      // 실 핸들러로 → auctionStatus='LIVE' + endsAt 세팅. 전환은 아래 watch가 감지한다(실 소켓 경로와 단일화).
+      dispatchAuctionTopic(live, event)
       break
     case 'VIEWER_COUNT':
       handleViewerCount(live, event.data) // LIVE-03 → 스토어 viewerCount(202 핸들러 재사용)
@@ -171,20 +176,22 @@ function handleRoomEvent(event: WaitingRoomEvent) {
 /**
  * ROOM-05 → 대기방 전원 라이브 전환 (S15P11A704-65).
  *
- * `endAt`은 **서버가 확정한 절대 마감 시각**이다. 클라이언트가 `startedAt + durationMinutes`로
- * 다시 계산하지 않고 그대로 live 스토어에 넣는다 (BID-05, AGENTS.md 규칙 5).
+ * 트리거는 `auctionStatus === 'LIVE'` **단일 소스**다 — 목 드라이버(handleRoomEvent)와 실 STOMP
+ * (connectWaitingRoom → connectLiveSocket → handleAuctionStarted)가 모두 이 상태를 세팅하므로,
+ * 화면은 소스와 무관하게 이 watch 하나로 전환한다(S15P11A704-270).
+ * `endsAt`은 handleAuctionStarted가 서버 권위 `endAt`으로 이미 세팅했다(BID-05, 규칙 5 — 재계산 금지).
  */
-function onAuctionStarted(event: Extract<WaitingRoomEvent, { type: 'AUCTION_STARTED' }>) {
-  if (transitioning.value) return
-  transitioning.value = true
-
-  live.$patch({ roomId: auctionId.value || null, endsAt: toEpochMs(event.data.endAt) })
-
-  // 화면이 왜 바뀌는지 먼저 알리고 넘어간다 (디자인 원본도 토스트 후 650ms 뒤 전환한다)
-  transitionTimer = setTimeout(() => {
-    void router.replace({ name: 'live', params: { id: String(auctionId.value) } })
-  }, 700)
-}
+watch(
+  () => live.auctionStatus,
+  (status) => {
+    if (status !== 'LIVE' || transitioning.value) return
+    transitioning.value = true
+    // 화면이 왜 바뀌는지 먼저 알리고 넘어간다 (디자인 원본도 토스트 후 650ms 뒤 전환한다)
+    transitionTimer = setTimeout(() => {
+      void router.replace({ name: 'live', params: { id: String(auctionId.value) } })
+    }, 700)
+  },
+)
 
 // ── 진입 ──
 
@@ -239,14 +246,22 @@ async function enter() {
     handleViewerCount(live, { viewerCount: detail.value.viewerCount })
   }
 
-  // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
-  // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
-  const roomDestination = joined.destinations?.room ?? `/topic/auctions/${auctionId.value}`
-  subscription = subscribeMockWaitingRoom(
-    { room: roomDestination, viewers: `${roomDestination}/viewers` },
-    handleRoomEvent,
-    { seedViewerCount },
-  )
+  if (isMockApi()) {
+    // 목 모드 — 대기방 전용 드라이버가 채팅·시청자·시작 이벤트를 흘린다(전송은 낙관 반영, 시연용).
+    // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
+    // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
+    const roomDestination = joined.destinations?.room ?? `/topic/auctions/${auctionId.value}`
+    subscription = subscribeMockWaitingRoom(
+      { room: roomDestination, viewers: `${roomDestination}/viewers` },
+      handleRoomEvent,
+      { seedViewerCount },
+    )
+  } else {
+    // 실 모드 — 라이브와 같은 STOMP 토픽에 연결(채팅 송수신·AUCTION_STARTED·viewers, S15P11A704-270).
+    // 스냅샷(WS-03)이 viewerCount·pinnedNotice·muted를 권위 있게 덮으므로 위 시드는 목 모드용이다.
+    await live.connectWaitingRoom(auctionId.value)
+    if (disposed) void live.disconnect() // await 사이 이탈 시 방금 연 연결을 정리(누수 방지)
+  }
 }
 
 onMounted(() => {
@@ -260,7 +275,16 @@ onUnmounted(() => {
   transitionTimer = null
   subscription?.unsubscribe()
   subscription = null
-  // 라이브로 넘어가는 중이면 방금 넣은 endsAt을 지우면 안 된다 — 그게 전환의 목적이다.
+
+  if (!isMockApi()) {
+    // 실 모드: 전환·이탈 어느 경로든 이 화면이 연 STOMP 연결을 직접 닫는다 — 연결을 라이브와 나눠 갖지 않아
+    // 누수(재연결 루프·$reset된 스토어로의 dispatch)를 만들지 않는다(리뷰 1). 라이브는 자기 연결을 새로 연다(299).
+    // 이탈이면 소켓 종료(disconnect 완료) 후 $reset해 경합을 없앤다(리뷰 2). 전환이면 endsAt 핸드오프를 위해 상태를 남긴다.
+    if (transitioning.value) void live.disconnect()
+    else void live.disconnect().then(() => live.$reset())
+    return
+  }
+  // 목 모드: 소켓이 없다. 방을 떠날 때만 초기화한다(전환 중엔 endsAt 핸드오프를 위해 상태 유지).
   if (!transitioning.value) live.$reset()
 })
 
