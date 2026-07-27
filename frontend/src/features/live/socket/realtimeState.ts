@@ -1,15 +1,15 @@
 // WS-03 경매 상태 스냅샷 — GET /api/v1/auctions/{auctionId}/realtime-state
 // 명세: 「최종(종합) 명세서」 > API 명세 테이블 > 경매 상태 스냅샷
 //
-// 이 화면(#action)이 스냅샷에서 쓰는 값은 넷이다.
+// 스냅샷에서 복원하는 값(applySnapshot, handlers.ts):
 //   - `myParticipationType` → 입찰↔예측 배타 잠금 복원 (S15P11A704-62, docs/03 §4-1)
 //   - `myBidAmount`         → 내 입찰가 복원 (본인 값만, 미입찰이면 null)
 //   - `bidCount` / `bidParticipantCount` → 비크리에서 공개 가능한 집계값
+//   - `pinnedNotice`·`amIMuted`·`endAt`·`stateVersion` 등 나머지 라이브 상태
 //
-// ⚠️ 배치 메모: 스냅샷은 원래 소켓 재연결 절차(SUBSCRIBE receipt → 스냅샷 → 버퍼 재생)의 일부라
-// 실소켓이 붙으면 FE2의 `features/live/socket/`으로 옮기는 것이 맞다. 지금 여기 있는 이유는
-// 소켓 연동 전까지 #action(FE1)이 잠금 상태를 복원할 유일한 경로이기 때문이다.
-// stateVersion 기반 버퍼 재생은 **구현하지 않았다** — 재생할 실시간 이벤트가 아직 없다.
+// 배치: 스냅샷은 소켓 재접속 절차(SUBSCRIBE receipt → 스냅샷 → 버퍼 재생, docs/03 §6-5)의 일부다.
+// 실소켓(207)이 붙으며 원래 예고대로 features/bid/ → 여기(features/live/socket/)로 이관했다(S15P11A704-228).
+// stateVersion 기반 버퍼 재생은 snapshotReplay.ts + liveSocket.ts가 담당한다.
 
 import { http } from '@/shared/api/http'
 import type { ParticipationType } from '@/shared/lib/participation'
@@ -48,6 +48,8 @@ export interface RealtimeState {
  * 토큰이 실린 경우에만 본인 값이 채워진다.
  */
 export async function fetchRealtimeState(auctionId: number): Promise<RealtimeState> {
-  const { data } = await http.get<RealtimeState>(`/v1/auctions/${auctionId}/realtime-state`)
+  // 경로는 baseURL(`/api/v1`) 기준 상대경로다(shared/api 규약, `/v1` 프리픽스 없음) —
+  // 이관 전 `/v1/auctions/...`는 최종 URL이 `/api/v1/v1/...`가 되던 버그였다(실 모드 미검증이라 안 드러남).
+  const { data } = await http.get<RealtimeState>(`/auctions/${auctionId}/realtime-state`)
   return data
 }
