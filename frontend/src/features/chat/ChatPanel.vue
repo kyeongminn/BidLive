@@ -209,8 +209,8 @@ function send() {
             class="bg-slate-tint text-slate-tint-text mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
             >질문</span
           >
-          <span class="text-ink font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
-          <span class="text-dim"> {{ m.text }}</span>
+          <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
+          <span class="text-dim">{{ m.text }}</span>
         </template>
       </div>
     </div>
