@@ -7,9 +7,12 @@ defineProps<{
   pending: boolean
   /** 한 번 눌러 확인 대기 중 — 되돌릴 수 없는 동작이라 라벨로도 단계를 드러낸다 */
   confirming?: boolean
+  /** ROOM-04 방 삭제 확인 대기 중. 액션 줄의 "방 삭제"와 같은 composable을 공유한다 */
+  deleteConfirming?: boolean
+  deletePending?: boolean
 }>()
 
-const emit = defineEmits<{ end: [] }>()
+const emit = defineEmits<{ end: []; delete: [] }>()
 </script>
 
 <template>
@@ -63,11 +66,12 @@ const emit = defineEmits<{ end: [] }>()
     <button
       v-else
       type="button"
-      class="border-line text-dim mt-4 rounded-xl border py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-      disabled
-      title="준비 중"
+      class="mt-4 rounded-xl border py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+      :class="deleteConfirming ? 'border-red text-red' : 'border-line text-dim'"
+      :disabled="deletePending"
+      @click="emit('delete')"
     >
-      방 삭제하기
+      {{ deleteConfirming ? '한 번 더 누르면 삭제' : '방 삭제하기' }}
     </button>
   </div>
 </template>

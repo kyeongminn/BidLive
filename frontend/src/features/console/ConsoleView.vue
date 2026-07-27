@@ -14,6 +14,7 @@ import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
+import { useRoomDelete } from '@/features/room/useRoomDelete'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
 import QuestionQueue from './QuestionQueue.vue'
@@ -169,6 +170,15 @@ async function endBroadcast() {
     actionPending.value = false
   }
 }
+
+// ── ROOM-04 방 삭제 (콘솔 두 진입점이 공유) ──
+
+const {
+  confirming: deleteConfirming,
+  pending: deletePending,
+  error: deleteError,
+  requestDelete,
+} = useRoomDelete(() => auctionId.value)
 
 // ── CHAT-06 질문 큐 ──
 //
@@ -347,20 +357,22 @@ onUnmounted(() => {
               </button>
               <button
                 type="button"
-                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-                disabled
-                title="준비 중"
+                class="rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+                :class="deleteConfirming ? 'border-red text-red' : 'border-line text-dim'"
+                :disabled="deletePending"
+                @click="requestDelete"
               >
-                방 삭제
+                {{ deleteConfirming ? '한 번 더 누르면 삭제' : '방 삭제' }}
               </button>
             </div>
             <p class="text-faint mt-2 text-[11.5px]">
               ※ 예정 시각 전에도 시작할 수 있어요 · 시작하면 대기 중인 참여자가 자동으로 넘어와요.
-              방 수정·삭제는 시작 전에만 가능해요 (준비 중)
+              방 수정·삭제는 시작 전에만 가능해요
             </p>
           </div>
 
           <p v-if="actionError" class="text-red mt-3 text-[12px]" role="alert">{{ actionError }}</p>
+          <p v-if="deleteError" class="text-red mt-2 text-[12px]" role="alert">{{ deleteError }}</p>
 
           <QuestionQueue
             :items="questionItems"
@@ -377,7 +389,10 @@ onUnmounted(() => {
             :state="displayState"
             :pending="actionPending"
             :confirming="endConfirming"
+            :delete-confirming="deleteConfirming"
+            :delete-pending="deletePending"
             @end="endBroadcast"
+            @delete="requestDelete"
           />
           <p v-if="endConfirming" class="text-red mt-2 text-[11.5px]" role="alert">
             한 번 더 누르면 방송이 종료돼요. 되돌릴 수 없습니다.
