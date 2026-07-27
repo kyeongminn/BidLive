@@ -28,6 +28,8 @@ import type {
   ViewerCountData,
   ModerationWarningData,
   ChatMutedData,
+  QuestionAddedData,
+  QuestionRemovedData,
 } from './types'
 
 type LiveStore = ReturnType<typeof useLiveStore>
@@ -215,6 +217,38 @@ export function dispatchChatTopic(store: LiveStore, event: RawEvent): void {
 /** VIEWER_COUNT — 활성 STOMP 세션 수(고유 사용자 아님, 멀티탭이면 중복) */
 export function handleViewerCount(store: LiveStore, data: ViewerCountData): void {
   store.viewerCount = data.viewerCount
+}
+
+// ─────────────────────────────────────────────────────────────
+// 질문 큐 토픽  /topic/auctions/{auctionId}/questions  (CHAT-06)
+// ─────────────────────────────────────────────────────────────
+
+/** 질문 추가 — 콘솔 큐에 실시간 반영. questionId는 소켓이 Id(number)로 주므로 String()으로 정규화(REST ULID와 매칭). */
+function handleQuestionAdded(store: LiveStore, data: QuestionAddedData): void {
+  const questionId = String(data.questionId)
+  // 재접속·에코로 같은 질문이 다시 와도 중복 추가하지 않는다(REST 시드와도 겹칠 수 있음).
+  if (store.questions.some((q) => q.questionId === questionId)) return
+  store.questions = [
+    ...store.questions,
+    { questionId, nickname: data.senderNickname ?? '(알 수 없음)', content: data.content },
+  ]
+}
+
+/** 질문 제거 — 답변 완료(RESOLVED)·검열 FILTERED 등으로 큐에서 빠진다. */
+function handleQuestionRemoved(store: LiveStore, data: QuestionRemovedData): void {
+  const questionId = String(data.questionId)
+  store.questions = store.questions.filter((q) => q.questionId !== questionId)
+}
+
+/** 질문 큐 토픽 라우팅 (CHAT-06). 콘솔 큐 UI는 FE1이 store.questions를 읽어 그린다. */
+export function dispatchQuestionTopic(store: LiveStore, event: RawEvent): void {
+  if (event.type === 'QUESTION_ADDED') {
+    return handleQuestionAdded(store, event.data as QuestionAddedData)
+  }
+  if (event.type === 'QUESTION_REMOVED') {
+    return handleQuestionRemoved(store, event.data as QuestionRemovedData)
+  }
+  console.warn('[live/socket] 미정의 질문 토픽 이벤트 무시:', event.type)
 }
 
 // ─────────────────────────────────────────────────────────────

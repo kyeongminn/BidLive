@@ -195,10 +195,9 @@ const {
 
 // ── CHAT-06 질문 큐 ──
 //
-// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고,
-// 조회는 PENDING만 돌려준다. 실시간 추가·제거(WS 「질문 큐 수신」) 배선은 후속이다.
+// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고, 조회는 PENDING만 돌려준다.
+// REST로 시드한 뒤 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다 — 단일 소스는 live.questions(S15P11A704-364).
 
-const questionItems = ref<QuestionQueueItem[]>([])
 const questionError = ref<string | null>(null)
 /** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
 const resolvingQuestionIds = ref<string[]>([])
@@ -217,7 +216,15 @@ async function loadQuestions() {
       if (!result.hasNext || result.nextCursor === null) break
       cursor = result.nextCursor
     }
-    questionItems.value = items
+    // 스토어를 시드한다(단일 소스). 소켓이 이미 추가한 항목이 있으면 dedupe해 유지 — 시드가 델타를 덮지 않게.
+    const seeded = items.map((i) => ({
+      questionId: i.questionId,
+      nickname: i.nickname,
+      content: i.content,
+    }))
+    const seededIds = new Set(seeded.map((q) => q.questionId))
+    const socketOnly = live.questions.filter((q) => !seededIds.has(q.questionId))
+    live.questions = [...seeded, ...socketOnly]
   } catch (error) {
     const apiError = toApiError(error)
     // 호스트가 아니면 질문 큐부터 막힌다 — 콘솔 전체를 안내 화면으로 바꾼다
@@ -238,12 +245,12 @@ async function markAnswered(questionId: string) {
   resolvingQuestionIds.value = [...resolvingQuestionIds.value, questionId]
   try {
     await resolveQuestion(auctionId.value, questionId)
-    questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+    live.questions = live.questions.filter((item) => item.questionId !== questionId)
   } catch (error) {
     const apiError = toApiError(error)
     // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
     if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) {
-      questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+      live.questions = live.questions.filter((item) => item.questionId !== questionId)
       return
     }
     questionError.value = apiError.message
@@ -392,7 +399,7 @@ onUnmounted(() => {
           <p v-if="deleteError" class="text-red mt-2 text-[12px]" role="alert">{{ deleteError }}</p>
 
           <QuestionQueue
-            :items="questionItems"
+            :items="live.questions"
             :resolving-ids="resolvingQuestionIds"
             @answer="markAnswered"
           />

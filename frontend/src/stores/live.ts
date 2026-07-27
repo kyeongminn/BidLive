@@ -55,6 +55,17 @@ export interface ChatMessage {
   createdAt: string
 }
 
+/**
+ * 질문 큐 항목 (CHAT-06). QuestionQueue.vue(FE1 콘솔)가 쓰는 필드만 담는다 —
+ * REST(QuestionQueueItem: memberId·createdAt 포함)와 소켓(QUESTION_ADDED: senderNickname)의 공통 부분집합.
+ */
+export interface QuestionItem {
+  /** ULID 문자열. 소켓 이벤트는 questionId가 Id(number)로 와서 핸들러가 String()으로 정규화한다(형 불일치 방어). */
+  questionId: string
+  nickname: string
+  content: string
+}
+
 /** 채팅 버퍼 상한 — 오래된 메시지는 버린다(과거 조회는 REST). sendChat·핸들러(handlers.ts)가 공유한다. */
 export const CHAT_KEEP = 200
 
@@ -148,6 +159,10 @@ export const useLiveStore = defineStore('live', {
     mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
     // AI-05 MODERATION_WARNING — 개인 검열 경고. null=경고 없음. 갱신 주체는 handlers.dispatchModeration (S15P11A704-356).
     moderationWarning: null as ModerationWarning | null,
+
+    // ── 질문 큐 (CHAT-06, S15P11A704-364) ──
+    // 콘솔이 REST로 시드하고 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다(handlers.dispatchQuestionTopic).
+    questions: [] as QuestionItem[],
   }),
   actions: {
     /**
