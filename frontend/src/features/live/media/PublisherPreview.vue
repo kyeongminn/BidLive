@@ -8,6 +8,7 @@
 // ⚠️ SDK(값)는 동적 import(목 모드/초기 번들에서 제외, 210·208 패턴). 카메라 권한 거부·부재 시 플레이스홀더로 폴백.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { OpenVidu, Publisher } from 'openvidu-browser'
+import { useAuctionSnapshot } from './snapshot'
 
 type PreviewStatus = 'starting' | 'ready' | 'denied'
 const status = ref<PreviewStatus>('starting')
@@ -77,6 +78,14 @@ function stopTracks(): void {
 }
 
 onMounted(startPreview)
+
+// LIVE-06 낙찰 스냅샷 — 낙찰 확정(auctionStatus → 'SETTLED') 시 이 로컬 송출 프레임을 방당 1회 캡처해 올린다.
+// 판매자 측 단일 권위 프레임이라 여기(송출 컴포넌트)에만 배선한다(트리거만 담당, snapshot.ts 참조).
+// 캡처 가능 조건: 프리뷰 준비됨 + 카메라 ON — OFF면 검은 프레임이라 캡처를 건너뛴다(snapshot.ts 리뷰 2).
+useAuctionSnapshot(
+  () => videoRef.value,
+  () => status.value === 'ready' && cameraOn.value,
+)
 
 onUnmounted(() => {
   disposed = true
