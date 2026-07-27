@@ -36,6 +36,39 @@ interface RawEvent {
 let active: { client: Client; roomId: number } | null = null
 
 /**
+ * 자동 재연결 중 보낸 채팅 SEND 대기 큐 (S15P11A704-373).
+ * 끊긴 사이 publishChat이 무동작으로 빠지면 낙관 메시지가 서버로 안 나간 유령이 되므로,
+ * 미연결이면 여기 쌓고 재연결(onConnect)에서 순서대로 flush한다. clientMessageId 멱등이라 재전송이
+ * 중복 저장/렌더를 만들지 않는다. 방 전환·퇴장(disconnectLiveSocket) 시 폐기해 이전 방 메시지가 새 방으로 새지 않게 한다.
+ */
+let chatQueue: ChatSendPayload[] = []
+
+/** 대기 큐 상한 — 장기 단절 중 무한 적재를 막는다. 초과 시 오래된 것부터 버리고 로깅한다(무시된 유실을 감춘 채로 두지 않음). */
+const MAX_CHAT_QUEUE = 50
+
+function enqueueChat(payload: ChatSendPayload): void {
+  chatQueue.push(payload)
+  if (chatQueue.length > MAX_CHAT_QUEUE) {
+    const dropped = chatQueue.splice(0, chatQueue.length - MAX_CHAT_QUEUE)
+    console.warn(
+      `[live/socket] 재연결 대기 채팅 큐 상한(${MAX_CHAT_QUEUE}) 초과 — 오래된 ${dropped.length}건 폐기`,
+    )
+  }
+}
+
+/** 재연결 시 대기 큐를 도착 순서대로 전송한다(onConnect에서 호출, 해당 세션의 client·roomId로) */
+function flushChatQueue(client: Client, roomId: number): void {
+  if (chatQueue.length === 0) return
+  const pending = chatQueue.splice(0)
+  pending.forEach((payload) => {
+    client.publish({
+      destination: `/app/auctions/${roomId}/chat`,
+      body: JSON.stringify(payload),
+    })
+  })
+}
+
+/**
  * RECEIPT 폴백 대기(ms). 브로커가 RECEIPT를 안 돌려주는 구성(예: Spring 내장 심플 브로커)에서
  * 재생이 영구히 안 시작돼 메인 토픽이 버퍼에만 쌓이는 걸 막는다(WS-03, 리뷰 1).
  */
@@ -159,6 +192,10 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
       if (e) handleWsError(e)
     })
 
+    // 재연결 중 쌓인 채팅 SEND를 flush한다(S15P11A704-373). /chat 구독 뒤라 우리 에코를 받아
+    // handleChatMessage가 clientMessageId로 낙관 행을 서버 행으로 교체한다(멱등).
+    flushChatQueue(client, roomId)
+
     // 버퍼를 도착 순서대로 흘려보내고 실시간 모드로 전환한다(스냅샷 실패 폴백 — 버퍼를 잃지 않는다).
     const flushRaw = (): void => {
       const pending = buffer.splice(0)
@@ -237,16 +274,25 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
 /** 퇴장 — 연결을 끊고 정리한다(구독은 deactivate가 함께 정리) */
 export function disconnectLiveSocket(): void {
   if (!active) return
+  // 방 전환·퇴장 — 이전 방으로 갈 대기 채팅은 폐기한다(새 방에 누출 금지, S15P11A704-373).
+  chatQueue = []
   void active.client.deactivate()
   active = null
 }
 
-/** 채팅 SEND (CHAT-01·06). 미연결(목 모드)이면 무동작 — 낙관 반영만 남는다 */
+/**
+ * 채팅 SEND (CHAT-01·06). 연결돼 있으면 즉시 전송, 자동 재연결 중이면 큐에 쌓아 재연결 시 flush한다(S15P11A704-373).
+ * active가 없으면(목 모드 등 전송 대상 서버 없음) 무동작 — 낙관 반영만 남는다.
+ */
 export function publishChat(payload: ChatSendPayload): void {
-  // 자동 재연결 중엔 active는 있지만 미연결이라 stompjs publish()가 throw한다 — connected까지 확인한다.
-  // (끊긴 사이 메시지 재전송 큐는 후속 범위) 낙관 반영은 store.sendChat이 이미 했으므로 여기선 무동작.
   const current = active
-  if (!current?.client.connected) return
+  if (!current) return
+  // 자동 재연결 중엔 active는 있지만 미연결이라 stompjs publish()가 throw한다 — connected일 때만 즉시 전송하고,
+  // 아니면 큐잉해 유실을 막는다(clientMessageId 멱등이라 재전송이 중복을 만들지 않음).
+  if (!current.client.connected) {
+    enqueueChat(payload)
+    return
+  }
   current.client.publish({
     destination: `/app/auctions/${current.roomId}/chat`,
     body: JSON.stringify(payload),
