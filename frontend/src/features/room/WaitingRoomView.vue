@@ -275,12 +275,17 @@ onUnmounted(() => {
   transitionTimer = null
   subscription?.unsubscribe()
   subscription = null
-  // 라이브로 넘어가는 중이면 연결·상태를 유지한다 — 실 모드에선 라이브 화면이 이 STOMP 연결을 그대로 이어받고
-  // (299 전환 후), endsAt도 전환의 근거라 지우면 안 된다. 방을 떠나는 경우에만 실 연결을 끊고 초기화한다.
-  if (!transitioning.value) {
-    if (!isMockApi()) void live.disconnect()
-    live.$reset()
+
+  if (!isMockApi()) {
+    // 실 모드: 전환·이탈 어느 경로든 이 화면이 연 STOMP 연결을 직접 닫는다 — 연결을 라이브와 나눠 갖지 않아
+    // 누수(재연결 루프·$reset된 스토어로의 dispatch)를 만들지 않는다(리뷰 1). 라이브는 자기 연결을 새로 연다(299).
+    // 이탈이면 소켓 종료(disconnect 완료) 후 $reset해 경합을 없앤다(리뷰 2). 전환이면 endsAt 핸드오프를 위해 상태를 남긴다.
+    if (transitioning.value) void live.disconnect()
+    else void live.disconnect().then(() => live.$reset())
+    return
   }
+  // 목 모드: 소켓이 없다. 방을 떠날 때만 초기화한다(전환 중엔 endsAt 핸드오프를 위해 상태 유지).
+  if (!transitioning.value) live.$reset()
 })
 
 function goToList() {
