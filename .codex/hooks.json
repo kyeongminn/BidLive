@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "pwsh -NoProfile -File \"$(git rev-parse --show-toplevel)/.codex/hooks/on-stop.ps1\"",
-            "commandWindows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"$root = (git rev-parse --show-toplevel).Trim(); & (Join-Path $root '.codex/hooks/on-stop.ps1')\"",
+            "commandWindows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\.codex\\hooks\\on-stop.ps1",
             "timeout": 30,
             "statusMessage": "Spring Boot 오류 로그 확인 중"
           }
