@@ -6,7 +6,7 @@
 
 import type { BidResult } from '@/features/bid/api'
 import type { PredictionResult } from '@/features/prediction/api'
-import type { RealtimeState } from '@/features/bid/realtimeState'
+import type { RealtimeState } from '@/features/live/socket/realtimeState'
 
 /** 네트워크 왕복 흉내 — 제출 중 상태(pending)가 화면에서 보이게 하는 최소 지연 */
 function delay(ms: number): Promise<void> {

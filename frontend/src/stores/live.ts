@@ -8,7 +8,7 @@ import { isMockApi } from '@/shared/api/mock'
 // 오너: FE2 — 소켓(STOMP) 이벤트로 갱신되는 라이브 상태.
 //
 // state 모양은 FE1·FE2 합의(docs/03-역할-경계-합의.md §3)를 단일 소스로 하고, WS-03 스냅샷
-// (features/bid/realtimeState.ts)·소켓 이벤트(features/live/socket/types.ts)가 실어오는 값을 담는다.
+// (features/live/socket/realtimeState.ts)·소켓 이벤트(features/live/socket/types.ts)가 실어오는 값을 담는다.
 // FE1 화면(입찰·예측 패널·타이머·결과)도 구독하므로 state·action 시그니처 변경은
 // 반드시 상호 공유 후 진행한다(AGENTS.md 규칙 4).
 //

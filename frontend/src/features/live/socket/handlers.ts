@@ -10,7 +10,7 @@
 
 import type { useLiveStore } from '@/stores/live'
 import { CHAT_KEEP, type ChatMessage } from '@/stores/live'
-import type { RealtimeState } from '@/features/bid/realtimeState'
+import type { RealtimeState } from './realtimeState'
 import { toEpochMs } from '@/shared/api/types'
 import type {
   TimeSyncData,
