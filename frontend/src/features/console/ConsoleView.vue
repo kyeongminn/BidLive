@@ -3,7 +3,7 @@
 // 대기(시작 전)와 라이브(진행 중)를 한 라우트가 겸한다. 종료는 결과(/result)·유찰(/nosale)이 받는다.
 //
 // 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
 import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
@@ -14,6 +14,8 @@ import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
+// 답변 완료로 큐에서 먼저 지운 질문을 소켓 핸들러에 알려, QUESTION_REMOVED 에코의 헛경고를 막는다(S15P11A704-364, FE2 제공).
+import { expectQuestionRemoval } from '@/features/live/socket/handlers'
 import { useRoomDelete } from '@/features/room/useRoomDelete'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
@@ -195,10 +197,9 @@ const {
 
 // ── CHAT-06 질문 큐 ──
 //
-// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고,
-// 조회는 PENDING만 돌려준다. 실시간 추가·제거(WS 「질문 큐 수신」) 배선은 후속이다.
+// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고, 조회는 PENDING만 돌려준다.
+// REST로 시드한 뒤 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다 — 단일 소스는 live.questions(S15P11A704-364).
 
-const questionItems = ref<QuestionQueueItem[]>([])
 const questionError = ref<string | null>(null)
 /** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
 const resolvingQuestionIds = ref<string[]>([])
@@ -217,7 +218,15 @@ async function loadQuestions() {
       if (!result.hasNext || result.nextCursor === null) break
       cursor = result.nextCursor
     }
-    questionItems.value = items
+    // 스토어를 시드한다(단일 소스). 소켓이 이미 추가한 항목이 있으면 dedupe해 유지 — 시드가 델타를 덮지 않게.
+    const seeded = items.map((i) => ({
+      questionId: i.questionId,
+      nickname: i.nickname,
+      content: i.content,
+    }))
+    const seededIds = new Set(seeded.map((q) => q.questionId))
+    const socketOnly = live.questions.filter((q) => !seededIds.has(q.questionId))
+    live.questions = [...seeded, ...socketOnly]
   } catch (error) {
     const apiError = toApiError(error)
     // 호스트가 아니면 질문 큐부터 막힌다 — 콘솔 전체를 안내 화면으로 바꾼다
@@ -238,12 +247,14 @@ async function markAnswered(questionId: string) {
   resolvingQuestionIds.value = [...resolvingQuestionIds.value, questionId]
   try {
     await resolveQuestion(auctionId.value, questionId)
-    questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+    expectQuestionRemoval(questionId) // 서버 QUESTION_REMOVED 에코가 "이미 없음" 헛경고를 울리지 않게(리뷰 nit)
+    live.questions = live.questions.filter((item) => item.questionId !== questionId)
   } catch (error) {
     const apiError = toApiError(error)
     // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
     if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) {
-      questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+      expectQuestionRemoval(questionId)
+      live.questions = live.questions.filter((item) => item.questionId !== questionId)
       return
     }
     questionError.value = apiError.message
@@ -251,6 +262,16 @@ async function markAnswered(questionId: string) {
     resolvingQuestionIds.value = resolvingQuestionIds.value.filter((id) => id !== questionId)
   }
 }
+
+// 재연결 시 질문 큐 재시드 — /questions 구독은 onConnect마다 다시 걸리지만 REST 시드는 마운트 1회뿐이라,
+// 끊긴 사이 놓친 QUESTION_ADDED/REMOVED 구간이 영영 빈다(메인 토픽의 스냅샷 재생 같은 장치가 질문 큐엔 없음, 리뷰 1).
+// 시드가 dedupe 병합이라 재실행이 안전하다. 'reconnecting'→'connected' 전이에만 걸어 첫 연결의 중복 로드를 피한다.
+watch(
+  () => live.connectionStatus,
+  (status, prev) => {
+    if (status === 'connected' && prev === 'reconnecting') void loadQuestions()
+  },
+)
 
 /** 마운트가 끝나기 전에 화면을 떠났는지. 그 경우 뒤늦게 붙은 연결을 되돌려야 한다 */
 let cancelled = false
@@ -392,7 +413,7 @@ onUnmounted(() => {
           <p v-if="deleteError" class="text-red mt-2 text-[12px]" role="alert">{{ deleteError }}</p>
 
           <QuestionQueue
-            :items="questionItems"
+            :items="live.questions"
             :resolving-ids="resolvingQuestionIds"
             @answer="markAnswered"
           />

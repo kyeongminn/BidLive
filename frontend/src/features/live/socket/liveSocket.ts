@@ -21,6 +21,7 @@ import {
   dispatchAuctionTopic,
   dispatchChatTopic,
   dispatchModeration,
+  dispatchQuestionTopic,
   handleViewerCount,
 } from './handlers'
 
@@ -143,6 +144,11 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
     client.subscribe(`${base}/viewers`, (m) => {
       const e = parse(m)
       if (e?.type === 'VIEWER_COUNT') handleViewerCount(store, e.data as ViewerCountData)
+    })
+    // 질문 큐(CHAT-06) — QUESTION_ADDED/REMOVED로 콘솔 큐 실시간 유지(S15P11A704-364). 추가/멱등이라 버퍼링 대상 아님.
+    client.subscribe(`${base}/questions`, (m) => {
+      const e = parse(m)
+      if (e) dispatchQuestionTopic(store, e)
     })
     client.subscribe('/user/queue/moderation', (m) => {
       const e = parse(m)
