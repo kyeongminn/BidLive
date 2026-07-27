@@ -8,18 +8,46 @@
 // 조회는 `MyPageView`가 한다 — 탭 배지(`todoN`)가 **탭을 열지 않아도** 개수를 보여야 해서,
 // 이 패널이 자체 조회하면 배지가 늦게 뜬다. 여기서는 받은 것을 그리기만 한다.
 //
-// ⚠️ `actionPath`(`/deals/300/address` 등)에 대응하는 FE 라우트가 아직 없다.
-//    링크로 걸면 404라서 이번에는 문구만 보여준다 — 이동은 거래 화면이 생길 때 붙인다.
+// 액션은 `actionPath`가 아니라 **`actionCode`로 분기**한다(S15P11A704-337) — 와이어프레임에 거래 화면이
+// 없어서 대응 라우트를 만들지 않았다. 배송지는 모달, 발송·수령은 확인 전이다. 처리는 `useDealAction`이
+// 화면(`MyPageView`)에서 하고, 이 패널은 눌린 대상만 올려보낸다.
 import { computed } from 'vue'
 import type { DealTodo } from '@/shared/api/deals'
+import type { DealActionTarget } from '@/features/deal/useDealAction'
 import { dealStatusLabel } from '@/shared/lib/dealStatus'
 import { formatPoint } from '@/shared/lib/point'
+import type { Id } from '@/shared/api/types'
 
 const props = defineProps<{
   items: DealTodo[]
   pending: boolean
   loadError: string | null
+  /** 수령 확인 「한 번 더 눌러」 단계에 들어간 거래 */
+  confirmingDealId: Id | null
+  /** 요청이 나가 있는 거래 — 그 항목만 잠근다 */
+  pendingDealId: Id | null
+  actionError: string | null
+  /** 오류를 어느 줄 밑에 붙일지 */
+  errorDealId: Id | null
 }>()
+
+const emit = defineEmits<{ action: [target: DealActionTarget] }>()
+
+function targetOf(todo: DealTodo): DealActionTarget {
+  return {
+    dealId: todo.dealId,
+    actionCode: todo.actionCode,
+    productTitle: todo.productTitle,
+    finalPrice: todo.finalPrice,
+  }
+}
+
+/** 수령 확인만 2단계다 — 되돌릴 수 없는 지급이라(AGENTS.md 규칙 아님, 티켓 337 판단) */
+function buttonLabel(todo: DealTodo): string {
+  if (props.pendingDealId === todo.dealId) return '처리 중…'
+  if (props.confirmingDealId === todo.dealId) return '한 번 더 눌러 확정'
+  return todo.actionLabel
+}
 
 const isEmpty = computed(() => props.items.length === 0)
 
@@ -72,13 +100,20 @@ function autoConfirmNote(todo: DealTodo): string {
             </p>
           </div>
 
-          <!-- 서버가 준 문구를 그대로 쓴다. 이동 경로는 거래 화면이 생길 때 연결한다 -->
-          <span
-            class="bg-terra text-on-dark flex-none rounded-full px-3 py-1.5 text-[11.5px] font-semibold"
+          <!-- 문구는 서버가 준 것을 그대로 쓴다. 확인 단계·진행 중일 때만 화면이 바꿔 말한다 -->
+          <button
+            type="button"
+            class="bg-terra text-on-dark hover:bg-terra-d flex-none rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+            :disabled="pendingDealId !== null"
+            @click="emit('action', targetOf(todo))"
           >
-            {{ todo.actionLabel }}
-          </span>
+            {{ buttonLabel(todo) }}
+          </button>
         </div>
+
+        <p v-if="errorDealId === todo.dealId" class="text-red mt-2 text-[11.5px]" role="alert">
+          {{ actionError }}
+        </p>
 
         <div class="border-line mt-3 flex items-center justify-between border-t pt-2.5 text-[12px]">
           <span class="text-faint">{{ dealStatusLabel(todo.dealStatus) }}</span>

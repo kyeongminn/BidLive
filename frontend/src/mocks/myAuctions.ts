@@ -190,3 +190,20 @@ export const mockParticipatedAuctions: ParticipatedAuction[] = [
     endedAt: iso(4 * day),
   },
 ]
+
+/**
+ * 목 전이 반영 — 거래 액션을 마친 건은 낙찰·개최 목록에서도 액션이 사라지고 상태가 넘어간다(S15P11A704-337).
+ *
+ * 실 서버라면 「낙찰 받은/개최한 경매 조회」가 갱신된 `dealStatus`·`actionRequired`를 돌려주는데,
+ * 목은 정적이라 「지금 할 일」에서만 반영되고 여기는 그대로 남는 비일관이 생긴다.
+ * 같은 화면 안에서 어긋나 보이므로 목에서도 함께 넘긴다.
+ */
+export function clearMockAuctionAction(dealId: number, nextDealStatus: string): void {
+  for (const item of [...mockWonAuctions, ...mockHostedAuctions]) {
+    if (item.dealId !== dealId) continue
+    item.actionRequired = false
+    item.actionCode = null
+    item.actionLabel = null
+    item.dealStatus = nextDealStatus
+  }
+}
