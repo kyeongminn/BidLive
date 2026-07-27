@@ -3,16 +3,26 @@ package com.ssafy.bidlive.common.config;
 import com.ssafy.bidlive.auth.infrastructure.oauth2.KakaoOAuth2AuthenticationFailureHandler;
 import com.ssafy.bidlive.auth.infrastructure.oauth2.KakaoOAuth2AuthenticationSuccessHandler;
 import com.ssafy.bidlive.auth.infrastructure.oauth2.OAuth2CallbackProperties;
+import com.ssafy.bidlive.common.security.JwtProperties;
+import java.net.URI;
+import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
-@EnableConfigurationProperties(OAuth2CallbackProperties.class)
+@EnableConfigurationProperties({
+	OAuth2CallbackProperties.class,
+	JwtProperties.class
+})
 public class SecurityConfig {
 
 	@Bean
@@ -25,9 +35,14 @@ public class SecurityConfig {
 			.authorizeHttpRequests(authorize -> authorize
 				.requestMatchers(
 					"/oauth2/authorization/kakao",
-					"/login/oauth2/code/kakao"
+					"/login/oauth2/code/kakao",
+					"/api/v1/auth/oauth2/token"
 				).permitAll()
 				.anyRequest().permitAll()
+			)
+			.cors(Customizer.withDefaults())
+			.csrf(csrf -> csrf
+				.ignoringRequestMatchers("/api/v1/auth/oauth2/token")
 			)
 			.formLogin(AbstractHttpConfigurer::disable)
 			.httpBasic(AbstractHttpConfigurer::disable)
@@ -40,5 +55,23 @@ public class SecurityConfig {
 			);
 
 		return http.build();
+	}
+
+	@Bean
+	CorsConfigurationSource corsConfigurationSource(
+		OAuth2CallbackProperties oauth2Properties
+	) {
+		URI callbackUri = oauth2Properties.frontendCallbackUri();
+		String frontendOrigin = callbackUri.getScheme() + "://" + callbackUri.getAuthority();
+
+		CorsConfiguration configuration = new CorsConfiguration();
+		configuration.setAllowedOrigins(List.of(frontendOrigin));
+		configuration.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+		configuration.setAllowCredentials(true);
+
+		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+		source.registerCorsConfiguration("/api/**", configuration);
+		return source;
 	}
 }

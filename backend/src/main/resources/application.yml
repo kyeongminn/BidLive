@@ -39,3 +39,8 @@ app:
   oauth2:
     frontend-callback-uri: "${FRONTEND_OAUTH_CALLBACK_URI:http://localhost:5173/oauth/callback}"
     login-code-ttl: "${OAUTH_LOGIN_CODE_TTL:2m}"
+  jwt:
+    issuer: "${JWT_ISSUER:bidlive}"
+    secret-base64: "${JWT_SECRET_BASE64}"
+    access-token-ttl: "${JWT_ACCESS_TOKEN_TTL:30m}"
+    refresh-token-ttl: "${JWT_REFRESH_TOKEN_TTL:14d}"

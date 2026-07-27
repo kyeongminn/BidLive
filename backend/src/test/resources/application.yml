@@ -32,3 +32,8 @@ app:
   oauth2:
     frontend-callback-uri: http://localhost:5173/oauth/callback
     login-code-ttl: 2m
+  jwt:
+    issuer: bidlive-test
+    secret-base64: dGVzdC1qd3Qtc2VjcmV0LW11c3QtYmUtYXQtbGVhc3QtMzItYnl0ZXMtbG9uZw==
+    access-token-ttl: 30m
+    refresh-token-ttl: 14d
