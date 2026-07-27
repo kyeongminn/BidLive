@@ -14,6 +14,8 @@ import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
+// 답변 완료로 큐에서 먼저 지운 질문을 소켓 핸들러에 알려, QUESTION_REMOVED 에코의 헛경고를 막는다(S15P11A704-364, FE2 제공).
+import { expectQuestionRemoval } from '@/features/live/socket/handlers'
 import { useRoomDelete } from '@/features/room/useRoomDelete'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
@@ -245,11 +247,13 @@ async function markAnswered(questionId: string) {
   resolvingQuestionIds.value = [...resolvingQuestionIds.value, questionId]
   try {
     await resolveQuestion(auctionId.value, questionId)
+    expectQuestionRemoval(questionId) // 서버 QUESTION_REMOVED 에코가 "이미 없음" 헛경고를 울리지 않게(리뷰 nit)
     live.questions = live.questions.filter((item) => item.questionId !== questionId)
   } catch (error) {
     const apiError = toApiError(error)
     // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
     if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) {
+      expectQuestionRemoval(questionId)
       live.questions = live.questions.filter((item) => item.questionId !== questionId)
       return
     }
