@@ -5,23 +5,36 @@
 // 목 모드: OpenVidu 서버가 없으므로 연결하지 않고 플레이스홀더만 보여준다(현재 데모 경로).
 // 슬롯 부모(스테이지)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/03 §4, docs/02). 스테이지는 다크라 on-dark 토큰만.
 //
+// 네트워크 대응 (LIVE-04, S15P11A704-213): 자동 재연결(reconnecting/reconnected/sessionDisconnected) 상태 처리 +
+// 네트워크 품질(networkQualityLevelChanged) 배지. 시청자 측 해상도는 WebRTC/SFU가 대역폭에 맞춰 자동 조절한다.
+//
 // ⚠️ OpenVidu 서버가 아직 없어 실 연결은 미검증이다 — 실 모드 경로는 BE·미디어 서버 준비 후 검증한다.
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 // 값(OpenVidu)은 connect()에서 동적 import한다 — SDK가 ~200KB라 목 모드 번들에 딸려 들어가지 않게(208과 같은 패턴).
 // 타입만 정적 import(런타임 코드 아님).
-import type { OpenVidu, Session, StreamEvent } from 'openvidu-browser'
+import type {
+  OpenVidu,
+  Session,
+  StreamEvent,
+  SessionDisconnectedEvent,
+  NetworkQualityLevelChangedEvent,
+} from 'openvidu-browser'
 import { isMockApi } from '@/shared/api/mock'
 import { issueSubscriberToken } from './api'
 
 const props = defineProps<{ roomId: number }>()
 
-type StageStatus = 'connecting' | 'live' | 'no-publisher' | 'error' | 'mock'
+type StageStatus = 'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'error' | 'mock'
 const status = ref<StageStatus>('connecting')
+// 네트워크 품질 저하(LIVE-04) — networkQualityLevelChanged로 갱신, 라이브 중 배지로 표시
+const networkUnstable = ref(false)
 
 const videoRef = ref<HTMLVideoElement | null>(null)
 // SDK 객체는 반응형이 아니다(스트림 핸들·소켓을 품고 있어 reactive로 감싸면 안 된다)
 let ov: OpenVidu | null = null
 let session: Session | null = null
+// 스트림 수신 여부 — 재연결 복귀 지점 판정 + 남길 프레임 유무로 오버레이/배지를 가른다(반응형, 리뷰 5)
+const hasStream = ref(false)
 // 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
 let disposed = false
 
@@ -33,6 +46,9 @@ const overlayText = computed(() => {
       return '판매자가 아직 송출을 시작하지 않았어요'
     case 'error':
       return '영상 연결에 실패했어요'
+    case 'reconnecting':
+      // 남길 프레임이 없을 때만 이 오버레이가 뜬다 — 프레임 유지 시엔 상단 배지로 처리(리뷰 5)
+      return '네트워크가 불안정해요 — 재연결 중…'
     case 'mock':
       return '목 모드 — 실 미디어 서버 연결 시 영상이 표시돼요'
     default:
@@ -43,6 +59,8 @@ const overlayText = computed(() => {
 async function connect(): Promise<void> {
   session?.disconnect() // 재시도 시 직전 세션(실패 세션의 핸들러 포함)을 정리한다(리뷰 1)
   session = null
+  hasStream.value = false
+  networkUnstable.value = false
   status.value = 'connecting'
   try {
     const { token } = await issueSubscriberToken(props.roomId)
@@ -56,14 +74,42 @@ async function connect(): Promise<void> {
       // 판매자 스트림 수신 → 내가 제어하는 <video>에 붙인다(스타일·object-fit 통제 위해 addVideoElement 방식)
       const subscriber = session!.subscribe((event as StreamEvent).stream, undefined)
       if (videoRef.value) subscriber.addVideoElement(videoRef.value)
+      hasStream.value = true
       status.value = 'live'
     })
-    session.on('streamDestroyed', () => {
+    session.on('streamDestroyed', (event) => {
+      // 내 회선 끊김으로 인한 소멸은 재연결 경로다 — 상태·hasStream을 유지한다(reconnecting을 덮지 않게, 리뷰 4)
+      if ((event as StreamEvent).reason === 'networkDisconnect') return
+      hasStream.value = false
       status.value = 'no-publisher'
     })
+
+    // ── 네트워크 대응 (LIVE-04) ──
+    // 일시 끊김: SDK가 자동 재연결한다. 마지막 프레임을 남긴 채 '재연결 중' 배지만 띄운다.
     session.on('reconnecting', () => {
-      status.value = 'connecting'
+      status.value = 'reconnecting'
     })
+    session.on('reconnected', () => {
+      networkUnstable.value = false
+      status.value = hasStream.value ? 'live' : 'no-publisher'
+    })
+    // 자동 재연결이 최종 실패(networkDisconnect)하면 에러로. 우리가 끊은 정상 종료는 무시한다.
+    session.on('sessionDisconnected', (event) => {
+      if (!disposed && (event as SessionDisconnectedEvent).reason === 'networkDisconnect') {
+        status.value = 'error'
+      }
+    })
+    // 네트워크 품질 저하 표시(해상도는 WebRTC/SFU가 자동 조절). 레벨 1~4 중 2 이하를 불안정으로 본다.
+    // 이벤트는 커넥션별로 발화한다 — 내 커넥션만 본다(판매자/타 커넥션 품질이 내 배지로 뜨지 않게, 리뷰 2).
+    // ⚠️ networkQualityLevelChanged는 OpenVidu PRO·ENTERPRISE 전용이다(설정 토글 아님). CE 서버면 영원히 발화하지
+    //    않아 이 배지 경로는 no-op이 된다(리스너만 등록, 무해). 에디션 확정 후 CE면 배지를 접거나 getStats() 대안을
+    //    별도 티켓으로 잡는다 — 레포에 에디션 근거가 아직 없다(리뷰 3).
+    session.on('networkQualityLevelChanged', (event) => {
+      const e = event as NetworkQualityLevelChangedEvent
+      if (e.connection.connectionId !== session?.connection?.connectionId) return
+      networkUnstable.value = e.newValue <= 2
+    })
+
     session.on('exception', (exception) => {
       console.warn('[live/media] OpenVidu 예외:', exception)
     })
@@ -109,18 +155,48 @@ onUnmounted(() => {
 
 <template>
   <div class="relative h-full w-full overflow-hidden">
-    <!-- 실 스트림 -->
+    <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5) -->
     <video
-      v-show="status === 'live'"
+      v-show="status === 'live' || (status === 'reconnecting' && hasStream)"
       ref="videoRef"
       class="h-full w-full object-cover"
       autoplay
       playsinline
     ></video>
 
-    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위) -->
+    <!-- 재연결 중(프레임 유지 시)·네트워크 불안정 배지 -->
+    <!-- 타이머 칩(LiveLayout top-4, z-[6], FE1 소유)과 겹치지 않게 그 아래로 내린다(리뷰 1) -->
+    <!-- 빨강은 팔레트상 '라이브·입찰' 기능색이라 경고엔 안 쓴다 — 중립 경고 아이콘 사용(리뷰 6) -->
     <div
-      v-if="status !== 'live'"
+      v-if="(status === 'reconnecting' && hasStream) || (networkUnstable && status === 'live')"
+      class="text-on-dark bg-ink/80 absolute top-16 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
+      role="status"
+    >
+      <svg
+        class="h-3.5 w-3.5 flex-none"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path
+          d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+        />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </svg>
+      <span class="truncate">
+        {{
+          status === 'reconnecting' ? '네트워크가 불안정해요 — 재연결 중…' : '네트워크가 불안정해요'
+        }}
+      </span>
+    </div>
+
+    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5) -->
+    <div
+      v-if="status !== 'live' && !(status === 'reconnecting' && hasStream)"
       class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
       role="status"
     >
