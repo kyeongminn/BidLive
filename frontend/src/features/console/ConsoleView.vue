@@ -4,7 +4,7 @@
 //
 // 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
 import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
 import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
@@ -14,16 +14,30 @@ import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
+import { useRoomDelete } from '@/features/room/useRoomDelete'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
 import QuestionQueue from './QuestionQueue.vue'
 
 const route = useRoute()
+const router = useRouter()
 const live = useLiveStore()
 
 const auctionId = computed(() => Number(route.params.id))
 const room = ref<AuctionRoomDetail | null>(null)
 const loadError = ref<string | null>(null)
+
+// RoomEditView.vue가 status !== 'WAITING'일 때 여기로 replace하며 안내 사유를 쿼리로 넘긴다
+// (spec 「라우트·진입·복귀」). 조용히 튕기면 "방 수정" 버튼이 안 먹은 줄 알기 쉬워 한 줄 문구로 보여준다.
+const consoleNotice = ref<string | null>(
+  route.query.notice === 'edit-unavailable'
+    ? '지금은 방을 수정할 수 없어요 · 대기 중일 때만 가능해요'
+    : null,
+)
+if (route.query.notice !== undefined) {
+  const { notice: _notice, ...rest } = route.query
+  void router.replace({ query: rest })
+}
 
 // 목 모드 시연 토글 (와이어프레임 demorow). 실 모드에서는 노출하지 않는다 —
 // 진행 상태는 서버 판정이라 클라이언트가 고르는 값이 아니다.
@@ -170,6 +184,15 @@ async function endBroadcast() {
   }
 }
 
+// ── ROOM-04 방 삭제 (콘솔 두 진입점이 공유) ──
+
+const {
+  confirming: deleteConfirming,
+  pending: deletePending,
+  error: deleteError,
+  requestDelete,
+} = useRoomDelete(() => auctionId.value)
+
 // ── CHAT-06 질문 큐 ──
 //
 // 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고,
@@ -277,6 +300,12 @@ onUnmounted(() => {
     <div v-else class="mx-auto w-full max-w-[1180px]">
       <h1 class="text-ink mb-4.5 text-[28px] font-bold tracking-tight">진행 콘솔</h1>
 
+      <p
+        v-if="consoleNotice"
+        class="bg-slate-tint text-slate-tint-text mb-4 rounded-xl px-4 py-3 text-[13px]"
+      >
+        {{ consoleNotice }}
+      </p>
       <p v-if="loadError" class="text-red mb-4 text-[13px]" role="alert">{{ loadError }}</p>
 
       <div class="grid gap-4 lg:grid-cols-[1fr_320px]">
@@ -337,30 +366,30 @@ onUnmounted(() => {
               >
                 지금 시작하기
               </button>
-              <button
-                type="button"
-                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-                disabled
-                title="준비 중"
+              <RouterLink
+                :to="`/rooms/${auctionId}/edit`"
+                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition"
               >
                 방 수정
-              </button>
+              </RouterLink>
               <button
                 type="button"
-                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-                disabled
-                title="준비 중"
+                class="rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+                :class="deleteConfirming ? 'border-red text-red' : 'border-line text-dim'"
+                :disabled="deletePending"
+                @click="requestDelete"
               >
-                방 삭제
+                {{ deleteConfirming ? '한 번 더 누르면 삭제' : '방 삭제' }}
               </button>
             </div>
             <p class="text-faint mt-2 text-[11.5px]">
               ※ 예정 시각 전에도 시작할 수 있어요 · 시작하면 대기 중인 참여자가 자동으로 넘어와요.
-              방 수정·삭제는 시작 전에만 가능해요 (준비 중)
+              방 수정·삭제는 시작 전에만 가능해요
             </p>
           </div>
 
           <p v-if="actionError" class="text-red mt-3 text-[12px]" role="alert">{{ actionError }}</p>
+          <p v-if="deleteError" class="text-red mt-2 text-[12px]" role="alert">{{ deleteError }}</p>
 
           <QuestionQueue
             :items="questionItems"
@@ -377,7 +406,10 @@ onUnmounted(() => {
             :state="displayState"
             :pending="actionPending"
             :confirming="endConfirming"
+            :delete-confirming="deleteConfirming"
+            :delete-pending="deletePending"
             @end="endBroadcast"
+            @delete="requestDelete"
           />
           <p v-if="endConfirming" class="text-red mt-2 text-[11.5px]" role="alert">
             한 번 더 누르면 방송이 종료돼요. 되돌릴 수 없습니다.
