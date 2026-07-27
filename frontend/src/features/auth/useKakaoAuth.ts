@@ -4,7 +4,7 @@
 // `/onboarding`으로, 아니면 원래 가려던 곳으로 보낸다. 신규/기존 판별은 서버가 카카오 계정 식별자로 한다.
 // 화면이 둘로 갈린 뒤(슬라이스 3) 이 로직이 두 번째로 등장해서 여기로 뽑았다.
 
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { kakaoLoginStartUrl } from '@/shared/api/auth'
 import { isMockApi } from '@/shared/api/mock'
@@ -30,10 +30,28 @@ export function useKakaoAuth() {
 
   const pending = computed(() => auth.authPending)
 
+  /**
+   * bfcache(뒤로가기) 복원 대응 (S15P11A704-302).
+   *
+   * 실 모드 `startKakao`는 `authPending=true`로 버튼을 잠근 뒤 `window.location.assign`으로 카카오로 이탈한다.
+   * 카카오에서 뒤로가기를 하면 이 페이지가 **bfcache에서 통째로 복원**되는데, 이때 자바스크립트 상태가
+   * 얼어붙은 그대로 되살아나(=`onMounted`는 다시 돌지 않는다) `authPending`이 `true`로 남아 버튼이
+   * "카카오 인증 중…"에 영구 잠긴다. bfcache 복원(`event.persisted`)에서만 잠금을 푼다 —
+   * 일반 로드는 스토어가 새로 초기화돼 이미 `false`다.
+   */
+  function handlePageShow(event: PageTransitionEvent) {
+    if (event.persisted && auth.authPending) auth.authPending = false
+  }
+
   onMounted(() => {
+    window.addEventListener('pageshow', handlePageShow)
     // 목 로그인이 "기존 회원" 동의 이력을 만들려면 약관 목록이 먼저 필요하다 — **목 전용** 준비다.
     // 실 모드에서 부르면 토큰 없이 `GET /terms`를 쳐서 401만 받는다(응답의 `agreed`가 회원별 값이라 당연하다).
     if (isMockApi()) void auth.loadTerms()
+  })
+
+  onUnmounted(() => {
+    window.removeEventListener('pageshow', handlePageShow)
   })
 
   async function startKakao() {
