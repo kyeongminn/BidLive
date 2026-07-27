@@ -112,8 +112,21 @@ function goStep2() {
   void router.push({ query: { ...route.query, step: '2' } })
 }
 
+/**
+ * "← 이전"은 `goStep2`가 쌓은 이력을 **되감는다**(`back`). push로 되돌리면 이력이 소비되지 않고
+ * 하나 더 쌓여서, 이 버튼을 누른 뒤 브라우저 뒤로가기를 누르면 2단계로 되돌아간다 —
+ * 1↔2를 오갈수록 개설 화면을 벗어나기 어려워진다. 이 화면이 고치려던 어긋남이 방향만 바뀌어 되살아나는 셈이다.
+ *
+ * 되감을 이력이 없으면(`?step=2` 직접 진입 등) `back()`이 앱 밖으로 나가버리므로 쿼리만 정리한다.
+ * 그 경로는 아래 watch 가드가 이미 1단계로 replace해서 이 함수까지 오지 않지만, 방어로 남긴다.
+ */
 function goStep1() {
-  void router.push({ query: { ...route.query, step: '1' } })
+  const previous = window.history.state?.back
+  if (typeof previous === 'string' && previous.startsWith('/rooms/new')) {
+    router.back()
+    return
+  }
+  void router.replace({ query: { ...route.query, step: '1' } })
 }
 
 /** 쿼리에서 읽은 단계. 알아볼 수 없으면 1단계 */
