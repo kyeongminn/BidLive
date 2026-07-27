@@ -1,7 +1,12 @@
 <script setup lang="ts">
-// 송출 프리뷰 자리 (와이어프레임 console 우측 카드).
-// 실제 OpenVidu 연결·스트림 바인딩은 FE2(`features/live/media/`)가 채운다 — 여기서는 자리와
-// 컨트롤 껍데기만 둔다. 이 파일 자체는 FE1 소유이고 FE2 코드를 수정하지 않는다.
+// 송출 프리뷰 카드 (와이어프레임 console 우측).
+// 프리뷰 본체는 FE2가 `features/live/media/PublisherPreview.vue`로 제공하고 여기서 꽂기만 한다
+// (docs/02 「console 담당」 확정). 상대 소유 컴포넌트라 import만 하고 내부는 수정하지 않는다.
+//
+// ⚠️ 카메라·마이크 토글은 PublisherPreview가 자체적으로 갖고 있다 — 여기서 또 만들지 말 것.
+//    예전에 이 파일에 껍데기 버튼 2개가 disabled로 남아 있었는데, 프리뷰를 꽂으면 중복이라 지웠다.
+import PublisherPreview from '@/features/live/media/PublisherPreview.vue'
+
 defineProps<{
   state: 'wait' | 'live'
   pending: boolean
@@ -17,40 +22,17 @@ const emit = defineEmits<{ end: []; delete: [] }>()
 
 <template>
   <div class="flex h-full flex-col">
-    <!-- FE2 슬롯: 여기에 송출 <video>가 들어온다 -->
-    <div
-      class="bg-stage mb-3 flex h-[150px] items-center justify-center overflow-hidden rounded-xl"
-    >
-      <span
-        class="text-on-dark-dim border-on-dark-dim rounded-lg border border-dashed px-3 py-2 font-mono text-[12px]"
-      >
-        내 송출 미리보기
-      </span>
+    <!-- FE2 제공 프리뷰. 카메라·마이크 토글도 이 컴포넌트 안에 있다 -->
+    <div class="mb-3">
+      <PublisherPreview />
     </div>
 
-    <div class="flex gap-2">
-      <button
-        type="button"
-        class="border-line text-dim flex-1 rounded-lg border py-2.5 text-[13px] transition disabled:cursor-not-allowed disabled:opacity-45"
-        disabled
-        title="준비 중"
-      >
-        카메라
-      </button>
-      <button
-        type="button"
-        class="border-line text-dim flex-1 rounded-lg border py-2.5 text-[13px] transition disabled:cursor-not-allowed disabled:opacity-45"
-        disabled
-        title="준비 중"
-      >
-        마이크
-      </button>
-    </div>
-
-    <!-- 대기일 때만 — 시작 전 점검. 방송이 이미 돌고 있으면 알려줄 이유가 없다 -->
+    <!--
+      대기일 때만 — 시작 전 점검. 방송이 이미 돌고 있으면 알려줄 이유가 없다.
+      ⚠️ 카메라·마이크 항목은 여기 두지 않는다. 하드코딩 ✓라 권한을 거부해도 "연결됨"이 떠서
+         프리뷰가 붙은 지금은 화면이 스스로와 모순된다. 그 두 상태는 PublisherPreview가 진짜로 표시한다.
+    -->
     <ul v-if="state === 'wait'" class="text-dim mt-3 flex flex-col gap-1.5 text-[12px]">
-      <li><span class="text-success">✓</span> 카메라 연결됨</li>
-      <li><span class="text-success">✓</span> 마이크 입력 감지됨</li>
       <li><span class="text-success">✓</span> 상품 정보 등록 완료</li>
     </ul>
 
