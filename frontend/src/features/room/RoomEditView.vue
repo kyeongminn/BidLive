@@ -4,7 +4,7 @@
 // 개설은 1→2단계 마법사지만 수정은 **단일 폼**이다 — PATCH가 부분 수정이라 한 필드만 고치는 게 기본이고,
 // EMPTY_UPDATE_REQUEST를 피하려면 변경분 유무를 한 화면에서 보여줘야 한다 (spec 참조).
 // RoomCreateStep1·Step2는 defineModel 기반 순수 폼 섹션이라 **수정 없이** 재사용한다.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
 import { toApiError } from '@/shared/api/errors'
@@ -76,9 +76,14 @@ function fill(detail: AuctionRoomDetail) {
   }
 }
 
+/** 마운트가 끝나기 전에 화면을 떠났는지. 그 경우 뒤늦게 도착한 응답으로 상태를 쓰지 않는다
+ * (ConsoleView.vue의 `cancelled` 플래그와 같은 패턴 — 커밋 b8d1f56 참조) */
+let cancelled = false
+
 onMounted(async () => {
   try {
     const detail = await getAuctionRoom(auctionId.value)
+    if (cancelled) return
     if (detail.status !== 'WAITING') {
       // 서버도 AUCTION_UPDATE_NOT_ALLOWED로 막지만 화면이 먼저 거른다
       await router.replace(consolePath.value)
@@ -86,10 +91,14 @@ onMounted(async () => {
     }
     fill(detail)
   } catch (caught) {
-    loadError.value = toApiError(caught).message
+    if (!cancelled) loadError.value = toApiError(caught).message
   } finally {
-    loading.value = false
+    if (!cancelled) loading.value = false
   }
+})
+
+onUnmounted(() => {
+  cancelled = true
 })
 
 function cancel() {
