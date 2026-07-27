@@ -9,7 +9,7 @@
 // 명세에 아직 없는 타입(BID-10 SETTLING 등)이 와도 크래시 없이 무시·로깅한다(§6-8).
 
 import type { useLiveStore } from '@/stores/live'
-import { CHAT_KEEP, type ChatMessage } from '@/stores/live'
+import { CHAT_KEEP, MAX_EXTENSIONS, type ChatMessage } from '@/stores/live'
 import type { RealtimeState } from './realtimeState'
 import { toEpochMs } from '@/shared/api/types'
 import type {
@@ -245,6 +245,10 @@ export function applySnapshot(store: LiveStore, snapshot: RealtimeState): void {
   store.auctionStatus = snapshot.auctionStatus
   store.endsAt = toEpochMs(snapshot.endAt)
   store.extensionCount = snapshot.extendCount
+  // 남은 연장 횟수 정합 — 스냅샷은 사용 횟수(extendCount)만 주므로 상한(MAX_EXTENSIONS)에서 유도한다.
+  // AUCTION_EXTENDED는 remainingExtensions를 직접 싣지만(handleAuctionExtended) 스냅샷엔 없어, 재접속 시
+  // remainingExtensions가 null로 남던 갭을 메운다(S15P11A704-301). extendCount>상한이어도 0으로 클램프.
+  store.remainingExtensions = Math.max(0, MAX_EXTENSIONS - snapshot.extendCount)
   store.bidCount = snapshot.bidCount
   store.participantCount = snapshot.bidParticipantCount
   store.viewerCount = snapshot.viewerCount
@@ -256,4 +260,8 @@ export function applySnapshot(store: LiveStore, snapshot: RealtimeState): void {
     ? { messageId: Number(snapshot.pinnedNotice.messageId), content: snapshot.pinnedNotice.content }
     : null
   store.muted = snapshot.amIMuted
+  // mutedUntil 정합 — muted와 어긋나지 않게 함께 복원한다(S15P11A704-301).
+  // 뮤트 아니면 null로 정리(이전 방/세션의 잔존값이 남지 않게). 뮤트면 스냅샷의 해제 시각을 쓰되,
+  // 없으면(FE 가정 필드 미제공) null → ChatPanel이 "일시 제한" 폴백 문구로 표시(규칙 5 — 시각 자체 계산 금지).
+  store.mutedUntil = snapshot.amIMuted ? toEpochMs(snapshot.mutedUntil ?? null) : null
 }

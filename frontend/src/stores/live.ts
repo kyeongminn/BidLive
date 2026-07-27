@@ -58,6 +58,13 @@ export interface ChatMessage {
 /** 채팅 버퍼 상한 — 오래된 메시지는 버린다(과거 조회는 REST). sendChat·핸들러(handlers.ts)가 공유한다. */
 export const CHAT_KEEP = 200
 
+/**
+ * BID-03 방송 연장 상한 (`auction_room.extension_count BETWEEN 0 AND 3`, docs/04 §3.4).
+ * 재접속 스냅샷엔 사용 횟수(extendCount)만 와서 남은 횟수를 이 상한에서 유도한다(handlers.applySnapshot, S15P11A704-301).
+ * 목 피드(liveFeed)도 같은 상수를 공유한다 — 매직넘버가 두 곳에서 어긋나지 않게.
+ */
+export const MAX_EXTENSIONS = 3
+
 // 채팅 SEND 전송 함수 — 실 모드에서 connect()가 STOMP publishChat을 주입하고 disconnect()가 비운다.
 // 목 모드(미주입)에선 null이라 sendChat은 낙관 반영만 한다(전송 대상 서버가 없으므로).
 let chatPublish: ((payload: ChatSendPayload) => void) | null = null
@@ -103,7 +110,7 @@ export const useLiveStore = defineStore('live', {
      */
     serverOffset: null as number | null,
     extensionCount: 0, // 판매자 연장 횟수 (BID-03)
-    remainingExtensions: null as number | null, // 남은 연장 횟수 (스냅샷엔 extendCount만 → 재접속 정합은 후속)
+    remainingExtensions: null as number | null, // 남은 연장 횟수 (스냅샷은 extendCount만 → MAX_EXTENSIONS에서 유도, S15P11A704-301)
 
     // ── 비크리 공개 집계 (규칙 6 — 공개 허용값은 이 둘뿐) ──
     // null = 스냅샷/이벤트 미수신. "0건 0명"을 사실로 렌더하지 않기 위함.

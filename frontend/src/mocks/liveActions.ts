@@ -74,5 +74,6 @@ export async function mockRealtimeState(): Promise<RealtimeState> {
     myParticipationType: 'NONE',
     pinnedNotice: null,
     amIMuted: false,
+    mutedUntil: null, // 뮤트 아님 → null (S15P11A704-301 정합: amIMuted=false면 시각도 null)
   }
 }

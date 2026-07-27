@@ -9,7 +9,7 @@
 // ⚠️ 이벤트 이름·필드는 socket/types.ts(백엔드 명세 사본)를 따른다 — 목에서만 통하는 이름을 만들지 않는다(§6-6).
 //    (구 mocks/bidFeed.ts는 SocketEvent·핸들러 로직을 자체 복사했던 FE1 임시 파일이라, 이 드라이버가 그 자리를 대체한다.)
 
-import type { useLiveStore } from '@/stores/live'
+import { MAX_EXTENSIONS, type useLiveStore } from '@/stores/live'
 import {
   dispatchAuctionTopic,
   dispatchChatTopic,
@@ -140,7 +140,7 @@ export function emitAuctionExtended(store: LiveStore): void {
     data: {
       endAt: toIsoDateTime(endAtMs),
       extensionCount,
-      remainingExtensions: Math.max(0, 3 - extensionCount),
+      remainingExtensions: Math.max(0, MAX_EXTENSIONS - extensionCount),
     },
   })
 }
