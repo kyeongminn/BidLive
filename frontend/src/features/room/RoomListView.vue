@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // ROOM-02 홈 · 방 목록 (FE1) — 상태 탭·카테고리 필터·카드 그리드
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useRoomStore } from '@/stores/room'
 import type { Room, RoomState } from '@/mocks/rooms'
 import RoomCard from './RoomCard.vue'
 
+const route = useRoute()
 const router = useRouter()
 const roomStore = useRoomStore()
 
@@ -19,11 +20,71 @@ const STATE_TABS: { state: RoomState; label: string }[] = [
   { state: 'waiting', label: '대기' },
   { state: 'ended', label: '종료' },
 ]
-const activeState = ref<RoomState>('live')
-
 // 카테고리 칩 ('' = 전체)
 const CATEGORIES = ['전자기기', '취미·수집', '패션·잡화', '생활용품', '도서·음반', '스포츠·레저']
-const activeCategory = ref('')
+
+// ── `?state=`·`?cat=` 딥링크 (S15P11A704-361) ──
+// 필터를 걸어둔 목록을 링크로 공유할 수 있어야 한다(docs/02 「화면 내 상태」).
+// **쿼리가 정본이고 화면 상태는 그 사본이다** — MyPageView의 `?tab=`과 같은 규약.
+// 필터 조작은 `replace`다. 칩을 몇 번 누를 때마다 뒤로가기 이력이 쌓이면 화면을 벗어나기 어려워진다.
+// (개설 화면의 `?step=`만 `push`인데, 거기선 이력 자체가 "← 이전" UI이기 때문이다.)
+const STATE_KEYS = STATE_TABS.map((tab) => tab.state)
+
+function isRoomState(value: unknown): value is RoomState {
+  return typeof value === 'string' && (STATE_KEYS as string[]).includes(value)
+}
+
+function readStateFromQuery(): RoomState {
+  return isRoomState(route.query.state) ? route.query.state : 'live'
+}
+
+function readCategoryFromQuery(): string {
+  const raw = route.query.cat
+  return typeof raw === 'string' && CATEGORIES.includes(raw) ? raw : ''
+}
+
+const activeState = ref<RoomState>(readStateFromQuery())
+const activeCategory = ref(readCategoryFromQuery())
+
+/**
+ * 알아볼 수 없는 값은 URL에서도 정리한다. 화면만 기본값으로 떨어뜨리고 주소를 두면
+ * 공유·새로고침 때마다 같은 어긋남이 반복된다.
+ * 기본값(`state=live`·카테고리 전체)은 쿼리에서 아예 뺀다 — 주소가 짧을수록 공유하기 좋다.
+ */
+function syncQuery() {
+  const next: Record<string, string> = { ...(route.query as Record<string, string>) }
+  if (activeState.value === 'live') delete next.state
+  else next.state = activeState.value
+  if (activeCategory.value === '') delete next.cat
+  else next.cat = activeCategory.value
+
+  const same =
+    next.state === (route.query.state as string | undefined) &&
+    next.cat === (route.query.cat as string | undefined)
+  if (same) return
+  void router.replace({ query: next })
+}
+
+function selectState(state: RoomState) {
+  activeState.value = state
+  syncQuery()
+}
+
+function selectCategory(category: string) {
+  activeCategory.value = category
+  syncQuery()
+}
+
+// 쿼리 → 화면. 뒤로가기·직접 진입이 여기로 들어온다. 진입 시점의 정규화도 겸한다.
+watch(
+  () => [route.query.state, route.query.cat],
+  () => {
+    activeState.value = readStateFromQuery()
+    activeCategory.value = readCategoryFromQuery()
+    syncQuery()
+  },
+  { immediate: true },
+)
 
 const countByState = (state: RoomState) => roomStore.rooms.filter((r) => r.state === state).length
 
@@ -100,7 +161,7 @@ function openRoom(room: Room) {
               ? 'text-ink bg-surface font-semibold shadow-sm'
               : 'text-dim hover:text-ink'
           "
-          @click="activeState = tab.state"
+          @click="selectState(tab.state)"
         >
           {{ tab.label }}
           <span class="tabular-nums">{{ countByState(tab.state) }}</span>
@@ -117,7 +178,7 @@ function openRoom(room: Room) {
               ? 'bg-ink text-cream'
               : 'border-line text-dim hover:bg-cream bg-surface border'
           "
-          @click="activeCategory = ''"
+          @click="selectCategory('')"
         >
           전체
         </button>
@@ -131,7 +192,7 @@ function openRoom(room: Room) {
               ? 'bg-ink text-cream'
               : 'border-line text-dim hover:bg-cream bg-surface border'
           "
-          @click="activeCategory = cat"
+          @click="selectCategory(cat)"
         >
           {{ cat }}
         </button>
