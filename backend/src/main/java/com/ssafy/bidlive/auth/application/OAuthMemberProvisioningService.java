@@ -1,70 +1,82 @@
 package com.ssafy.bidlive.auth.application;
 
-import java.util.List;
-
 import com.ssafy.bidlive.auth.domain.SocialAccount;
-import com.ssafy.bidlive.auth.domain.SocialProvider;
-import com.ssafy.bidlive.auth.infrastructure.persistence.SocialAccountRepository;
-import com.ssafy.bidlive.member.domain.Member;
-import com.ssafy.bidlive.member.infrastructure.persistence.MemberRepository;
-import com.ssafy.bidlive.wallet.domain.Wallet;
-import com.ssafy.bidlive.wallet.domain.WalletType;
-import com.ssafy.bidlive.wallet.infrastructure.persistence.WalletRepository;
-import org.springframework.dao.DataIntegrityViolationException;
+import com.ssafy.bidlive.member.application.OAuthMemberRegistrationService;
+import com.ssafy.bidlive.member.application.OAuthMemberRegistrationService.OAuthMemberRegistration;
+import com.ssafy.bidlive.wallet.application.WalletInitializationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** OAuth 프로필을 기존 회원과 연결하거나 신규 회원과 기본 지갑을 생성한다. */
 @Service
 public class OAuthMemberProvisioningService {
 
-	private final SocialAccountRepository socialAccountRepository;
-	private final MemberRepository memberRepository;
-	private final WalletRepository walletRepository;
+	private final SocialAccountStore socialAccountStore;
+	private final OAuthMemberRegistrationService memberRegistrationService;
+	private final WalletInitializationService walletInitializationService;
 
 	public OAuthMemberProvisioningService(
-		SocialAccountRepository socialAccountRepository,
-		MemberRepository memberRepository,
-		WalletRepository walletRepository
+		SocialAccountStore socialAccountStore,
+		OAuthMemberRegistrationService memberRegistrationService,
+		WalletInitializationService walletInitializationService
 	) {
-		this.socialAccountRepository = socialAccountRepository;
-		this.memberRepository = memberRepository;
-		this.walletRepository = walletRepository;
+		this.socialAccountStore = socialAccountStore;
+		this.memberRegistrationService = memberRegistrationService;
+		this.walletInitializationService = walletInitializationService;
 	}
 
 	@Transactional
-	public OAuthMemberResult findOrCreate(
-		SocialProvider provider,
-		String providerUserId
-	) {
-		return socialAccountRepository.findByProviderAndProviderUserId(provider, providerUserId)
-			.map(SocialAccount::getMember)
-			.map(member -> new OAuthMemberResult(member.getId(), false))
-			.orElseGet(() -> createMember(provider, providerUserId));
+	public OAuthMemberResult findOrCreate(OAuthMemberProfile profile) {
+		validate(profile);
+
+		return socialAccountStore.findMemberId(profile.provider(), profile.providerUserId())
+			.map(this::existingMember)
+			.orElseGet(() -> createMember(profile));
 	}
 
-	private OAuthMemberResult createMember(
-		SocialProvider provider,
-		String providerUserId
-	) {
-		try {
-			Member member = memberRepository.save(Member.createOAuthMember());
-			socialAccountRepository.save(SocialAccount.connect(member, provider, providerUserId));
-			walletRepository.saveAll(List.of(
-				Wallet.empty(member, WalletType.TRADE),
-				Wallet.empty(member, WalletType.BETTING)
-			));
+	private OAuthMemberResult existingMember(Long memberId) {
+		boolean onboardingRequired =
+			memberRegistrationService.isOnboardingRequired(memberId);
+		return new OAuthMemberResult(memberId, false, onboardingRequired);
+	}
 
-			// Flush inside the transaction so unique-constraint failures can be mapped
-			// before the OAuth success handler creates a login code.
-			walletRepository.flush();
-			return new OAuthMemberResult(member.getId(), true);
-		} catch (DataIntegrityViolationException exception) {
-			throw OAuthMemberProvisioningException.socialAccountConflict(exception);
+	private OAuthMemberResult createMember(OAuthMemberProfile profile) {
+		try {
+			OAuthMemberRegistration member = memberRegistrationService.register();
+			socialAccountStore.save(SocialAccount.connect(
+				member.memberId(),
+				profile.provider(),
+				profile.providerUserId(),
+				profile.email(),
+				profile.nickname(),
+				profile.profileImageUrl()
+			));
+			walletInitializationService.initializeFor(member.memberId());
+
+			return new OAuthMemberResult(
+				member.memberId(),
+				true,
+				member.onboardingRequired()
+			);
+		} catch (OAuthMemberProvisioningException exception) {
+			throw exception;
 		} catch (RuntimeException exception) {
 			throw OAuthMemberProvisioningException.memberCreationFailed(exception);
 		}
 	}
 
-	public record OAuthMemberResult(Long memberId, boolean newMember) {
+	private void validate(OAuthMemberProfile profile) {
+		if (profile == null
+			|| !profile.hasRequiredIdentity()
+			|| !profile.fitsPersistenceLimits()) {
+			throw OAuthMemberProvisioningException.profileInsufficient();
+		}
+	}
+
+	public record OAuthMemberResult(
+		Long memberId,
+		boolean isNewMember,
+		boolean onboardingRequired
+	) {
 	}
 }

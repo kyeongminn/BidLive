@@ -20,6 +20,8 @@ import java.time.Duration;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.ssafy.bidlive.auth.application.OneTimeLoginCodeStore;
+import com.ssafy.bidlive.auth.domain.SocialAccount;
+import com.ssafy.bidlive.auth.domain.SocialProvider;
 import com.ssafy.bidlive.auth.infrastructure.persistence.SocialAccountRepository;
 import com.ssafy.bidlive.member.infrastructure.persistence.MemberRepository;
 import com.ssafy.bidlive.wallet.infrastructure.persistence.WalletRepository;
@@ -38,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
+/** 카카오 Callback의 상태 검증, 자동 가입과 프론트 Redirect 흐름을 검증한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
@@ -86,6 +89,13 @@ class KakaoOAuthCallbackIntegrationTest {
 		assertThat(memberRepository.count()).isEqualTo(1);
 		assertThat(socialAccountRepository.count()).isEqualTo(1);
 		assertThat(walletRepository.count()).isEqualTo(2);
+		SocialAccount socialAccount = socialAccountRepository
+			.findByProviderAndProviderUserId(SocialProvider.KAKAO, "987654321")
+			.orElseThrow();
+		assertThat(socialAccount.getEmail()).isEqualTo("member@example.com");
+		assertThat(socialAccount.getProviderNickname()).isEqualTo("카카오 닉네임");
+		assertThat(socialAccount.getProfileImageUrl())
+			.isEqualTo("https://example.com/profile.png");
 		verify(loginCodeStore, times(2)).save(
 			anyString(),
 			anyLong(),
@@ -169,7 +179,16 @@ class KakaoOAuthCallbackIntegrationTest {
 				{"access_token":"kakao-access-token","token_type":"Bearer","expires_in":3600}
 				"""));
 			server.createContext("/v2/user/me", exchange -> respondJson(exchange, """
-				{"id":987654321}
+				{
+				  "id":987654321,
+				  "kakao_account":{
+				    "email":"member@example.com",
+				    "profile":{
+				      "nickname":"카카오 닉네임",
+				      "profile_image_url":"https://example.com/profile.png"
+				    }
+				  }
+				}
 				"""));
 			server.start();
 			return server;
