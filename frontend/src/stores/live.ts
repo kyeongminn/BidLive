@@ -71,6 +71,8 @@ let chatPublish: ((payload: ChatSendPayload) => void) | null = null
 
 // 목 모드에서 connect()가 돌린 목 라이브 피드의 정지 함수. disconnect()가 호출해 타이머를 정리한다.
 let stopMockFeed: (() => void) | null = null
+// 목 모드 전용 — 내 입찰을 집계에 즉시 반영하는 진입점(bumpMyBid). 실 모드는 서버 BID_ACCEPTED가 담당해 null.
+let bumpMockBid: (() => void) | null = null
 
 // 낙관적 렌더용 임시 id — 서버 messageId(양수)와 겹치지 않게 음수로 발급한다.
 // 서버 브로드캐스트 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값으로 교체(승격)한다.
@@ -155,13 +157,16 @@ export const useLiveStore = defineStore('live', {
       // 실 모드는 connectLiveSocket 선두에서 자체 정리하므로 여기선 목 피드·전송함수만 비운다.
       stopMockFeed?.()
       stopMockFeed = null
+      bumpMockBid = null
       chatPublish = null
       this.joinRoom(roomId)
       this.connectionStatus = 'connecting' // 모드 무관 연결 상태 UI (리뷰 3)
       if (isMockApi()) {
         // 목 모드 — 실 WS 서버가 없으므로 목 피드가 스토어를 구동한다. 채팅은 낙관 반영만.
         const { startMockLiveFeed } = await import('@/mocks/liveFeed')
-        stopMockFeed = startMockLiveFeed(this)
+        const feed = startMockLiveFeed(this)
+        stopMockFeed = feed.stop
+        bumpMockBid = feed.bump
         this.connectionStatus = 'connected'
       } else {
         const socket = await import('@/features/live/socket/liveSocket')
@@ -188,9 +193,18 @@ export const useLiveStore = defineStore('live', {
       chatPublish = socket.publishChat
     },
 
+    /**
+     * 데모 전용 — 내 입찰을 집계(bidCount)에 즉시 반영한다 (S15P11A704-355 리뷰 3).
+     * 목 모드에선 목 피드의 카운터를 올려 브로드캐스트하고, 실 모드에선 서버 BID_ACCEPTED가 담당하므로 무동작(null).
+     */
+    bumpMyBid(): void {
+      bumpMockBid?.()
+    },
+
     /** 퇴장 — 목 피드/실 연결 중 돌던 쪽을 정리하고 전송 함수를 비운다 */
     async disconnect(): Promise<void> {
       chatPublish = null
+      bumpMockBid = null
       if (isMockApi()) {
         // 목 모드 — 목 번들 순수성 유지를 위해 liveSocket을 import하지 않는다(리뷰 2)
         stopMockFeed?.()

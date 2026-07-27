@@ -20,11 +20,10 @@ import LockNote from '@/shared/ui/LockNote.vue'
 import RevealOverlay from '@/features/result/RevealOverlay.vue'
 import { useRevealState } from '@/features/result/revealState'
 import type { BidResult } from '@/features/bid/api'
-import { mockRealtimeState } from '@/mocks/liveActions'
-import { makeBidAcceptedEvent, startMockBidFeed, type BidAcceptedEvent } from '@/mocks/bidFeed'
 import { asRevealScenario, startMockRevealFeed } from '@/mocks/resultReveal'
 import { isMockApi } from '@/shared/api/mock'
 import LiveStage from '@/features/live/media/LiveStage.vue'
+import ChatPanel from '@/features/chat/ChatPanel.vue'
 import LiveLayout from './LiveLayout.vue'
 
 const route = useRoute()
@@ -46,12 +45,22 @@ const mode = ref<'bid' | 'bet'>('bid')
  * 실소켓·스냅샷이 붙으면 스토어로 올리는 것이 맞다 — 최종 보고 참조.
  */
 const participationType = ref<ParticipationType>('NONE')
+// 실 모드 재접속 스냅샷이 배타 잠금(store.myParticipationType)을 복원하면 로컬 상태에 반영한다(WS-03).
+// (배타 잠금의 스토어 단일화는 별도 과제 — 도크 로직을 건드리지 않고 동기화만 한다.)
+watch(
+  () => live.myParticipationType,
+  (t) => {
+    if (t !== 'NONE') participationType.value = t
+    if (t === 'PREDICTION') prediction.restoreSubmitted()
+  },
+)
 
-// BID_ACCEPTED가 실어 오는 집계값. 이것도 live 스토어에 자리가 없어 화면 로컬이다.
-// 비크리에서 공개 가능한 값은 이 둘뿐이다 — 금액·최고가·순위는 애초에 오지 않는다(규칙 6).
-const bidCount = ref(0)
-const participantCount = ref(0)
-const vibeMessage = ref('')
+// 집계값·Vibe는 이제 live 스토어(핸들러가 갱신)에서 읽는다 — 목은 startMockLiveFeed, 실은 소켓이 공급(S15P11A704-355).
+// 비크리 공개 범위는 건수·참여자 수뿐이다(규칙 6). null(미수신)은 0으로 접지 않고 '—'로 표시한다 —
+// 스토어가 null을 남긴 이유가 "0건 0명"을 사실처럼 렌더하지 않기 위함이다(stores/live.ts, 리뷰 2).
+const bidCount = computed(() => live.bidCount)
+const participantCount = computed(() => live.participantCount)
+const vibeMessage = computed(() => live.vibeFeed[live.vibeFeed.length - 1] ?? '')
 
 const bidLocked = computed(() => participationType.value === 'PREDICTION')
 const predictionLocked = computed(() => participationType.value === 'BID')
@@ -91,58 +100,24 @@ const roomTitle = computed(
   () => currentRoom.value?.title ?? '기계식 키보드 커스텀 풀빌드 (게이트론 저소음 적축)',
 )
 
-let stopFeed: (() => void) | null = null
-
-function applyBidAccepted(event: BidAcceptedEvent) {
-  bidCount.value = event.data.bidCount
-  participantCount.value = event.data.participantCount
-  vibeMessage.value = event.data.vibeMessage
-  // vibeFeed는 live 스토어에 이미 있는 필드다 (BID-04). 화면이 길게 붙들지 않도록 최근 것만 남긴다.
-  live.vibeFeed = [...live.vibeFeed, event.data.vibeMessage].slice(-8)
-}
-
-/**
- * 마감되면 목 입찰 피드를 멈춘다.
- * 도메인상 마감 뒤 입찰이 들어올 수 없을뿐더러, `bidCount`가 계속 갱신되면
- * 오버레이의 집계 카운트업이 갱신될 때마다 0부터 다시 올라가 연출 내내 숫자가 튄다.
- */
+// 마감·낙찰 공개(reveal)가 시작되면 **목** 라이브 피드를 멈춘다 — 목 피드는 자체로 멈추지 않아 연출 뒤에서
+// 집계가 계속 올라 오버레이 카운트업이 튄다. 실 모드는 서버가 마감 후 BID_ACCEPTED를 멈추므로 불필요하고,
+// 오히려 여기서 끊으면 정산 브로드캐스트를 못 받으니 isMockApi 가드를 건다(리뷰 4). disconnect는 상태를 지우지 않아 채팅 표시는 유지.
 watch(auctionEnded, (ended) => {
-  if (!ended) return
-  stopFeed?.()
-  stopFeed = null
+  if (ended && isMockApi()) void live.disconnect()
 })
 
-onMounted(async () => {
+onMounted(() => {
   if (!wallet.loaded) wallet.loadWallet()
   if (!room.loaded) room.loadRooms()
 
-  // WS-03 재접속 스냅샷 — 잠금 상태·내 입찰가·집계값을 서버 권위로 복원한다.
-  // TODO: FE2 실소켓 연결 시 SUBSCRIBE(receipt) → 스냅샷 → 버퍼 재생 절차 안으로 옮긴다.
-  const snapshot = await mockRealtimeState()
-  participationType.value = snapshot.myParticipationType
-  bidCount.value = snapshot.bidCount
-  participantCount.value = snapshot.bidParticipantCount
-  if (snapshot.myParticipationType === 'PREDICTION') prediction.restoreSubmitted()
+  // 라이브 소스 연결 (S15P11A704-355 / 208) — 모드 인식 단일 진입점.
+  //   목: startMockLiveFeed(집계·채팅·시청자·타이머를 실 핸들러로 흘림)
+  //   실: connectLiveSocket(토픽 구독 + WS-03 스냅샷 복원 + 채팅 SEND 주입)
+  // 이로써 집계·Vibe·채팅·시청자 수·잠금 복원이 모두 live 스토어를 단일 소스로 흐른다.
+  void live.connect(auctionId.value)
 
-  // endsAt은 서버 권위 마감 시각이다 — 클라이언트가 남은 시간을 자체 계산하지 않는다 (규칙 5).
-  live.$patch({
-    roomId: auctionId.value || null,
-    endsAt: new Date(snapshot.endAt).getTime(),
-    serverOffset: 0,
-    extensionCount: snapshot.extendCount,
-    myBid: snapshot.myBidAmount,
-    viewerCount: snapshot.viewerCount, // LIVE-03 시청자 수 — 스냅샷 시드, 이후 VIEWER_COUNT가 갱신(S15P11A704-212)
-  })
-
-  // TODO: FE2 실소켓 연결 시 제거 — 목 BID_ACCEPTED 드라이버
-  stopFeed = startMockBidFeed(
-    { bidCount: bidCount.value, participantCount: participantCount.value },
-    applyBidAccepted,
-  )
-
-  // TODO: FE2 실소켓 연결 시 제거 — `/topic/auctions/{id}` 구독으로 대체한다.
-  // 실서버에서는 마감이 오면 이벤트가 저절로 오지만, 목에는 마감을 발행할 주체가 없어서
-  // `?reveal=sold|nosale|canceled`로만 연출을 재생한다(목 모드 한정).
+  // 마감·낙찰 공개 연출은 목 전용(?reveal=sold|nosale|canceled) — 실서버에선 소켓 상태 전이가 대체한다.
   const scenario = asRevealScenario(route.query.reveal)
   if (isMockApi() && scenario !== null) {
     stopRevealFeed = startMockRevealFeed(auctionId.value, scenario, reveal.apply)
@@ -150,12 +125,17 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  stopFeed?.()
-  stopFeed = null
   stopRevealFeed?.()
   stopRevealFeed = null
-  live.$reset()
-  prediction.$reset()
+  // 목 피드/실 소켓 종료가 끝난 뒤 초기화 — disconnect가 async(실 모드 dynamic import)라 순서를 보장한다(WaitingRoomView와 동일, 리뷰 1).
+  // 나란히 두면 소켓이 살아 있는 사이 $reset이 먼저 돌아, 초기화된 스토어로 이벤트가 dispatch되고 connectionStatus도 뒤늦게 덮인다.
+  // 이 화면이 소유하던 방을 캡처해, 지연 $reset()이 다음 방의 joinRoom() 뒤에 도착해 새 방을 지우는 경합을 막는다(S15P11A704-347과 동일 가드).
+  const leaving = live.roomId
+  void live.disconnect().then(() => {
+    if (leaving !== live.roomId) return
+    live.$reset()
+    prediction.$reset()
+  })
 })
 
 /** BID-06 접수 성공 — 개인 결과는 REST 응답이 단일 소스다(소켓엔 집계값만 온다) */
@@ -169,8 +149,9 @@ function onBidSubmitted(result: BidResult) {
     tradeWallet.heldBalance += result.additionalHoldAmount
   }
 
-  // 서버는 내 입찰에 대해서도 BID_ACCEPTED를 방 전체에 브로드캐스트한다 — 같은 경로로 흘린다.
-  applyBidAccepted(makeBidAcceptedEvent(bidCount.value + 1, participantCount.value))
+  // 집계 갱신은 서버 BID_ACCEPTED 브로드캐스트가 담당한다(스토어 단일 소스). 목 모드는 목 피드가 내 입찰을
+  // 모르므로, 데모에서 내 행동이 건수에 반영되도록 스토어 진입점으로 즉시 반영한다(실 모드는 무동작, 리뷰 3).
+  live.bumpMyBid()
 }
 
 /** PRED-01 접수 성공 — 스테이크만큼 베팅 지갑이 홀드로 넘어간다 */
@@ -227,8 +208,11 @@ function onBack() {
           aria-live="polite"
         >
           <span class="tabular-nums">
-            입찰 <b class="text-ink">{{ formatAmount(bidCount) }}</b
-            >건 · 참여 <b class="text-ink">{{ formatAmount(participantCount) }}</b
+            입찰 <b class="text-ink">{{ bidCount === null ? '—' : formatAmount(bidCount) }}</b
+            >건 · 참여
+            <b class="text-ink">{{
+              participantCount === null ? '—' : formatAmount(participantCount)
+            }}</b
             >명
           </span>
           <span v-if="vibeMessage" class="text-terra truncate text-[11px]">{{ vibeMessage }}</span>
@@ -268,13 +252,10 @@ function onBack() {
       </div>
     </template>
 
-    <!-- FE2 — ChatPanel (features/chat/) 자리 -->
+    <!-- FE2 — 실시간 채팅 (features/chat/ChatPanel.vue). 데이터는 live 스토어(핸들러 갱신), 전송은 sendChat.
+         라이브라 질문 강조(highlightQuestions) 켬. 공지(pinnedNotice)·검열(BLOCKED/FLAGGED)·뮤트는 ChatPanel이 처리. -->
     <template #chat>
-      <div
-        class="border-faint/60 bg-line/40 text-dim flex h-full items-center justify-center rounded-[20px] border border-dashed text-[13px]"
-      >
-        FE2 — 채팅 패널 영역
-      </div>
+      <ChatPanel :room-id="auctionId" highlight-questions />
     </template>
   </LiveLayout>
 
@@ -283,7 +264,7 @@ function onBack() {
   <RevealOverlay
     v-if="revealPhase !== 'hidden'"
     :phase="revealPhase"
-    :bid-count="bidCount"
+    :bid-count="bidCount ?? 0"
     :winner-label="revealWinnerLabel"
     :final-price="revealFinalPrice"
     :highest-bid-amount="revealHighestBid"
