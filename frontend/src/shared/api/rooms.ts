@@ -15,6 +15,7 @@
 import { http } from '@/shared/api/http'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
 import { mockRooms } from '@/mocks/rooms'
+import { categoryCodeByName } from '@/mocks/categories'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 import { toIsoDateTime } from '@/shared/api/types'
 
@@ -44,8 +45,9 @@ export const ROOM_STATE_BY_AUCTION_STATUS: Record<AuctionStatus, 'waiting' | 'li
 export interface AuctionRoomListQuery extends CursorPageQuery {
   status?: AuctionStatus
   /**
-   * ⚠️ 명세 불일치: 목록 필터는 `categoryId`(Long)인데 생성·수정 요청은 `category`(코드 문자열)다.
-   * 게다가 카테고리 목록 조회 API가 명세서에 없어서 id ↔ code 대응을 받을 방법이 없다.
+   * 목록 **필터**는 `categoryId`(Long)인데 목록 **응답**과 생성·수정 요청은 코드 문자열이다.
+   * 식별자가 두 종류인 건 그대로지만, 「경매방 카테고리 목록 조회」(`GET /auctions/categories`)가
+   * `categoryId`·`code`를 한 응답에 주므로 대응이 가능하다.
    */
   categoryId?: number
   /** 경매방 제목 또는 상품명 검색어 */
@@ -57,15 +59,24 @@ export interface AuctionRoomSummary {
   auctionId: Id
   title: string
   thumbnailUrl: string | null
+  /** 카드 배지·색감용 표준 카테고리 코드 (예: `ELECTRONICS`). 표시명은 카테고리 목록 API가 준다 */
+  categoryCode: string
   /** 서버가 마스킹한 판매자 닉네임 (예: "서연***") */
   sellerNickname: string
   reservePrice: number
   bidCount: number
-  /** 예측 베팅 참여 인원 (입찰 참여자 수와 다르다) */
+  /**
+   * 예측 베팅 참여 인원 (입찰 참여자 수와 다르다).
+   * ⚠️ 목록에 **입찰 참여자 수는 없다** — 카드의 "참여 N명"이 어느 쪽인지는 미확정(S15P11A704-385).
+   */
   predictionParticipantCount: number
   scheduledAt: IsoDateTime | null
-  /** 서버 권위 마감 시각. 시작 전에는 null이다 (BID-05 — 남은 시간은 이 값 기준으로 표시만 한다) */
+  /** 서버 권위 **예정** 마감 시각. 시작 전에는 null이다 (BID-05 — 남은 시간은 이 값 기준으로 표시만 한다) */
   endAt: IsoDateTime | null
+  /** 낙찰된 종료 경매의 최종 낙찰가. 진행 중·대기·유찰은 null */
+  soldPrice: number | null
+  /** **실제** 종료 시각. 예정 마감 시각(`endAt`)과 다른 값이다. 종료 전에는 null */
+  endedAt: IsoDateTime | null
   status: AuctionStatus
   viewerCount: number
 }
@@ -95,6 +106,14 @@ export interface AuctionRoomDetail {
   scheduledAt: IsoDateTime | null
   durationMinutes: number
   viewerCount: number
+  /**
+   * 현재 인증 회원이 이 방의 판매자인가. 서버가 회원 ID와 판매자 ID를 비교해 계산한다.
+   * 비로그인·타인은 `false`. `canEnter`와 같은 성격의 서버 계산 플래그다.
+   * (`seller`는 마스킹 닉네임뿐이라 FE가 직접 비교할 수 없어서 이 값이 유일한 판정 근거다.)
+   */
+  isSeller: boolean
+  /** 대기방 알림 신청자 수(중복 제거). **판매자·관리자에게만** 오고 그 외에는 null */
+  notificationCount: number | null
   product: AuctionRoomProduct
   seller: AuctionRoomSeller
   /** 서버가 상태·접근 정책으로 계산한 입장 가능 여부 */
@@ -108,7 +127,7 @@ export interface AuctionProductInput {
   description: string
   /** 카테고리 **코드** 문자열 (예: `ELECTRONICS`) */
   category: string
-  /** 미리 업로드한 단일 이미지 URL. ⚠️ 업로드 엔드포인트가 명세서에 없다 */
+  /** 미리 업로드한 단일 이미지 URL — `POST /product-images`가 발급한 값이어야 한다(서버가 소유자까지 검증한다) */
   imageUrl: string
 }
 
@@ -269,6 +288,9 @@ export async function getAuctionRoom(auctionId: Id): Promise<AuctionRoomDetail> 
       scheduledAt: summary?.scheduledAt ?? null,
       durationMinutes: 15,
       viewerCount: summary?.viewerCount ?? 0,
+      // 목에는 로그인 회원이 없다 — 콘솔 시연이 가능하도록 판매자로 둔다(기존 목 동작과 같다).
+      isSeller: true,
+      notificationCount: 12,
       product: {
         productId: auctionId,
         title: summary?.title ?? '목 상품',
@@ -412,12 +434,15 @@ function mockAuctionRoomSummaries(): AuctionRoomSummary[] {
     auctionId: room.id,
     title: room.title,
     thumbnailUrl: null,
+    categoryCode: categoryCodeByName(room.category),
     sellerNickname: '판**',
     reservePrice: room.startPrice,
     bidCount: room.bidCount,
     predictionParticipantCount: room.participantCount,
     scheduledAt: room.startsAt === undefined ? null : toIsoDateTime(room.startsAt),
     endAt: room.endsAt === undefined ? null : toIsoDateTime(room.endsAt),
+    soldPrice: room.soldPrice ?? null,
+    endedAt: room.endedAt === undefined ? null : toIsoDateTime(room.endedAt),
     status: AUCTION_STATUS_BY_ROOM_STATE[room.state],
     viewerCount: room.viewerCount,
   }))
