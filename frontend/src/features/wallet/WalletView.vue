@@ -13,6 +13,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useWalletStore } from '@/stores/wallet'
 import type { LedgerEntry, WalletType } from '@/stores/wallet'
 import { formatLedgerTime, formatPoint, formatSignedPoint } from '@/shared/lib/point'
+import { curOf, isLedgerCurrency, walletTypeOfCur } from './ledgerQuery'
 import {
   holdDirectionLabel,
   isHoldTransfer,
@@ -36,6 +37,38 @@ const WALLET_TABS: { type: WalletType; label: string }[] = [
   { type: 'TRADE', label: '거래 포인트' },
   { type: 'BETTING', label: '베팅 포인트' },
 ]
+
+// ── `?cur=` 딥링크 (S15P11A704-340) ──
+// 쿼리가 정본이고 화면 상태(스토어)는 그 사본이다 — MyPageView의 `?tab=`과 같은 규약.
+// 탭 자체는 wallet 스토어가 들고 있어서(원장 페이징이 같이 걸려 있다) 여기서는 쿼리 ↔ 스토어를 잇기만 한다.
+// 값 매핑은 보내는 쪽(마이페이지 지갑 카드)과 공유해야 해서 `ledgerQuery.ts`에 있다.
+
+/**
+ * 알아볼 수 없는 `?cur=` 값은 URL에서도 정리한다.
+ * 화면만 기본 탭으로 떨어뜨리고 주소를 그대로 두면 공유·새로고침 때마다 같은 어긋남이 반복된다.
+ */
+function normalizeCurQuery() {
+  const raw = route.query.cur
+  if (raw === undefined || isLedgerCurrency(raw)) return
+  void router.replace({ query: { ...route.query, cur: curOf(wallet.activeWalletType) } })
+}
+
+/** 탭 전환은 쿼리를 바꾸는 것으로 처리한다 — 필터 조작이 뒤로가기 이력을 더럽히지 않게 replace */
+function selectWalletType(type: WalletType) {
+  if (type === wallet.activeWalletType) return
+  void router.replace({ query: { ...route.query, cur: curOf(type) } })
+}
+
+// 쿼리 → 스토어. 같은 라우트 안에서 쿼리만 바뀌면 재마운트가 없으므로 정규화도 여기서 한다.
+// `immediate`라 진입 시점에도 돈다 — 쿼리 없이 들어오면 기본 지갑으로 맞춘다.
+watch(
+  () => route.query.cur,
+  () => {
+    wallet.setActiveWalletType(walletTypeOfCur(route.query.cur))
+    normalizeCurQuery()
+  },
+  { immediate: true },
+)
 
 const LEDGER_PAGE = 8
 const shown = ref(LEDGER_PAGE)
@@ -149,7 +182,7 @@ function goWithdraw() {
           <button
             type="button"
             class="border-terra/20 text-terra-d mt-3 flex w-full items-center justify-between border-t pt-3 text-[12px] font-semibold"
-            @click="wallet.setActiveWalletType('TRADE')"
+            @click="selectWalletType('TRADE')"
           >
             <span>거래 내역 보기</span>
             <span aria-hidden="true">→</span>
@@ -194,7 +227,7 @@ function goWithdraw() {
           <button
             type="button"
             class="border-slate/25 text-slate mt-3 flex w-full items-center justify-between border-t pt-3 text-[12px] font-semibold"
-            @click="wallet.setActiveWalletType('BETTING')"
+            @click="selectWalletType('BETTING')"
           >
             <span>베팅 내역 보기</span>
             <span aria-hidden="true">→</span>
@@ -220,7 +253,7 @@ function goWithdraw() {
                   ? 'text-ink bg-surface font-semibold shadow-sm'
                   : 'text-dim hover:text-ink'
               "
-              @click="wallet.setActiveWalletType(tab.type)"
+              @click="selectWalletType(tab.type)"
             >
               {{ tab.label }}
             </button>

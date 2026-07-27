@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // ROOM-01 방 개설 2단계 폼 (FE1) — 1단계 상품 정보 → 2단계 경매 조건
 // 스키마 근거는 docs/04-백엔드-스키마-메모.md §3.4. 검증은 DB CHECK 제약을 그대로 옮긴 것이다.
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { mockCategories } from '@/mocks/categories'
 import {
   useRoomStore,
@@ -14,11 +14,19 @@ import {
 import RoomCreateStep1 from './RoomCreateStep1.vue'
 import RoomCreateStep2 from './RoomCreateStep2.vue'
 
+const route = useRoute()
 const router = useRouter()
 const roomStore = useRoomStore()
 
 const TITLE_MAX = 100
 
+// ── `?step=1|2` (S15P11A704-361) ──
+// 단계를 쿼리에 노출하는 목적은 **뒤로가기를 "← 이전"으로 만드는 것**이다(docs/02 「라우트 설계 판단」).
+// 그래서 다른 화면의 딥링크(`?tab=`·`?cur=`)와 달리 단계 이동은 `replace`가 아니라 **`push`**다.
+// 필터는 이력을 더럽히면 안 되지만, 마법사 단계는 이력이 곧 UI이기 때문이다.
+//
+// ⚠️ 1단계 입력이 메모리에만 있어 `?step=2`로 직접 들어오거나 새로고침하면 복원되지 않는다.
+//    그래서 쿼리는 "표시"일 뿐이고, 진입 시 **입력이 비어 있으면 1단계로 되돌린다**(같은 문서).
 const step = ref<1 | 2>(1)
 const step1Attempted = ref(false)
 const step2Attempted = ref(false)
@@ -100,19 +108,46 @@ const shownStep2Errors = computed(() => (step2Attempted.value ? step2Errors.valu
 function goStep2() {
   step1Attempted.value = true
   if (!step1Valid.value) return
-  step.value = 2
+  // push — 뒤로가기가 "← 이전"이 되어야 한다
+  void router.push({ query: { ...route.query, step: '2' } })
 }
 
 function goStep1() {
-  step.value = 1
+  void router.push({ query: { ...route.query, step: '1' } })
 }
+
+/** 쿼리에서 읽은 단계. 알아볼 수 없으면 1단계 */
+function readStepFromQuery(): 1 | 2 {
+  return route.query.step === '2' ? 2 : 1
+}
+
+/**
+ * 쿼리 → 화면. 뒤로가기·직접 진입·새로고침이 전부 여기로 들어온다.
+ *
+ * 2단계를 요구받았는데 1단계 입력이 비어 있으면 되돌린다 — 그 입력은 메모리에만 있어서
+ * 새로고침·공유로는 복원되지 않는다. URL도 함께 정리해야 새로고침 때마다 같은 어긋남이 반복되지 않는다.
+ */
+watch(
+  () => route.query.step,
+  () => {
+    const requested = readStepFromQuery()
+    if (requested === 2 && !step1Valid.value) {
+      step.value = 1
+      void router.replace({ query: { ...route.query, step: '1' } })
+      return
+    }
+    step.value = requested
+  },
+  { immediate: true },
+)
 
 async function submit() {
   step1Attempted.value = true
   step2Attempted.value = true
   submitError.value = ''
   if (!step1Valid.value) {
-    step.value = 1
+    // 화면만 되돌리면 URL이 `?step=2`로 남아 새로고침 시 다시 어긋난다 — 쿼리를 통해 되돌린다
+    void router.replace({ query: { ...route.query, step: '1' } })
     return
   }
   if (!step2Valid.value || roomStore.creating) return

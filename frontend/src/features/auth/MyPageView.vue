@@ -17,6 +17,7 @@ import { getMyProfile, type MemberActivitySummary } from '@/shared/api/members'
 import { formatPoint } from '@/shared/lib/point'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore, type WalletType } from '@/stores/wallet'
+import { curOf } from '@/features/wallet/ledgerQuery'
 import LeaderboardPanel from './LeaderboardPanel.vue'
 import MyAuctionsPanel from './MyAuctionsPanel.vue'
 import MyTodosPanel from './MyTodosPanel.vue'
@@ -114,10 +115,13 @@ onMounted(async () => {
   }
 })
 
-/** 원장 화면은 활성 지갑 타입으로 탭이 갈린다 — 어느 카드에서 들어왔는지 넘겨 준다 */
+/**
+ * 원장 화면은 활성 지갑 타입으로 탭이 갈린다 — 어느 카드에서 들어왔는지 `?cur=`로 넘겨 준다.
+ * 스토어를 직접 세팅하면 안 된다(S15P11A704-340): 원장 화면이 쿼리를 정본으로 읽으므로,
+ * 쿼리 없이 보내면 진입 직후 기본 지갑으로 덮인다.
+ */
 function goLedger(walletType: WalletType) {
-  wallet.setActiveWalletType(walletType)
-  void router.push('/wallet/ledger')
+  void router.push({ path: '/wallet/ledger', query: { cur: curOf(walletType) } })
 }
 
 // 복귀 경로에 현재 탭이 실려야 충전·출금을 마치고 돌아왔을 때 보던 탭이 유지된다
