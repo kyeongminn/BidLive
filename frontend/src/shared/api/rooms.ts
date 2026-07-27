@@ -311,6 +311,30 @@ export async function updateAuctionRoom(
   auctionId: Id,
   request: UpdateAuctionRoomRequest,
 ): Promise<UpdateAuctionRoomResponse> {
+  if (isMockApi()) {
+    await mockDelay(400)
+    const current = await getAuctionRoom(auctionId)
+    return {
+      auctionId,
+      productId: current.product.productId,
+      status: current.status,
+      product: {
+        title: request.product?.title ?? current.product.title,
+        description: request.product?.description ?? current.product.description,
+        // 상세 조회가 category를 주지 않는다 — 요청에 없으면 빈 문자열로 둔다 (목 한정)
+        category: request.product?.category ?? '',
+        imageUrl: request.product?.imageUrl ?? current.product.imageUrl,
+      },
+      auction: {
+        reservePrice: request.auction?.reservePrice ?? current.reservePrice,
+        durationMinutes: request.auction?.durationMinutes ?? current.durationMinutes,
+        startType:
+          request.auction?.startType ?? (current.scheduledAt === null ? 'IMMEDIATE' : 'SCHEDULED'),
+        scheduledAt: request.auction?.scheduledAt ?? current.scheduledAt ?? undefined,
+      },
+      updatedAt: new Date().toISOString(),
+    }
+  }
   const { data } = await http.patch<UpdateAuctionRoomResponse>(
     `${AUCTION_ROOMS_PATH}/${auctionId}`,
     request,
