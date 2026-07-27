@@ -83,7 +83,7 @@ export const mockWallets: Wallet[] = [
   // 거래 지갑 — 충전·출금 가능. 진행 중인 입찰 1건이 보류로 잡혀 있다.
   { walletId: 1, walletType: 'TRADE', availableBalance: 128_000, heldBalance: 82_000 },
   // 베팅 지갑 — 무료 재화(충전·출금·상호 전환 없음). 예측 1건이 보류 중.
-  { walletId: 2, walletType: 'BETTING', availableBalance: 2_950, heldBalance: 300 },
+  { walletId: 2, walletType: 'BETTING', availableBalance: 950, heldBalance: 300 },
 ]
 
 // ── 거래 포인트 원장 (`trade_point_ledger`) — 최신순 ──
@@ -219,7 +219,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'PREDICTION_HOLD',
     availableDelta: -300,
     heldDelta: 300, // 총합 0
-    availableBalanceAfter: 2_950,
+    availableBalanceAfter: 950,
     heldBalanceAfter: 300,
     createdAt: now - 48 * MINUTE,
     description: '아트토이 굿즈 컬렉션 · 낙찰가 예측 스테이크 보류',
@@ -230,7 +230,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'WATCH_REWARD',
     availableDelta: 50,
     heldDelta: 0,
-    availableBalanceAfter: 3_250,
+    availableBalanceAfter: 1_250,
     heldBalanceAfter: 0,
     createdAt: now - 5 * HOUR,
     description: '라이브 시청 보상',
@@ -241,7 +241,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'PREDICTION_PAYOUT',
     availableDelta: 900, // 보류 해제 + 배당이 한 행에 기록된 경우 (스테이크 300 × 3)
     heldDelta: -300,
-    availableBalanceAfter: 3_200,
+    availableBalanceAfter: 1_200,
     heldBalanceAfter: 0,
     createdAt: now - DAY - HOUR,
     description: '한정판 피규어 미개봉 · 오차 3% 이내 적중 ×3',
@@ -252,7 +252,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'PREDICTION_HOLD',
     availableDelta: -300,
     heldDelta: 300,
-    availableBalanceAfter: 2_300,
+    availableBalanceAfter: 300,
     heldBalanceAfter: 300,
     createdAt: now - DAY - 2 * HOUR,
     description: '한정판 피규어 미개봉 · 낙찰가 예측 스테이크 보류',
@@ -263,7 +263,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'ATTENDANCE_REWARD',
     availableDelta: 50,
     heldDelta: 0,
-    availableBalanceAfter: 2_600,
+    availableBalanceAfter: 600,
     heldBalanceAfter: 0,
     createdAt: now - 2 * DAY,
     description: '출석 보상',
@@ -274,7 +274,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'PREDICTION_LOSS',
     availableDelta: 0,
     heldDelta: -500, // 미적중 — 보류분이 그대로 소멸
-    availableBalanceAfter: 2_550,
+    availableBalanceAfter: 550,
     heldBalanceAfter: 0,
     createdAt: now - 3 * DAY,
     description: '레트로 게임 콘솔 + 타이틀 · 미적중 ×0',
@@ -285,7 +285,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'PREDICTION_HOLD',
     availableDelta: -500,
     heldDelta: 500,
-    availableBalanceAfter: 2_550,
+    availableBalanceAfter: 550,
     heldBalanceAfter: 500,
     createdAt: now - 3 * DAY - 3 * HOUR,
     description: '레트로 게임 콘솔 + 타이틀 · 낙찰가 예측 스테이크 보류',
@@ -296,7 +296,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     transactionType: 'ATTENDANCE_REWARD',
     availableDelta: 50,
     heldDelta: 0,
-    availableBalanceAfter: 3_050,
+    availableBalanceAfter: 1_050,
     heldBalanceAfter: 0,
     createdAt: now - 5 * DAY,
     description: '출석 보상',
@@ -305,9 +305,12 @@ export const mockBettingLedger: LedgerEntry[] = [
     id: 2001,
     walletType: 'BETTING',
     transactionType: 'SIGNUP_REWARD',
-    availableDelta: 3_000,
+    // 가입 축하 지급액은 1,000BP로 확정됐다 (S15P11A704-313). UI 카피(SignupView·LandingView)가 정본이고
+    // 목 원장이 3,000으로 어긋나 있던 것을 맞췄다 — 이 배열은 최신순이라, 이 값을 바꾸면
+    // **위쪽** 행들의 availableBalanceAfter와 mockWallets의 BETTING 잔액이 전부 함께 밀린다.
+    availableDelta: 1_000,
     heldDelta: 0,
-    availableBalanceAfter: 3_000,
+    availableBalanceAfter: 1_000,
     heldBalanceAfter: 0,
     createdAt: now - 16 * DAY,
     description: '가입 축하 지급',
