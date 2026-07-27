@@ -163,6 +163,24 @@ export const useLiveStore = defineStore('live', {
       }
     },
 
+    /**
+     * 대기방 실시간 연결 (ROOM-07 / CHAT-01, S15P11A704-270).
+     * 라이브와 **같은 STOMP 토픽**(채팅·AUCTION_STARTED·viewers)에 붙는다 — connectLiveSocket(207)을 재사용해
+     * 대기 채팅 송수신·전원 라이브 전환·시청자 수를 한 연결로 처리한다. 전환은 handleAuctionStarted가 세팅하는
+     * auctionStatus='LIVE'를 화면이 구독해 감지한다(단일 소스).
+     *
+     * 방 스코프(joinRoom)는 호출부(WaitingRoomView.enter)가 이미 잡았다고 보고 여기서 재초기화하지 않는다
+     * — enter()가 시드한 viewerCount 등을 지우지 않기 위함. 정리는 공용 disconnect()가 담당한다.
+     * 목 모드 대기방은 컴포넌트가 mocks/waitingRoom 드라이버로 구동하므로 이 액션은 **실 모드에서만** 호출된다.
+     */
+    async connectWaitingRoom(roomId: number): Promise<void> {
+      chatPublish = null
+      this.connectionStatus = 'connecting'
+      const socket = await import('@/features/live/socket/liveSocket')
+      socket.connectLiveSocket(this, roomId)
+      chatPublish = socket.publishChat
+    },
+
     /** 퇴장 — 목 피드/실 연결 중 돌던 쪽을 정리하고 전송 함수를 비운다 */
     async disconnect(): Promise<void> {
       chatPublish = null
