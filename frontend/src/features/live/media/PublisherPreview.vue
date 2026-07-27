@@ -20,6 +20,8 @@ type PreviewStatus = 'starting' | 'ready' | 'denied'
 const status = ref<PreviewStatus>('starting')
 const cameraOn = ref(true)
 const micOn = ref(true)
+// 실 송출 시작 실패 표시 — 프리뷰는 멀쩡해 조용히 실패하면 판매자가 방송이 나가는 줄 안다(리뷰 1·2).
+const broadcastError = ref(false)
 
 const live = useLiveStore()
 
@@ -109,12 +111,21 @@ async function startBroadcast(): Promise<void> {
       return
     }
     await session.publish(publisher)
+    broadcastError.value = false
   } catch (error) {
     console.warn('[live/media] 송출 시작 실패:', error)
     session?.disconnect()
     session = null
-    broadcasting = false // 실패 시 재시도 여지를 남긴다
+    broadcasting = false
+    // 실패를 판매자에게 드러낸다 — watch는 상태가 안 변해 재발화하지 않으므로, 재시도는 retryBroadcast가 직접 부른다.
+    if (!disposed) broadcastError.value = true
   }
+}
+
+/** 송출 실패 후 판매자 수동 재시도 — auctionStatus·status가 그대로라 watch가 다시 안 도니 직접 호출한다(리뷰 1). */
+function retryBroadcast(): void {
+  broadcastError.value = false
+  void startBroadcast()
 }
 
 onMounted(startPreview)
@@ -184,6 +195,37 @@ onUnmounted(() => {
           type="button"
           class="text-on-dark rounded-full border border-white/20 px-4 py-1.5 text-[12px] font-medium transition-colors hover:bg-white/10 motion-reduce:transition-none"
           @click="retry"
+        >
+          다시 시도
+        </button>
+      </div>
+
+      <!-- 실 송출 실패 — 프리뷰(카메라)는 정상이라 이 배너가 없으면 조용히 실패한다. 명시 + 직접 재시도(리뷰 1·2) -->
+      <div
+        v-if="broadcastError"
+        class="text-on-dark bg-ink/85 absolute inset-x-0 bottom-0 flex items-center gap-2 px-3 py-2 text-[11.5px] backdrop-blur-sm"
+        role="alert"
+      >
+        <svg
+          class="h-3.5 w-3.5 flex-none"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path
+            d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+          />
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+        </svg>
+        <span class="flex-1">송출 연결에 실패해 시청자에게 방송이 나가지 않고 있어요.</span>
+        <button
+          type="button"
+          class="text-on-dark flex-none rounded-full border border-white/25 px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-white/10 motion-reduce:transition-none"
+          @click="retryBroadcast"
         >
           다시 시도
         </button>
