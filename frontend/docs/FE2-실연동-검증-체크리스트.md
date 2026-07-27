@@ -38,7 +38,7 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 - [ ] 회선 일시 끊김 → `reconnecting` 배지("재연결 중") + 마지막 프레임 유지, 복구 시 자동 재개.
 - [ ] 자동 재연결 최종 실패(`sessionDisconnected` `networkDisconnect`) → 에러 상태.
 - [ ] 프레임 없는 상태에서 재연결 → 검은 화면 대신 오버레이 유지.
-- ⚠️ `networkQualityLevelChanged`는 **OpenVidu PRO·ENTERPRISE 전용**(S15P11A704-339). CE면 품질 배지는 미발화(무해) — 에디션 확정 후 배지 유지/대안 결정.
+- ℹ️ 네트워크 **품질 배지는 없다** — OpenVidu를 CE로 확정(S15P11A704-339)해 PRO·ENTERPRISE 전용 `networkQualityLevelChanged` 경로를 제거했다(S15P11A704-359). 대역폭 대응은 WebRTC/SFU 자동 조절에 맡긴다. 이 절 검증 대상은 위 재연결 경로뿐이다.
 - [ ] 미디어 끊김이 상태 채널(입찰·타이머)에 영향 없음(채널 분리).
 
 ## 4. 미디어 — 낙찰 스냅샷 트리거 (LIVE-06, S15P11A704-214)
@@ -109,4 +109,3 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 | 이벤트 stateVersion 포함 여부 | 221 |
 | 스냅샷에 remainingExtensions·mutedUntil 포함 | 350 / 301 |
 | 채팅 FLAGGED 브로드캐스트·나중판정 전파 | 349 |
-| OpenVidu 에디션(품질 API) | 339 |
