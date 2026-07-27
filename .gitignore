@@ -1,0 +1,5 @@
+# Codex local runtime state
+/.codex/runtime/
+
+# IntelliJ IDEA local project settings
+/.idea/
