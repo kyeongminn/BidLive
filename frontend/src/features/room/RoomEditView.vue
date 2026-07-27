@@ -151,7 +151,16 @@ const patch = computed<UpdateAuctionRoomRequest | null>(() => {
   if (description.value.trim() !== base.description) product.description = description.value.trim()
   // 프리필이 항상 빈 값이므로 고르기만 하면 변경이다
   if (categoryCode.value) product.category = categoryCode.value
-  if (thumbnailUrl.value && thumbnailUrl.value !== base.imageUrl)
+  // 업로드가 안 끝났거나 실패한 대표 이미지는 blob: URL로 남는다 — 그대로 보내면 서버가
+  // URL 형식을 검증할 때 사진 실패가 제목·가격 등 다른 필드 저장까지 통째로 막는다(PATCH가 단일 요청).
+  // blob:이면 페이로드에서 제외해 서버 값을 그대로 둔다.
+  // (목 모드에서는 업로드 성공 결과도 blob:이라 imageUrl이 항상 빠진다 — 의도된 동작이다.
+  //  목에서 blob URL을 서버로 보내는 건 어차피 의미가 없다.)
+  if (
+    thumbnailUrl.value &&
+    thumbnailUrl.value !== base.imageUrl &&
+    !thumbnailUrl.value.startsWith('blob:')
+  )
     product.imageUrl = thumbnailUrl.value
 
   const auction: NonNullable<UpdateAuctionRoomRequest['auction']> = {}
