@@ -1,0 +1,144 @@
+# 금액 직접 입력 입찰
+
+> Notion 최종 종합 명세에서 동기화한 로컬 구현 계약이다.  
+> 원본: [금액 직접 입력 입찰](https://app.notion.com/c39776ebfd688361b19f81ccb9966939)
+
+## 메타데이터
+
+| 항목 | 값 |
+| --- | --- |
+| 기능 ID | `BID-06` |
+| 저장소 도메인 | `bid` |
+| Notion 도메인 | 입찰 |
+| Method | `POST` |
+| Path / Destination | `/api/v1/auctions/{auctionId}/bids` |
+| 상태 | 작성 중 |
+| 인증 | 필요 |
+| 공개 범위 | User |
+| 담당자 | 김택림 |
+| 우선순위 | High |
+| 연결 구분 | Front↔BE |
+| 의존 대상 | Front, 경매, PostgreSQL |
+| 마지막 수정 | 2026-07-27 02:08:10Z |
+
+## 개요
+사용자가 비공개로 자신의 최대 지불 가능 금액을 직접 입력해 입찰한다. 본인의 기존 최고 입찰가보다 높은 금액만 허용한다.
+## Request
+```javascript
+POST /api/v1/auctions/{auctionId}/bids
+Authorization: Bearer {accessToken}
+Content-Type: application/json
+Idempotency-Key: {uuid}
+```
+```json
+{
+  "amount": 82000
+}
+```
+`Idempotency-key`: 같은 요청이 여러 번 전송돼도 서버가 실제 처리는 한 번만 하도록 구분하는 요청 고유값
+## Request Body
+<table>
+<tr>
+<td>필드</td>
+<td>타입</td>
+<td>필수</td>
+<td>설명</td>
+</tr>
+<tr>
+<td>`amount`</td>
+<td>Long</td>
+<td>필수</td>
+<td>사용자가 새로 제출하는 최종 입찰 금액</td>
+</tr>
+</table>
+## Response
+### 201 Created
+```json
+{
+  "auctionId": 100,
+  "myBidAmount": 82000,
+  "previousBidAmount": 70000,
+  "additionalHoldAmount": 12000,
+  "totalHeldAmount": 82000,
+  "availableBalance": 118000,
+  "submittedAt": "2026-07-20T21:12:44+09:00"
+}
+```
+## 검증 규칙
+- 경매 상태가 `LIVE`여야 한다.
+- 서버 기준 마감 전이어야 한다.
+- 판매자는 자기 경매에 입찰할 수 없다.
+- 입찰 금액은 하한가 이상이어야 한다.
+- 기존 본인 입찰가보다 높아야 한다.
+- 가용 거래 포인트가 추가 홀드 금액 이상이어야 한다.
+- 같은 방에서 예측 베팅에 먼저 참여한 사용자는 입찰할 수 없다.
+- 상향 입찰 시 접수 시각을 현재 서버 시각으로 갱신한다.
+## 오류 응답
+<table>
+<tr>
+<td>HTTP</td>
+<td>코드</td>
+<td>설명</td>
+</tr>
+<tr>
+<td>400</td>
+<td>`INVALID_BID_AMOUNT`</td>
+<td>금액 형식 또는 범위 오류</td>
+</tr>
+<tr>
+<td>403</td>
+<td>`SELLER_CANNOT_BID`</td>
+<td>판매자 자기 방 입찰</td>
+</tr>
+<tr>
+<td>404</td>
+<td>`AUCTION_NOT_FOUND`</td>
+<td>경매가 존재하지 않음</td>
+</tr>
+<tr>
+<td>409</td>
+<td>`AUCTION_NOT_LIVE`</td>
+<td>입찰 가능한 LIVE 상태가 아님</td>
+</tr>
+<tr>
+<td>409</td>
+<td>`AUCTION_ALREADY_ENDED`</td>
+<td>서버 기준 마감 이후 요청</td>
+</tr>
+<tr>
+<td>409</td>
+<td>`BID_BELOW_RESERVE_PRICE`</td>
+<td>하한가 미만</td>
+</tr>
+<tr>
+<td>409</td>
+<td>`BID_NOT_HIGHER_THAN_PREVIOUS`</td>
+<td>기존 본인 입찰가 이하</td>
+</tr>
+<tr>
+<td>409</td>
+<td>`PREDICTION_ALREADY_JOINED`</td>
+<td>해당 방에서 예측 베팅에 이미 참여함</td>
+</tr>
+<tr>
+<td>422</td>
+<td>`INSUFFICIENT_AVAILABLE_BALANCE`</td>
+<td>가용 거래 포인트 부족</td>
+</tr>
+</table>
+## 처리 흐름
+```plain text
+Controller 인증 사용자 확인
+→ BID-01 Redis Lua 원자 처리(입찰 갱신 + 차액 홀드)
+→ 입찰 이력 및 포인트 원장 저장
+→ 요청자에게 개인 결과 REST 응답
+→ BID_ACCEPTED WebSocket 이벤트 브로드캐스트
+```
+## 공개 원칙
+REST 응답에는 본인의 입찰 금액과 홀드 정보만 포함한다. 다른 입찰자의 금액, 최고가, 2등가 및 순위는 반환하지 않는다.
+
+## 출처
+
+- [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
+- [금액 직접 입력 입찰 원본](https://app.notion.com/c39776ebfd688361b19f81ccb9966939)
+

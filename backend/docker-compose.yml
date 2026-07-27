@@ -14,19 +14,33 @@ services:
   redis:
     image: redis:8-alpine
     container_name: bidlive-redis
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
+    volumes:
+      - bidlive-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   backend:
     build: .
     container_name: bidlive-backend
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_started
+      redis:
+        condition: service_healthy
     ports:
       - "8080:8080"
     env_file:
       - .env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
 
 volumes:
   bidlive-postgres-data:
+  bidlive-redis-data:

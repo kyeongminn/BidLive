@@ -32,6 +32,21 @@ spring:
       hibernate:
         format_sql: true
 
+  data:
+    redis:
+      host: "${REDIS_HOST:localhost}"
+      port: "${REDIS_PORT:6379}"
+      connect-timeout: "${REDIS_CONNECT_TIMEOUT:2s}"
+      timeout: "${REDIS_TIMEOUT:2s}"
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+
 server:
   forward-headers-strategy: framework
 

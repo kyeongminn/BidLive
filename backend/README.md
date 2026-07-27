@@ -29,6 +29,11 @@ BidLive 서비스의 Spring Boot 백엔드 프로젝트입니다. 도메인별 �
 - 사용자명: `root`
 - 비밀번호: 환경변수 `DB_PASSWORD`로 반드시 지정
 
+Redis의 기본 연결 정보는 다음과 같습니다.
+
+- Host: `localhost`
+- Port: `6379`
+
 ## 환경변수
 
 | 변수 | 필수 여부 | 기본값 | 설명 |
@@ -36,6 +41,10 @@ BidLive 서비스의 Spring Boot 백엔드 프로젝트입니다. 도메인별 �
 | `DB_URL` | 선택 | `jdbc:postgresql://localhost:5432/bidlive` | PostgreSQL JDBC URL |
 | `DB_USERNAME` | 선택 | `root` | PostgreSQL 사용자명 |
 | `DB_PASSWORD` | 필수 | 없음 | PostgreSQL 비밀번호 |
+| `REDIS_HOST` | 선택 | `localhost` | Redis 호스트 |
+| `REDIS_PORT` | 선택 | `6379` | Redis 포트 |
+| `REDIS_CONNECT_TIMEOUT` | 선택 | `2s` | Redis 연결 제한 시간 |
+| `REDIS_TIMEOUT` | 선택 | `2s` | Redis 명령 제한 시간 |
 | `KAKAO_CLIENT_ID` | 필수 | 없음 | 카카오 앱의 REST API 키 |
 | `KAKAO_CLIENT_SECRET` | 필수 | 없음 | 카카오 앱의 Client Secret |
 | `FRONTEND_OAUTH_CALLBACK_URI` | 선택 | `http://localhost:5173/oauth/callback` | OAuth 처리 후 이동할 프론트 주소 |
@@ -66,6 +75,87 @@ Environment variables에 직접 등록해야 합니다.
 `.env`는 Git에서 제외되며 실제 비밀번호, JWT Secret, OAuth Client Secret 등의
 비밀정보를 저장소에 커밋하면 안 됩니다. `.env.example`에는 변수명과 안전한 예시만
 작성합니다.
+
+## Redis 로컬 개발 환경
+
+Redis만 실행할 때는 다음 명령을 사용합니다.
+
+```bash
+docker compose up -d redis
+```
+
+컨테이너가 정상 상태인지 확인하고 Redis 응답을 점검합니다.
+
+```bash
+docker compose ps redis
+docker compose exec redis redis-cli ping
+```
+
+두 번째 명령의 결과가 `PONG`이면 Redis가 요청을 받을 수 있는 상태입니다. Redis
+데이터는 `bidlive-redis-data` 이름의 Docker Volume에 저장되며 컨테이너를 다시
+생성해도 유지됩니다. 데이터를 포함해 개발 환경을 초기화해야 할 때만 다음 명령을
+사용합니다.
+
+```bash
+docker compose down -v
+```
+
+이 명령은 PostgreSQL과 Redis의 로컬 Volume을 모두 삭제하므로 필요한 데이터가
+없는지 확인한 후 실행해야 합니다.
+
+Spring Boot를 호스트에서 실행할 때는 기본값인 `localhost:6379`에 연결합니다.
+전체 Compose 환경에서 실행하는 backend 컨테이너에는 `REDIS_HOST=redis`가 자동으로
+적용됩니다.
+
+공통 `RedisTemplate<String, Object>`은 Key와 Hash Key를 UTF-8 문자열로, Value와
+Hash Value를 타입 정보가 포함된 JSON으로 저장합니다. 문자열만 저장하는 기능은
+Spring Boot가 제공하는 `StringRedisTemplate`을 사용할 수 있습니다. JDK 직렬화
+형식은 사용하지 않습니다.
+
+### Redis Key 네이밍 규칙
+
+새 Redis Key는 다음 형식을 사용합니다.
+
+```text
+bidlive:{domain}:{aggregate-id}:{purpose}
+```
+
+- 모든 구간은 영문 소문자 kebab-case와 숫자를 사용하고 `:`로 구분합니다.
+- `domain`에는 `auction`, `bid`, `deal`처럼 Key를 소유한 도메인을 사용합니다.
+- 관련 Key를 Redis Cluster의 같은 슬롯에 배치해야 하면 실제 식별자를 중괄호로
+  감싼 Hash Tag를 사용합니다.
+- Key 문자열은 각 도메인의 `infrastructure.redis`에 위치한 Key 생성 객체 한 곳에서
+  관리하며 여러 Adapter에 하드코딩하지 않습니다.
+- 세션, 잠금, 멱등성 Key 같은 임시 데이터에는 만료 시간(TTL)을 반드시 지정합니다.
+- 토큰, 이메일, 전화번호와 같은 비밀정보나 개인정보를 Key에 직접 포함하지 않습니다.
+- 운영 코드에서 `KEYS` 명령으로 전체 Key를 탐색하지 않습니다.
+
+예시는 다음과 같습니다.
+
+```text
+bidlive:auction:{42}:state
+bidlive:auction:{42}:timer
+bidlive:bid:{42}:highest
+bidlive:deal:{42}:settlement-lock
+```
+
+위 예시에서 `{42}`는 문서용 자리표시자가 아니라 Redis Cluster Hash Tag를 나타내는
+실제 중괄호입니다.
+
+## OpenAPI와 Swagger UI
+
+애플리케이션 실행 후 다음 주소에서 API 문서를 확인할 수 있습니다.
+
+- Swagger UI: [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
+- OpenAPI JSON: [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)
+
+Swagger UI는 HTTP Method 순서로 Operation을, 이름순으로 Tag를 정렬합니다. 공통 문서
+메타데이터는 `OpenApiConfig`에서 관리하며 Springdoc이 등록된 Spring MVC Controller를
+기준으로 OpenAPI 문서를 생성합니다.
+
+경로 설정은 `application.yml`의 `springdoc` 항목에서 관리합니다. 개별 API의 요청,
+응답 또는 설명을 변경할 때는 해당 도메인의 확정된 로컬 API 명세와 활성 기능 scope를
+먼저 확인해야 합니다.
 
 ## 카카오 OAuth 설정
 
