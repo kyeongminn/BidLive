@@ -2,15 +2,24 @@ import { defineStore } from 'pinia'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useWalletStore } from '@/stores/wallet'
 import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
+import type {
+  MemberRole as ProfileMemberRole,
+  MemberStatus as ProfileMemberStatus,
+} from '@/shared/api/members'
 
 // 오너: FE1 (MEM)
 // 스키마 정렬: `member`는 nickname / role / status / withdrawn_at 만 가진다.
 // 이메일·프로필 이미지·실명 컬럼이 없으므로 회원가입·온보딩에서 그런 입력을 받지 않는다 (docs/04 §3.6).
 
-/** `member.status` — WITHDRAWN이면 `withdrawn_at`이 NOT NULL (ck_member_withdrawn_at) */
-export type MemberStatus = 'ACTIVE' | 'SUSPENDED' | 'WITHDRAWN'
-/** `member.role` — 관리자 화면이 MVP 범위인지는 미확정 (docs/04 §6.5) */
-export type MemberRole = 'USER' | 'ADMIN'
+/**
+ * `member.status` — WITHDRAWN이면 `withdrawn_at`이 NOT NULL (ck_member_withdrawn_at).
+ * 프로필 응답이 주는 값은 ACTIVE·SUSPENDED 둘뿐이고(`ProfileMemberStatus`), WITHDRAWN은
+ * 조회가 403 `MEMBER_NOT_AVAILABLE`로 거부돼 **응답으로는 오지 않는다.**
+ * 스토어는 DB 컬럼 쪽을 모델링하므로 여기서만 넓힌다.
+ */
+export type MemberStatus = ProfileMemberStatus | 'WITHDRAWN'
+/** `member.role` — 프로필 응답이 주는 값 그대로. 관리자 화면 **노출 판단**에만 쓴다 */
+export type MemberRole = ProfileMemberRole
 
 /** `member.nickname` VARCHAR(30) UNIQUE — 전역 중복 불가 */
 export const NICKNAME_MAX_LENGTH = 30
@@ -100,9 +109,16 @@ export const useAuthStore = defineStore('auth', {
   }),
   getters: {
     isLoggedIn: (state) => state.user !== null,
-    /** `member.status = 'SUSPENDED'` — 입찰·베팅·채팅을 잠그고 안내를 띄운다 (docs/04 §3.6) */
+    /**
+     * `member.status = 'SUSPENDED'` — 입찰·베팅·채팅을 잠그고 안내를 띄운다.
+     * 명세 「프로필 조회」 §회원 상태·권한 정책이 이 잠금을 프론트 책임으로 명시했다.
+     * UI 잠금과 별개로 서버도 매 요청에서 상태를 검사한다 — 이건 이중 방어다.
+     */
     isSuspended: (state) => state.user?.status === 'SUSPENDED',
-    /** 탈퇴 회원. `withdrawn_at`이 NOT NULL인 것이 스키마 제약 */
+    /**
+     * 탈퇴 회원. **실 API에서는 여기까지 오지 않는다** — 프로필 조회가 403 `MEMBER_NOT_AVAILABLE`로
+     * 거부되므로 탈퇴는 상태가 아니라 에러 경로다. 목·데모 회원 전환용으로만 남아 있다.
+     */
     isWithdrawn: (state) => state.user?.status === 'WITHDRAWN',
     /** 필수 약관 중 아직 동의가 없는 것 — 개정으로 새 버전이 생기면 여기 다시 걸린다 */
     pendingRequiredTerms(state): TermsItem[] {
