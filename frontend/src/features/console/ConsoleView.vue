@@ -4,7 +4,7 @@
 //
 // 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
 import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
 import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
@@ -347,14 +347,12 @@ onUnmounted(() => {
               >
                 지금 시작하기
               </button>
-              <button
-                type="button"
-                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-                disabled
-                title="준비 중"
+              <RouterLink
+                :to="`/rooms/${auctionId}/edit`"
+                class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition"
               >
                 방 수정
-              </button>
+              </RouterLink>
               <button
                 type="button"
                 class="rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"

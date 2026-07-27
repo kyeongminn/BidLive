@@ -39,6 +39,12 @@ const router = createRouter({
       component: () => import('@/features/room/RoomCreateView.vue'),
     },
     {
+      // ROOM-04 방 수정. 대기(WAITING) 상태에서만 진입시키며, 콘솔에서만 들어온다.
+      path: '/rooms/:id/edit',
+      name: 'room-edit',
+      component: () => import('@/features/room/RoomEditView.vue'),
+    },
+    {
       path: '/rooms/:id/waiting',
       name: 'waiting-room',
       component: () => import('@/features/room/WaitingRoomView.vue'),
