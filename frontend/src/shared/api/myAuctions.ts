@@ -17,11 +17,7 @@ import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
 import { mockHostedAuctions, mockParticipatedAuctions, mockWonAuctions } from '@/mocks/myAuctions'
 import type { ParticipationType } from '@/shared/api/bids'
 import type { PredictionBand } from '@/shared/api/predictions'
-import type {
-  AuctionResultType,
-  BidResultValue,
-  PredictionResultValue,
-} from '@/shared/api/results'
+import type { AuctionResultType, BidResultValue, PredictionResultValue } from '@/shared/api/results'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 export const MY_AUCTIONS_PATH = {
