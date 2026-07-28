@@ -46,6 +46,7 @@ public class SecurityConfig {
 					"/login/oauth2/code/kakao",
 					"/api/v1/auth/oauth2/token"
 				).permitAll()
+				.requestMatchers(HttpMethod.GET, "/api/v1/terms").authenticated()
 				.requestMatchers(HttpMethod.POST, "/api/v1/auctions/*/bids").authenticated()
 				.anyRequest().permitAll()
 			)
