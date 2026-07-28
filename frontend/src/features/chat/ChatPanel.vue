@@ -5,7 +5,7 @@
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
-import { prependedRowCount, removedRowIndices } from './chatScroll'
+import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
 const props = withDefaults(
@@ -119,10 +119,6 @@ let pinNextToBottom = false
 function keyOf(m: ChatMessage): string | number {
   return m.clientMessageId ?? m.id
 }
-function tailKey(arr: ChatMessage[]): string | number | null {
-  const last = arr[arr.length - 1]
-  return last ? keyOf(last) : null
-}
 
 // 브라우저가 overflow-anchor를 지원하면(Chrome·FF) 앞단 제거를 네이티브 스크롤 앵커링이 이미 보정하므로
 // 수동 보정을 하지 않는다(이중 보정 방지 + 멀쩡한 경로 무변경). 미지원(Safari)에서만 아래 수동 보정이 돈다(S15P11A704-392).
@@ -170,9 +166,9 @@ watch(messages, async (next, prev) => {
   const pinned = pinNextToBottom
   pinNextToBottom = false
   const wasNearBottom = pinned || nearBottom(el)
-  // 새 (라이브) 메시지 여부는 **꼬리 변화**로 판정한다 — 과거 조회 prepend는 꼬리가 그대로라 미읽음으로 안 센다.
-  // 에코 승격도 clientMessageId 보존이라 꼬리 키 불변 → 0(내 메시지 승격을 새 메시지로 오인하지 않음).
-  const appended = tailKey(next) !== tailKey(prev) ? 1 : 0
+  // 새 (라이브) 메시지 수는 **꼬리에 붙은 새 키 수**로 센다(prependedRowCount의 대칭, 리뷰 2). 과거 조회 prepend는
+  // 꼬리가 그대로라 0, 에코 승격도 clientMessageId 보존이라 0 — 내 메시지 승격·prepend를 새 메시지로 오인하지 않는다.
+  const appended = appendedRowCount(prev.map(keyOf), next.map(keyOf))
   // 위로 읽는 중(바닥 아님)이고 네이티브 앵커링이 없을 때만 수동 보정한다. 트림(제거)은 갱신 전 옛 DOM에서 잰다.
   const manual = !wasNearBottom && !supportsScrollAnchor
   const trimmedPx = manual

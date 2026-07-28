@@ -116,13 +116,30 @@ describe('capChat', () => {
     expect(keys(capChat([confirmed('a'), confirmed('b'), confirmed('c')], 2))).toEqual(['b', 'c'])
   })
 
-  it('앞쪽 pending 행은 남기고 그 다음 확정 메시지를 버린다', () => {
-    // 상한 2, 초과 1 → pending 'x'는 보호, 오래된 확정 'a'를 버린다
-    expect(keys(capChat([pendingRow('x'), confirmed('a'), confirmed('b')], 2))).toEqual(['x', 'b'])
+  it('보호 행(pending)은 상한에 안 세고, 초과 시 오래된 확정만 버린다', () => {
+    // 상한 2, 확정 3(a·b·c) → 초과 1: 오래된 확정 'a'만 버림. pending 'x'는 상한에 안 셈 + 보호.
+    expect(
+      keys(capChat([pendingRow('x'), confirmed('a'), confirmed('b'), confirmed('c')], 2)),
+    ).toEqual(['x', 'b', 'c'])
   })
 
-  it('failed 행도 트림에서 보호한다', () => {
-    expect(keys(capChat([failedRow('y'), confirmed('a'), confirmed('b')], 2))).toEqual(['y', 'b'])
+  it('failed 행도 상한에서 제외하고 보호한다', () => {
+    expect(
+      keys(capChat([failedRow('y'), confirmed('a'), confirmed('b'), confirmed('c')], 2)),
+    ).toEqual(['y', 'b', 'c'])
+  })
+
+  it('과거 조회(older) 행도 상한에서 제외하고 보호한다 — 라이브 한 건에 잘려나가지 않게(379 리뷰 1)', () => {
+    const olderRow = (key: string) => chatRow({ clientMessageId: key, pending: false, older: true })
+    // older 2 + 확정 3, 상한 2 → 확정 초과 1: 오래된 확정 'a'만 버림. older는 상한에 안 세고 보호.
+    expect(
+      keys(
+        capChat(
+          [olderRow('o1'), olderRow('o2'), confirmed('a'), confirmed('b'), confirmed('c')],
+          2,
+        ),
+      ),
+    ).toEqual(['o1', 'o2', 'b', 'c'])
   })
 
   it('버릴 확정 메시지가 없으면(전부 낙관 행) 상한을 넘겨도 유지한다 — 미전송을 잃지 않는다', () => {

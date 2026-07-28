@@ -65,6 +65,11 @@ export interface ChatMessage {
    * 다시 시도되지 않으므로 pending을 해제하고 이 값을 세워, 「전송 중…」 대신 「전송 실패」로 표시한다(재입력 신호).
    */
   failed?: boolean
+  /**
+   * 과거 조회로 불러온 이전 메시지 (S15P11A704-379). 상한 트림에서 보호한다 — 위로 읽는 중 라이브 한 건에
+   * 방금 불러온 과거가 잘려나가(+스크롤이 튀어) 사라지는 것을 막는다(capChat이 보호 행으로 취급).
+   */
+  older?: boolean
 }
 
 /**
@@ -82,21 +87,30 @@ export interface QuestionItem {
 export const CHAT_KEEP = 200
 
 /**
- * 채팅 상한 적용 (S15P11A704-399). 단순 slice(-CHAT_KEEP)는 앞(오래된)부터 자르는데, 이후 CHAT_KEEP건이
- * 쌓이면 내 **미확정 낙관 행(pending, 376)·실패 행(failed, 383)**까지 앞으로 밀려 조용히 사라진다 —
- * 미전송인데 흔적도 없어져 사용자가 재입력 필요를 못 안다. 그래서 트림 대상에서 낙관 행을 **예외**로 둔다:
- * 상한 초과분은 **확정 메시지(서버 에코·타인 메시지)만** 오래된 것부터 버리고, pending·failed는 항상 남긴다.
- * 낙관 행이 없으면 종전 slice(-CHAT_KEEP)와 동일하게 동작한다.
+ * 보호 행 — 상한 트림에서 제외하고 **상한 계산에도 포함하지 않는다**:
+ *  - pending(376)·failed(383): 내 미확정/실패 낙관 행. 잘리면 미전송인데 흔적도 없어져 재입력을 못 안다.
+ *  - older(379): 과거 조회로 불러온 이전 메시지. 잘리면 위로 읽는 중 라이브 한 건에 방금 불러온 게 사라진다.
+ */
+function isProtectedChat(m: ChatMessage): boolean {
+  return m.pending === true || m.failed === true || m.older === true
+}
+
+/**
+ * 채팅 상한 적용 (S15P11A704-399, 379). 상한은 **트림 대상(확정·비보호) 메시지**에만 적용한다 — 보호 행은
+ * 상한에 포함하지 않고 항상 남긴다. 그래서 상한 초과분은 오래된 확정 메시지부터만 버리고, 낙관 행(pending/failed)과
+ * 불러온 과거(older)는 잘리지 않는다. 보호 행이 없으면 종전 slice(-CHAT_KEEP)와 동일하게 동작한다.
+ * (보호 행이 상한을 안 먹으므로, 과거를 불러와도 최근 라이브 메시지가 밀려나지 않는다 — displacement 방지, 379 리뷰 1.)
  */
 export function capChat(chat: ChatMessage[], keep = CHAT_KEEP): ChatMessage[] {
-  let excess = chat.length - keep
+  const trimmable = chat.reduce((n, m) => (isProtectedChat(m) ? n : n + 1), 0)
+  let excess = trimmable - keep
   if (excess <= 0) return chat
   return chat.filter((m) => {
-    if (excess > 0 && !m.pending && !m.failed) {
+    if (excess > 0 && !isProtectedChat(m)) {
       excess -= 1
-      return false // 오래된 확정 메시지부터 버린다
+      return false // 오래된 확정(비보호) 메시지부터 버린다
     }
-    return true // 낙관 행(pending/failed)과 남길 확정 메시지는 유지
+    return true // 보호 행과 남길 확정 메시지는 유지
   })
 }
 
@@ -351,7 +365,10 @@ export const useLiveStore = defineStore('live', {
         const { fetchChatHistory } = await import('@/features/chat/history')
         const page = await fetchChatHistory(this.roomId ?? 0, oldest.id)
         const existing = new Set(this.chat.map((m) => m.id))
-        const fresh = page.messages.filter((m) => !existing.has(m.id))
+        // older 표시 — capChat이 상한 트림에서 보호한다(라이브 한 건에 방금 불러온 과거가 잘려나가지 않게, 리뷰 1).
+        const fresh = page.messages
+          .filter((m) => !existing.has(m.id))
+          .map((m) => ({ ...m, older: true }))
         this.chat = [...fresh, ...this.chat]
         this.chatHasMore = page.hasMore
       } catch {

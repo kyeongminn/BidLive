@@ -41,3 +41,23 @@ export function prependedRowCount(
   while (n < nextKeys.length && !prevSet.has(nextKeys[n])) n += 1
   return n
 }
+
+/**
+ * next 뒤쪽(꼬리)에 새로 붙은(prev에 없던) 행 수 — 라이브 새 메시지 수다(미읽음 pill 카운트, S15P11A704-375·379).
+ * prepend(앞에만 추가)면 꼬리가 prev에 있어 0. prev가 비면(초기 로드) 0 — 새 메시지로 안 센다.
+ * prependedRowCount의 대칭 — 뒤에서부터 prev에 없는 키를 센다(리뷰 2). 한 tick에 여러 건 붙어도 정확.
+ */
+export function appendedRowCount(
+  prevKeys: readonly (string | number)[],
+  nextKeys: readonly (string | number)[],
+): number {
+  if (prevKeys.length === 0) return 0
+  const prevSet = new Set(prevKeys)
+  let n = 0
+  let i = nextKeys.length - 1
+  while (i >= 0 && !prevSet.has(nextKeys[i])) {
+    n += 1
+    i -= 1
+  }
+  return n
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { prependedRowCount, removedRowIndices } from './chatScroll'
+import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 
 // 사라진 행 인덱스 판정(S15P11A704-392, 399) — scrollTop 보정량 산출의 근거라 경계 조건을 고정한다.
 // capChat(399)이 낙관 행을 건너뛰고 중간 확정 메시지를 버릴 수 있어, 앞단 연속뿐 아니라 중간·불연속도 잡아야 한다.
@@ -60,5 +60,28 @@ describe('prependedRowCount', () => {
 
   it('prev가 비어 있으면(초기 로드) prepend가 아니므로 0', () => {
     expect(prependedRowCount([], ['a', 'b'])).toBe(0)
+  })
+})
+
+// 꼬리에 붙은(라이브 새 메시지) 행 수 판정(S15P11A704-375·379) — prependedRowCount의 대칭.
+describe('appendedRowCount', () => {
+  it('꼬리에 2건 추가 — 2', () => {
+    expect(appendedRowCount(['a', 'b'], ['a', 'b', 'c', 'd'])).toBe(2)
+  })
+
+  it('상한 트림 + 꼬리 추가: 앞이 잘려도 꼬리 새 것만 센다', () => {
+    expect(appendedRowCount(['a', 'b', 'c'], ['b', 'c', 'd'])).toBe(1) // d 추가(a 트림)
+  })
+
+  it('prepend(앞에만 추가)는 꼬리가 그대로라 0', () => {
+    expect(appendedRowCount(['c', 'd'], ['a', 'b', 'c', 'd'])).toBe(0)
+  })
+
+  it('제자리 교체 — 0', () => {
+    expect(appendedRowCount(['a', 'b'], ['a', 'b'])).toBe(0)
+  })
+
+  it('prev가 비면(초기 로드) 0 — 새 메시지로 안 센다', () => {
+    expect(appendedRowCount([], ['a', 'b'])).toBe(0)
   })
 })
