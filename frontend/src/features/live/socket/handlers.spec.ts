@@ -4,6 +4,7 @@ import { toEpochMs } from '@/shared/api/types'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
 import {
   applySnapshot,
+  dispatchAuctionTopic,
   dispatchChatTopic,
   dispatchModeration,
   dispatchQuestionTopic,
@@ -202,5 +203,35 @@ describe('dispatchModeration', () => {
       data: { reason: 'x', messageId: null },
     })
     expect(store.moderationWarning?.messageId).toBeNull()
+  })
+})
+
+describe('dispatchAuctionTopic — 일시정지/재개 (BID-05, S15P11A704-410)', () => {
+  it('AUCTION_PAUSED — PAUSED로 전환하고 graceEndAt를 저장한다', () => {
+    const store = useLiveStore()
+    dispatchAuctionTopic(store, {
+      type: 'AUCTION_PAUSED',
+      data: {
+        pausedAt: '2026-01-01T00:00:00.000Z',
+        graceEndAt: '2026-01-01T00:05:00.000Z',
+        reason: 'DISCONNECT',
+      },
+    })
+    expect(store.auctionStatus).toBe('PAUSED')
+    expect(store.pausedGraceEndAt).toBe(toEpochMs('2026-01-01T00:05:00.000Z'))
+  })
+
+  it('AUCTION_RESUMED — LIVE 복귀 + 변경된 마감(endAt) 동기화 + graceEndAt 정리', () => {
+    const store = useLiveStore()
+    store.pausedGraceEndAt = 999 // 잔존값
+
+    dispatchAuctionTopic(store, {
+      type: 'AUCTION_RESUMED',
+      data: { resumedAt: '2026-01-01T00:03:00.000Z', endAt: '2026-01-01T00:20:00.000Z' },
+    })
+
+    expect(store.auctionStatus).toBe('LIVE')
+    expect(store.endsAt).toBe(toEpochMs('2026-01-01T00:20:00.000Z'))
+    expect(store.pausedGraceEndAt).toBeNull()
   })
 })

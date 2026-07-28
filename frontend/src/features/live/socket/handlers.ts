@@ -103,14 +103,17 @@ function handleAuctionCanceled(store: LiveStore, _data: AuctionCanceledData): vo
 }
 
 /** 판매자 연결 끊김 일시정지 (BID-05, 상태: 예정) */
-function handleAuctionPaused(store: LiveStore, _data: AuctionPausedData): void {
+function handleAuctionPaused(store: LiveStore, data: AuctionPausedData): void {
   store.auctionStatus = 'PAUSED'
+  // 유예 마감 시각 — PausedOverlay가 서버 권위 카운트다운으로 쓴다(S15P11A704-410). 없으면 null(폴백 문구).
+  store.pausedGraceEndAt = toEpochMs(data.graceEndAt)
 }
 
 /** 유예 내 재접속 (BID-05, 상태: 예정) — 변경된 마감 동기화 */
 function handleAuctionResumed(store: LiveStore, data: AuctionResumedData): void {
   store.auctionStatus = 'LIVE'
   store.endsAt = toEpochMs(data.endAt)
+  store.pausedGraceEndAt = null // 재개 — 유예 종료(S15P11A704-410)
 }
 
 /**
