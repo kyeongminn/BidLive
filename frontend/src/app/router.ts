@@ -26,9 +26,9 @@ const router = createRouter({
       meta: { chrome: false },
     },
     {
-      // MEM-01 카카오 인증 복귀 지점. **경로가 백엔드 설정과 맞아야 한다** —
-      // `app.oauth2.frontend-callback-uri`(기본 `http://localhost:5173/oauth/callback`)로
-      // 서버가 리다이렉트하는 자리다. 여기 없으면 로그인이 돌아올 곳을 잃는다.
+      // MEM-01 카카오 인증 복귀 지점. **경로를 임의로 바꾸지 않는다** —
+      // 명세 「카카오 OAuth Callback」이 `{frontendBaseUrl}/oauth/callback`으로 못박았고
+      // 서버 설정(`app.oauth2.frontend-callback-uri`)도 그 값이다. 여기 없으면 로그인이 돌아올 곳을 잃는다.
       path: '/oauth/callback',
       name: 'oauth-callback',
       component: () => import('@/features/auth/OAuthCallbackView.vue'),

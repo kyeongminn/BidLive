@@ -4,8 +4,10 @@
 //   ① 콜백 리다이렉트의 `?error=` — 카카오 인증·회원 생성 단계에서 실패. HTTP 응답이 아니라 쿼리로 온다
 //   ② 코드 교환(`POST /auth/oauth2/token`)의 오류 응답 `{ code, message }`
 //
-// 값 목록의 근거는 백엔드 실코드다 (명세에는 이 표가 없다):
-//   `auth/domain/OAuth2CallbackErrorCode.java` · `auth/domain/OAuthTokenExchangeErrorCode.java`
+// 값 목록의 근거는 명세 두 문서의 「오류 응답」 표다 — 각각 6종·5종이고,
+// 백엔드 실코드(`OAuth2CallbackErrorCode` · `OAuthTokenExchangeErrorCode`)와 HTTP 상태까지 일치하는 것을 확인했다.
+//   콜백:  명세 「카카오 OAuth Callback」 — "프론트는 error 값을 기준으로 실패 화면 또는 재시도 안내를 표시한다"
+//   교환:  명세 「OAuth 로그인 코드 교환」
 //
 // 서버도 한국어 `message`를 주지만 그대로 쓰지 않는다 — 서버 문구는 "탈퇴한 회원은 로그인할 수 없습니다"처럼
 // 원인만 알려주고 **다음 행동을 알려주지 않는다.** 여기서는 사용자가 뭘 하면 되는지까지 적는다.

@@ -27,8 +27,9 @@ export const KAKAO_LOGIN_START_PATH = '/oauth2/authorization/kakao'
 /**
  * 로그인 코드 교환 응답에 실려 오는 회원 요약.
  *
- * `status`·`role`은 **명세에는 없고 서버 구현에는 있다**(`OAuthTokenExchangeResponse.MemberSummary`).
- * 「프로필 조회」가 아직 구현되지 않은 지금, 이 두 값의 유일한 출처다.
+ * 명세 「OAuth 로그인 코드 교환」§회원 응답 필드와 1:1이다 —
+ * *"로그인 성공 응답에는 프론트가 회원 상태와 권한을 판단할 수 있도록 `status`, `role`을 포함한다"*.
+ * 「프로필 조회」가 아직 구현되지 않아서, 지금은 이 응답이 두 값의 **유일한 출처**이기도 하다.
  */
 export interface AuthMemberSummary {
   memberId: Id
