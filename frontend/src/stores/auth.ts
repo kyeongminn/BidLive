@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useWalletStore } from '@/stores/wallet'
 import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
+import type { AuthMemberSummary } from '@/shared/api/auth'
 import type {
   MemberRole as ProfileMemberRole,
   MemberStatus as ProfileMemberStatus,
@@ -180,9 +181,38 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /**
-     * MEM-01 카카오 로그인.
+     * MEM-01 실 로그인 — 콜백이 받아 온 일회용 코드를 세션으로 바꾼다 (S15P11A704-389).
+     *
+     * 목 경로(`loginWithKakao`)와 나란히 둔다. 저쪽은 서버 없이 시연하는 용도라 계속 살린다.
+     *
+     * 세션의 출처가 **로그인 응답 하나뿐**이라는 점이 중요하다 — 「프로필 조회」가 아직 없어서
+     * `status`·`role`을 따로 받아올 데가 없다. 서버 구현이 이 응답에 두 값을 실어 준 덕에
+     * `isSuspended` 판정이 실제로 동작한다.
+     *
+     * `withdrawnAt`은 null 고정이다. 탈퇴 회원은 교환 단계에서 403으로 막혀 여기까지 오지 않는다.
+     */
+    async establishSession(member: AuthMemberSummary) {
+      // **이전 세션 잔재부터 비운다.** 로그아웃을 거치지 않은 재로그인(401·refresh 실패 등)에서
+      // 남의 동의 이력·약관·지갑을 물려받는 것을 막는다 — 상세는 `resetMemberScope` 주석.
+      this.resetMemberScope()
+
+      this.user = {
+        id: Number(member.memberId),
+        nickname: member.nickname,
+        role: member.role,
+        status: member.status,
+        withdrawnAt: null,
+      }
+      // 온보딩 게이트는 필수 약관 미동의도 본다 — 목록이 없으면 "미동의 0건"으로 오판해 게이트가 헛돈다.
+      // 위에서 비웠으므로 항상 새로 받는다(= 이 회원 기준 `agreed`).
+      // `loadTerms`가 내부에서 `seedAgreementsFromTerms`까지 하므로 동의 이력도 이 회원 것으로 채워진다.
+      await this.loadTerms()
+    },
+
+    /**
+     * MEM-01 카카오 로그인 (**목 전용**).
      * `social_account`에 `CHECK (provider = 'KAKAO')`가 걸려 있어 지원 provider는 카카오뿐이다.
-     * 실제 OAuth 리다이렉트는 백엔드 준비 후 붙인다 — 지금은 목 세션만 만든다.
+     * 실 경로는 위 `establishSession`이다 — 이쪽은 서버 없이 시연할 때만 쓴다.
      */
     async loginWithKakao(asNewMember = true) {
       // TODO: shared/api/http.ts 경유 실API로 교체 (카카오 인가코드 → POST /auth/kakao)
@@ -299,20 +329,33 @@ export const useAuthStore = defineStore('auth', {
       return true
     },
 
-    logout() {
-      // TODO: shared/api/http.ts 경유 실API로 교체 (POST /auth/logout)
+    /**
+     * 회원 범위 상태를 전부 비운다. **로그아웃과 새 세션 수립 양쪽이 쓴다.**
+     *
+     * 세션이 끊기는 경로가 로그아웃 버튼만이 아니라서 공용으로 뺐다 —
+     * 401·refresh 실패로 끊긴 뒤(현재 `onAuthFailure` 핸들러가 등록돼 있지 않아 `logout()`이
+     * 불리지도 않는다) 다시 로그인하면 **이전 회원의 상태가 그대로 남는다.**
+     * 세 가지가 조용히 새는데 셋 다 화면상 멀쩡해 보인다:
+     *   - `agreements` — 이전 회원 동의 이력으로 `pendingRequiredTerms`가 계산돼
+     *     **필수 약관 미동의인 신규 회원이 온보딩 게이트를 그냥 통과한다**
+     *   - `terms` — `TermsItem.agreed`가 회원별 값이라 남기면 남의 동의 상태를 본다
+     *   - 지갑 — `loaded` 가드 때문에 재조회를 건너뛰어 **이전 회원 잔액이 그대로 보인다**
+     *
+     * (live·prediction 스토어는 각 화면이 이탈 시 `$reset`하므로 여기서 건드리지 않는다.
+     *  `stores/live.ts`는 FE2 소유이기도 하다.)
+     */
+    resetMemberScope() {
       this.user = null
       this.agreements = []
-      // `TermsItem.agreed`가 회원별 값이라 목록도 버린다 — 다음 로그인에서 다시 받는다
       this.terms = []
       this.onboardingError = null
       this.termsError = null
-
-      // 회원 범위 상태는 여기서 같이 비운다. 지갑은 `loaded` 가드 때문에 남겨 두면
-      // 다음 로그인 때 재조회를 건너뛰어 **이전 회원의 잔액이 그대로 보인다.**
-      // (live·prediction 스토어는 각 화면이 이탈 시 `$reset`하므로 여기서 건드리지 않는다.
-      //  `stores/live.ts`는 FE2 소유이기도 하다.)
       useWalletStore().$reset()
+    },
+
+    logout() {
+      // TODO: shared/api/http.ts 경유 실API로 교체 (POST /auth/logout)
+      this.resetMemberScope()
     },
   },
 })
