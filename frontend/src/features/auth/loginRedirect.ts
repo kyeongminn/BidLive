@@ -8,9 +8,16 @@
 
 const KEY = 'bidlive.loginRedirect'
 
-/** 열린 리다이렉트 방지 — 외부 URL·프로토콜 상대 경로(`//evil.com`)를 걸러낸다 */
+/**
+ * 열린 리다이렉트 방지 — 외부 URL·프로토콜 상대 경로를 걸러낸다.
+ *
+ * ⚠️ `//`만 막으면 부족하다. **브라우저는 URL에서 `\`를 `/`로 정규화**하므로
+ * `/\evil.com`이 `//evil.com`으로 읽혀 외부로 나간다. 두 번째 문자가 슬래시류면 전부 막는다.
+ */
 function isSafePath(value: string): boolean {
-  return value.startsWith('/') && !value.startsWith('//')
+  if (!value.startsWith('/')) return false
+  const second = value[1]
+  return second !== '/' && second !== '\\'
 }
 
 export function rememberLoginRedirect(path: string): void {

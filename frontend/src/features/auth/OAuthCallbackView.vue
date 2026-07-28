@@ -79,9 +79,10 @@ function backToLogin() {
   <main class="bg-cream flex min-h-screen items-center justify-center px-6">
     <div class="w-full max-w-[380px] text-center">
       <template v-if="errorText === ''">
-        <!-- 교환은 네트워크 왕복이다. 빈 화면을 두면 멈춘 것처럼 보인다 -->
+        <!-- 교환은 네트워크 왕복이다. 빈 화면을 두면 멈춘 것처럼 보인다.
+             motion-reduce에서는 회전을 멈춘다 — 진행 중임은 아래 문구가 알려주므로 정보가 사라지지 않는다 -->
         <div
-          class="border-line border-t-terra mx-auto size-8 animate-spin rounded-full border-2"
+          class="border-line border-t-terra mx-auto size-8 animate-spin rounded-full border-2 motion-reduce:animate-none"
           role="status"
           aria-label="로그인 처리 중"
         ></div>

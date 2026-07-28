@@ -29,6 +29,9 @@ describe('loginRedirect', () => {
   it.each([
     ['외부 URL', 'https://evil.example.com/steal'],
     ['프로토콜 상대 경로', '//evil.example.com'],
+    // 브라우저가 `\`를 `/`로 정규화해 `//evil.example.com`이 된다
+    ['백슬래시 변형', '/\\evil.example.com'],
+    ['백슬래시 두 개', '\\\\evil.example.com'],
     ['스킴', 'javascript:alert(1)'],
     ['상대 경로', 'rooms/1'],
   ])('%s는 보관하지 않는다', (_label, value) => {
@@ -36,9 +39,12 @@ describe('loginRedirect', () => {
     expect(takeLoginRedirect()).toBe('/')
   })
 
-  it('보관된 값이 나중에 오염돼도 꺼낼 때 다시 검증한다', () => {
+  it.each([
+    ['프로토콜 상대 경로', '//evil.example.com'],
+    ['백슬래시 변형', '/\\evil.example.com'],
+  ])('보관된 값이 나중에 %s로 오염돼도 꺼낼 때 다시 검증한다', (_label, value) => {
     // 세션 스토리지는 다른 스크립트도 쓸 수 있다 — 쓰기 시점 검증만 믿지 않는다
-    sessionStorage.setItem('bidlive.loginRedirect', '//evil.example.com')
+    sessionStorage.setItem('bidlive.loginRedirect', value)
     expect(takeLoginRedirect()).toBe('/')
   })
 
