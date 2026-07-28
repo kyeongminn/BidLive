@@ -7,7 +7,7 @@
 *.iml
 *.ipr
 *.iws
-out/
+/out/
 
 # Eclipse / Spring Tool Suite
 .classpath
