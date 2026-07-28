@@ -20,6 +20,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
+import org.springframework.boot.autoconfigure.security.oauth2.client.servlet.OAuth2ClientAutoConfiguration;
+import org.springframework.boot.autoconfigure.security.oauth2.client.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -158,7 +160,9 @@ class UserWebSocketErrorIntegrationTest {
 		HibernateJpaAutoConfiguration.class,
 		FlywayAutoConfiguration.class,
 		SecurityAutoConfiguration.class,
-		UserDetailsServiceAutoConfiguration.class
+		UserDetailsServiceAutoConfiguration.class,
+		OAuth2ClientAutoConfiguration.class,
+		OAuth2ClientWebSecurityAutoConfiguration.class
 	})
 	@EnableWebSocketMessageBroker
 	@Import(UserErrorTestHandler.class)
