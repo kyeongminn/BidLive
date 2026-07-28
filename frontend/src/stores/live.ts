@@ -87,6 +87,14 @@ export interface QuestionItem {
 export const CHAT_KEEP = 200
 
 /**
+ * 과거 조회로 보관할 이전 메시지(older) 총량 상한 (S15P11A704-406). capChat이 보호 행(older/pending/failed)을
+ * 상한에서 제외하면서 older는 위로 스크롤할수록 무한히 쌓일 수 있다 — 메모리 방어로 여기까지만 불러온다.
+ * 하드-드롭(오래된 older를 버림)은 "드롭→상단 재조회→또 드롭"으로 thrash가 나므로, 대신 **로드를 멈춘다**
+ * (loadOlderChat 가드). live(CHAT_KEEP=200) + older(이 값)만큼이 클라이언트 보관 총량의 대략적 상한이 된다.
+ */
+export const CHAT_OLDER_MAX = 400
+
+/**
  * 보호 행 — 상한 트림에서 제외하고 **상한 계산에도 포함하지 않는다**:
  *  - pending(376)·failed(383): 내 미확정/실패 낙관 행. 잘리면 미전송인데 흔적도 없어져 재입력을 못 안다.
  *  - older(379): 과거 조회로 불러온 이전 메시지. 잘리면 위로 읽는 중 라이브 한 건에 방금 불러온 게 사라진다.
@@ -212,6 +220,14 @@ export const useLiveStore = defineStore('live', {
     // 콘솔이 REST로 시드하고 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다(handlers.dispatchQuestionTopic).
     questions: [] as QuestionItem[],
   }),
+  getters: {
+    /**
+     * 과거 조회 보관 상한 도달 여부 (S15P11A704-406). loadOlderChat 가드와 ChatPanel 안내·스크롤 게이트가
+     * **같은 판정**을 읽도록 한 곳으로 뺀다 — 두 곳에서 따로 세면 상한 의미가 바뀔 때 한쪽만 고쳐 어긋난다(리뷰 nit).
+     */
+    atOlderChatCap: (state): boolean =>
+      state.chat.reduce((n, m) => (m.older ? n + 1 : n), 0) >= CHAT_OLDER_MAX,
+  },
   actions: {
     /**
      * 방 입장 — 이전 방의 상태(채팅·집계·타이머 등)를 비우고 roomId를 잡는다.
@@ -387,6 +403,8 @@ export const useLiveStore = defineStore('live', {
      */
     async loadOlderChat(): Promise<void> {
       if (this.chatLoadingOlder || !this.chatHasMore) return
+      // 보관 중인 older가 상한이면 더 안 불러온다 — 무한 누적 방어(S15P11A704-406). 화면 안내와 같은 getter를 읽는다.
+      if (this.atOlderChatCap) return
       const oldest = this.chat.find((m) => m.id > 0)
       if (!oldest) return // 확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없다
       this.chatLoadingOlder = true

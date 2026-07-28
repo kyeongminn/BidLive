@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { useLiveStore, type ChatMessage } from '@/stores/live'
+import { CHAT_OLDER_MAX, useLiveStore, type ChatMessage } from '@/stores/live'
 import ChatPanel from './ChatPanel.vue'
+
+// older 보관 상한(406) 검증용 — 상한만큼의 older 행 배열.
+const olderRowsAtCap = (): ChatMessage[] =>
+  Array.from({ length: CHAT_OLDER_MAX }, (_, i) => ({
+    ...msg('x'),
+    id: 1000 + i,
+    clientMessageId: null,
+    older: true,
+  }))
 
 // 앞단 트림 스크롤 보정(S15P11A704-392) — 피처 감지 두 경로를 검증한다.
 // jsdom은 레이아웃을 계산하지 않으므로 offsetTop·scrollHeight·clientHeight·scrollTop을 스텁한다.
@@ -249,5 +258,31 @@ describe('ChatPanel — 전송 실패 행 조치 (S15P11A704-400)', () => {
 
     expect(live.chat.map((m) => m.clientMessageId)).toEqual(['a', 'b']) // 실제 제거됨
     expect(st.v).toBe(100) // 지운 행(20px) 보정 안 함 → scrollTop 그대로
+  })
+})
+
+describe('ChatPanel — 과거 보관 상한 (S15P11A704-406)', () => {
+  it('older 보관 상한 도달 시 「여기까지만」 안내를 띄운다(서버엔 더 있어 "처음이에요"와 구분)', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = olderRowsAtCap() // chatHasMore는 초기값 true → 서버엔 더 있음
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('여기까지만 불러왔어요')
+    expect(wrapper.text()).not.toContain('대화의 처음이에요')
+  })
+
+  it('older 보관 상한이면 상단 스크롤에도 loadOlderChat을 안 부른다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = olderRowsAtCap()
+    const spy = vi.spyOn(live, 'loadOlderChat').mockResolvedValue()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    await wrapper.get('.overflow-y-auto').trigger('scroll') // scrollTop 0 ≤ 80 + hasMore true지만 상한이라 안 부름
+
+    expect(spy).not.toHaveBeenCalled()
   })
 })

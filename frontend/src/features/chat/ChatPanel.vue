@@ -37,6 +37,9 @@ const live = useLiveStore()
 const messages = computed(() => live.chat)
 const pinned = computed(() => live.pinnedNotice)
 
+// 과거 조회 보관 상한 도달 여부(S15P11A704-406) — 스토어 getter를 읽는다(loadOlderChat 가드와 단일 소스, 리뷰 nit).
+const atOlderCap = computed(() => live.atOlderChatCap)
+
 // 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
 const locked = computed(() => props.disabled || live.muted)
 const lockText = computed(() => {
@@ -203,7 +206,12 @@ function onScroll() {
   const el = listEl.value
   if (!el) return
   if (nearBottom(el)) unreadCount.value = 0
-  if (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && live.chatHasMore && !live.chatLoadingOlder) {
+  if (
+    el.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
+    live.chatHasMore &&
+    !live.chatLoadingOlder &&
+    !atOlderCap.value // 보관 상한 도달이면 더 안 부른다(406) — store도 가드하지만 스크롤마다 호출하지 않게
+  ) {
     void live.loadOlderChat()
   }
 }
@@ -320,6 +328,13 @@ function send() {
           class="text-faint py-2 text-center text-[11.5px]"
         >
           대화의 처음이에요
+        </p>
+        <!-- 과거 보관 상한(406) — 서버엔 더 있지만 메모리 방어로 여기까지만. 종료(처음이에요)와 구분한다. -->
+        <p
+          v-else-if="atOlderCap && messages.length > 0"
+          class="text-faint py-2 text-center text-[11.5px]"
+        >
+          이전 메시지가 많아 여기까지만 불러왔어요
         </p>
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
           아직 채팅이 없어요 — 먼저 인사를 건네보세요

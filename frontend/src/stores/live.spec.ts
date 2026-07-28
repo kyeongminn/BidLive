@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { capChat, useLiveStore, type ChatMessage } from './live'
+import { CHAT_OLDER_MAX, capChat, useLiveStore, type ChatMessage } from './live'
 
 // 과거 조회(S15P11A704-379) — loadOlderChat이 동적 import하는 fetch를 대역으로 통제한다.
 const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }))
@@ -224,6 +224,21 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
 
     expect(store.chatLoadingOlder).toBe(false)
     expect(store.chatHasMore).toBe(true) // 유지 → 재스크롤 시 재시도
+  })
+
+  it('older 보관 상한(CHAT_OLDER_MAX)에 도달하면 더 안 불러온다(406 — 무한 누적 방어)', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    const older = Array.from({ length: CHAT_OLDER_MAX }, (_, i) => ({
+      ...serverRow(1000 + i),
+      older: true,
+    }))
+    store.chat = [...older, serverRow(3000)]
+    fetchMock.mockResolvedValue({ messages: [serverRow(999)], hasMore: true })
+
+    await store.loadOlderChat()
+
+    expect(fetchMock).not.toHaveBeenCalled() // 상한 도달 → 조회 안 함
   })
 })
 
