@@ -74,11 +74,10 @@ watch(
       }
       return
     }
-    // reason이 표시용 문구인지 서버 코드(PROFANITY 등)인지 미확정이라(BE 234/245 확인 대기), 확정 전까진
-    // 코드가 사용자에게 그대로 노출되지 않도록 **항상 폴백 문구**를 띄우고 reason은 콘솔로만 남긴다(리뷰 1).
-    // 표시용 문구로 확정되면 아래 폴백을 reason 노출로 바꾼다.
+    // 최종 명세(414): message가 사용자 표시 문구다 → 그대로 띄운다. reason은 공개 enum(서버 코드)이라
+    // 사용자에게 노출하지 않고 콘솔로만 남긴다(356 해소). message가 비어 오면 안전한 폴백 문구로 대체한다.
     if (w.reason) console.warn('[chat] MODERATION_WARNING reason:', w.reason)
-    warningText.value = '부적절한 내용으로 검열 경고를 받았어요'
+    warningText.value = w.message || '부적절한 내용으로 검열 경고를 받았어요'
     if (warningTimer !== null) clearTimeout(warningTimer)
     warningTimer = setTimeout(() => {
       warningText.value = null

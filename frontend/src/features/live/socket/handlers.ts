@@ -284,6 +284,9 @@ export function dispatchQuestionTopic(store: LiveStore, event: RawEvent): void {
 export function dispatchModeration(store: LiveStore, event: RawEvent): void {
   if (event.type === 'CHAT_MUTED') {
     const data = event.data as ChatMutedData
+    // /user/queue/moderation은 개인 큐라 구독 중인 방과 무관하게 온다(방 이동 직후 지연 도착·다중 탭 등).
+    // 다른 방의 뮤트가 지금 보는 방 채팅을 잠그지 않도록 auctionId를 현재 roomId와 대조해 다르면 무시한다(414 리뷰).
+    if (store.roomId !== null && data.auctionId !== store.roomId) return
     store.muted = true
     store.mutedUntil = toEpochMs(data.mutedUntil)
     return
@@ -295,6 +298,8 @@ export function dispatchModeration(store: LiveStore, event: RawEvent): void {
     store.moderationWarning = {
       id: (store.moderationWarning?.id ?? 0) + 1,
       reason: data.reason,
+      // 최종 명세(414): message가 사용자 표시 문구다. 그대로 담고, 표시/폴백 분기는 ChatPanel이 한다.
+      message: data.message,
       // messageId는 지금 표시엔 안 쓰지만 버리지 않고 담는다(향후 대상 메시지 강조 등). 소켓 BIGINT 직렬화 방어로 Number 코어싱.
       messageId: data.messageId === null ? null : Number(data.messageId),
     }

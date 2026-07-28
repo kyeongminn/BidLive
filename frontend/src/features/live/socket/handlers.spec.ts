@@ -167,27 +167,48 @@ describe('applySnapshot', () => {
 })
 
 describe('dispatchModeration', () => {
-  it('CHAT_MUTED — muted=true, 해제 시각을 서버값으로 설정한다', () => {
+  it('CHAT_MUTED — 현재 방(roomId)과 auctionId가 같으면 muted=true, 해제 시각을 서버값으로 설정한다', () => {
     const store = useLiveStore()
+    store.roomId = 100
     dispatchModeration(store, {
       type: 'CHAT_MUTED',
-      data: { reason: 'PROFANITY', mutedUntil: '2026-01-01T00:05:00.000Z' },
+      data: { auctionId: 100, durationSeconds: 600, mutedUntil: '2026-01-01T00:05:00.000Z' },
     })
     expect(store.muted).toBe(true)
     expect(store.mutedUntil).toBe(toEpochMs('2026-01-01T00:05:00.000Z'))
+  })
+
+  it('CHAT_MUTED — 다른 방(auctionId≠roomId) 개인 뮤트는 무시한다(개인 큐 지연·다중 탭, 414 리뷰)', () => {
+    const store = useLiveStore()
+    store.roomId = 100
+    dispatchModeration(store, {
+      type: 'CHAT_MUTED',
+      data: { auctionId: 999, durationSeconds: 600, mutedUntil: '2026-01-01T00:05:00.000Z' },
+    })
+    expect(store.muted).toBe(false) // 지금 보는 방 채팅은 잠기지 않는다
+    expect(store.mutedUntil).toBeNull()
   })
 
   it('MODERATION_WARNING — id를 증가시켜 같은 사유가 연달아 와도 화면이 다시 뜨게 한다', () => {
     const store = useLiveStore()
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
-      data: { reason: 'PROFANITY', messageId: 100 },
+      data: {
+        messageId: 100,
+        reason: 'OFF_PLATFORM_TRADE',
+        message: '외부 거래 유도는 제한됩니다.',
+      },
     })
     expect(store.moderationWarning?.id).toBe(1)
+    expect(store.moderationWarning?.message).toBe('외부 거래 유도는 제한됩니다.') // 표시 문구를 담는다(414)
 
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
-      data: { reason: 'PROFANITY', messageId: 101 },
+      data: {
+        messageId: 101,
+        reason: 'OFF_PLATFORM_TRADE',
+        message: '외부 거래 유도는 제한됩니다.',
+      },
     })
     expect(store.moderationWarning?.id).toBe(2) // 같은 reason이어도 id 증가
     expect(store.moderationWarning?.messageId).toBe(101)
@@ -199,7 +220,7 @@ describe('dispatchModeration', () => {
     const store = useLiveStore()
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
-      data: { reason: 'x', messageId: null },
+      data: { messageId: null, reason: 'x', message: '' },
     })
     expect(store.moderationWarning?.messageId).toBeNull()
   })
