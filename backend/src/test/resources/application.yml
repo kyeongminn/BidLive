@@ -19,14 +19,17 @@ spring:
             user-name-attribute: id
 
   datasource:
-    url: jdbc:h2:mem:bidlive-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
-    username: sa
-    password:
-    driver-class-name: org.h2.Driver
+    url: jdbc:tc:postgresql:17-alpine:///bidlive-test
+    username: test
+    password: test
 
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      ddl-auto: validate
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
 
 app:
   oauth2:
