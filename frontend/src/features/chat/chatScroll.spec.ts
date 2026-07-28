@@ -26,6 +26,10 @@ describe('removedRowIndices', () => {
     expect(removedRowIndices(['a', 'b'], ['a', 'b', 'c'])).toEqual([])
   })
 
+  it('전면 교체(prev 행이 하나도 안 살아남음)는 판정 불가로 빈 배열 — 맨 위로 튀지 않게', () => {
+    expect(removedRowIndices(['a', 'b'], ['x', 'y'])).toEqual([])
+  })
+
   it('제자리 교체(에코 승격 등) — 키 순서 그대로라 제거 없음', () => {
     expect(removedRowIndices(['a', 'b'], ['a', 'b'])).toEqual([])
   })

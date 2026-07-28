@@ -10,7 +10,8 @@
 /**
  * prev 대비 next에서 사라진 행들의 **prev 기준 인덱스**(오름차순)를 준다. 트림이 앞단 연속이 아니어도
  * (capChat이 낙관 행을 건너뛰고 중간 확정 메시지를 버려도) 정확히 잡는다.
- * next가 prev와 키를 하나도 공유하지 않는 전면 교체 등은 호출부(ChatPanel)가 별도 가드로 다룬다.
+ * prev 행이 하나도 안 살아남으면(전면 교체·재시드) 앵커 기준이 없어 판정 불가로 보고 빈 배열을 준다
+ * — 그러지 않으면 전체 높이만큼 빼 맨 위로 튄다(리뷰 nit). 현행 채팅 흐름엔 그런 경로가 없지만 안전망으로 둔다.
  */
 export function removedRowIndices(
   prevKeys: readonly (string | number)[],
@@ -22,5 +23,6 @@ export function removedRowIndices(
   prevKeys.forEach((key, i) => {
     if (!surviving.has(key)) indices.push(i)
   })
+  if (indices.length === prevKeys.length) return [] // 하나도 안 살아남음 = 전면 교체 → 보정 안 함
   return indices
 }
