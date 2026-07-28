@@ -28,6 +28,11 @@ export interface Room {
   startsAt?: number
   /** ended: 종료 시점 표시 문자열 */
   endedAtLabel?: string
+  /**
+   * ended: **실제** 종료 시각 (epoch ms). 라벨만으로는 절대 시각을 만들 수 없어 같이 둔다 —
+   * 서버는 `endedAt`으로 주고, 예정 마감 시각(`endAt`)과 구분되는 값이다.
+   */
+  endedAt?: number
   /** ended: 낙찰가 — 종료 후에만 공개 */
   soldPrice?: number
 }
@@ -130,6 +135,7 @@ export const mockRooms: Room[] = [
     participantCount: 14,
     viewerCount: 0,
     endedAtLabel: '어제',
+    endedAt: now - 24 * 60 * 60_000,
     soldPrice: 90000,
   },
   {
@@ -142,6 +148,7 @@ export const mockRooms: Room[] = [
     participantCount: 11,
     viewerCount: 0,
     endedAtLabel: '2일 전',
+    endedAt: now - 2 * 24 * 60 * 60_000,
     soldPrice: 128000,
   },
 ]

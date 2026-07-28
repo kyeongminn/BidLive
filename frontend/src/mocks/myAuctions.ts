@@ -149,6 +149,7 @@ export const mockParticipatedAuctions: ParticipatedAuction[] = [
     errorBand: null,
     stakeAmount: null,
     payoutAmount: null,
+    refundAmount: null,
     endedAt: iso(1 * day),
   },
   {
@@ -168,6 +169,7 @@ export const mockParticipatedAuctions: ParticipatedAuction[] = [
     errorBand: 'WITHIN_1',
     stakeAmount: 500,
     payoutAmount: 2_500,
+    refundAmount: null,
     endedAt: iso(2 * day),
   },
   {
@@ -187,6 +189,7 @@ export const mockParticipatedAuctions: ParticipatedAuction[] = [
     errorBand: 'MISS',
     stakeAmount: 300,
     payoutAmount: 0,
+    refundAmount: null,
     endedAt: iso(4 * day),
   },
 ]

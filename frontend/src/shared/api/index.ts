@@ -15,7 +15,7 @@
 //   questions      질문 큐 조회·항목 제거                              (S15P11A704-70)
 //   myAuctions     내 경매 목록 3종(낙찰·개최·참여)                    (S15P11A704-335)
 //   deals          거래 할 일 (마이페이지 「지금 할 일」)               (S15P11A704-336)
-//   uploads        상품 이미지 업로드 (⚠️ 실 경로 미확정)          (S15P11A704-324)
+//   uploads        상품 이미지 업로드 (POST /product-images)      (S15P11A704-324)
 
 export * from '@/shared/api/http'
 export * from '@/shared/api/authToken'
