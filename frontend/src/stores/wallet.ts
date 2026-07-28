@@ -42,6 +42,8 @@ interface LedgerPage {
   nextCursor: string | null
   hasNext: boolean
   loading: boolean
+  /** 원장 조회 실패 사유. **잔액 조회 실패(`loadError`)와 분리한다** — 표시 자리가 다르다 */
+  error: string | null
 }
 
 interface WalletState {
@@ -65,6 +67,7 @@ const emptyPage = (): LedgerPage => ({
   nextCursor: null,
   hasNext: false,
   loading: false,
+  error: null,
 })
 
 const toWallet = (walletType: WalletType, balance: WalletBalance): Wallet => ({
@@ -133,6 +136,9 @@ export const useWalletStore = defineStore('wallet', {
         ? this.tradeLedger.loading
         : this.bettingLedger.loading
     },
+    activeLedgerError(): string | null {
+      return this.activeWalletType === 'TRADE' ? this.tradeLedger.error : this.bettingLedger.error
+    },
   },
   actions: {
     /** PNT-01 지갑 잔액 + PNT-02 원장 첫 페이지 */
@@ -162,15 +168,24 @@ export const useWalletStore = defineStore('wallet', {
       this.activeWalletType = walletType
     },
 
-    /** 원장 첫 페이지를 다시 받는다 (충전·출금 직후처럼 앞이 바뀌었을 때) */
+    /**
+     * 원장 첫 페이지를 다시 받는다 (충전·출금 직후처럼 앞이 바뀌었을 때).
+     *
+     * ⚠️ **절대 throw하지 않는다.** 이건 화면 새로고침이지 그 자체가 사용자의 요청이 아니다.
+     * 충전 성공 뒤에 이게 던지면 호출부의 catch가 **충전이 실패한 것으로 보고**하고,
+     * 사용자는 돈이 나간 줄 모르고 다시 누른다 — 이중 충전이 된다.
+     */
     async reloadLedger(walletType: WalletType) {
       const page = walletType === 'TRADE' ? this.tradeLedger : this.bettingLedger
       page.loading = true
+      page.error = null
       try {
         const result = await getPointLedgers({ walletType, size: LEDGER_PAGE_SIZE })
         page.items = result.items
         page.nextCursor = result.nextCursor
         page.hasNext = result.hasNext
+      } catch (error) {
+        page.error = toApiError(error).message
       } finally {
         page.loading = false
       }
@@ -196,7 +211,7 @@ export const useWalletStore = defineStore('wallet', {
         page.hasNext = result.hasNext
       } catch (error) {
         // 더 보기 실패는 이미 보이는 목록을 지우지 않는다 — 다시 누르면 된다
-        this.loadError = toApiError(error).message
+        page.error = toApiError(error).message
       } finally {
         page.loading = false
       }
@@ -238,6 +253,8 @@ export const useWalletStore = defineStore('wallet', {
       idempotencyKey: string = newRequestId(),
     ): Promise<string | null> {
       if (amount <= 0) return '출금 금액을 입력해 주세요'
+      // 잔액을 못 받아온 상태(폴백 0P)에서 "잔액 초과"라고 하면 **원인을 잘못 알려준다**
+      if (!this.loaded) return '잔액을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
       if (amount > this.tradeWallet.availableBalance) return '사용 가능 잔액을 넘을 수 없어요'
       try {
         const result = await refundTradePointApi(amount, idempotencyKey)

@@ -119,6 +119,15 @@ function goWithdraw() {
         </p>
       </header>
 
+      <!-- 조회 실패를 알린다. 안 그러면 폴백 0P가 "돈이 없음"으로 읽힌다 -->
+      <p
+        v-if="wallet.loadError"
+        class="border-terra/40 bg-terra-tint text-terra-tint-text mt-5 rounded-[10px] border p-3 text-[12px] leading-relaxed"
+        role="alert"
+      >
+        {{ wallet.loadError }}
+      </p>
+
       <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <!-- 거래 지갑 (TRADE) — 충전·출금 대상 -->
         <section
@@ -286,6 +295,14 @@ function goWithdraw() {
           </li>
         </ul>
 
+        <p
+          v-else-if="wallet.activeLedgerError"
+          class="text-red py-14 text-center text-[13px]"
+          role="alert"
+        >
+          {{ wallet.activeLedgerError }}
+        </p>
+
         <p v-else class="text-faint py-14 text-center text-[13px]">아직 포인트 내역이 없어요</p>
 
         <div v-if="visibleLedger.length > 0" class="mt-4 text-center">
@@ -299,6 +316,9 @@ function goWithdraw() {
             {{ wallet.activeLedgerLoading ? '불러오는 중…' : '더 보기' }}
           </button>
           <p v-else class="text-faint text-[12.5px]">더 이상 내역이 없어요</p>
+          <p v-if="wallet.activeLedgerError" class="text-red mt-2 text-[12.5px]" role="alert">
+            {{ wallet.activeLedgerError }}
+          </p>
         </div>
       </section>
     </div>

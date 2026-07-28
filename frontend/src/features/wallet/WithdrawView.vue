@@ -16,6 +16,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { commafyInput, parseAmount } from '@/shared/lib/amountInput'
+import { newRequestId } from '@/shared/api/idempotency'
 import { useWalletStore } from '@/stores/wallet'
 import {
   SETTLEMENT_BANKS,
@@ -39,8 +40,10 @@ const PRESETS = [
 const rawAmount = ref('50,000')
 const submitting = ref(false)
 const doneMessage = ref('')
-/** 제출이 거절된 사유. 지금은 스토어 검증뿐이지만 실 API가 붙으면 서버 응답이 여기로 온다 */
+/** 제출이 거절된 사유. 서버 검증·잔액 경합·중복 요청(409)이 여기로 온다 */
 const submitError = ref('')
+/** 재시도용 멱등 키 — 충전 화면·`BidDock`과 같은 방식. 금액이 바뀌면 비운다 */
+const idempotencyKey = ref<string | null>(null)
 
 // ── 정산 계좌 (MEM-03) ──
 //
@@ -71,6 +74,8 @@ const hasAccount = computed(() => account.value !== null)
 /** 입력 단계 검증 — 최종 판정은 서버가 한다 */
 const inputError = computed(() => {
   if (amount.value <= 0) return ''
+  // 잔액을 못 받아온 상태(폴백 0P)에서는 상한을 말할 근거가 없다 — 배너가 원인을 따로 알린다
+  if (!wallet.loaded) return ''
   if (amount.value > available.value) return '사용 가능 잔액을 넘을 수 없어요'
   return ''
 })
@@ -104,12 +109,15 @@ function onInput(event: Event) {
   const value = commafyInput(event.target as HTMLInputElement)
   rawAmount.value = value > 0 ? formatAmount(value) : ''
   submitError.value = ''
+  // 금액이 바뀌면 다른 요청이다 — 키를 새로 발급받게 비운다
+  idempotencyKey.value = null
 }
 
 function pickPreset(value: number) {
   rawAmount.value = formatAmount(value)
   // 금액이 바뀌면 이전 거절 사유는 더 이상 이 입력에 대한 것이 아니다 (onInput과 같은 처리)
   submitError.value = ''
+  idempotencyKey.value = null
 }
 
 function startEditAccount() {
@@ -154,13 +162,15 @@ async function submit() {
   submitting.value = true
   submitError.value = ''
   // 실패 사유를 버리지 않는다 — 서버 검증·잔액 경합·중복 요청(409)이 전부 이 분기로 온다
-  const failure = await wallet.withdrawTradePoint(amount.value)
+  idempotencyKey.value ??= newRequestId()
+  const failure = await wallet.withdrawTradePoint(amount.value, idempotencyKey.value)
   if (failure) {
     submitError.value = failure
     doneMessage.value = ''
     submitting.value = false
     return
   }
+  idempotencyKey.value = null
   wallet.setActiveWalletType('TRADE')
   doneMessage.value = `${formatPoint(amount.value)} 출금 신청 완료 · 테스트 송금`
   scheduleReturn(900)
@@ -173,6 +183,15 @@ async function submit() {
       <h1 class="text-ink text-[28px] font-bold tracking-tight">거래 포인트 출금</h1>
       <p class="text-dim mt-1.5 text-[13px]">
         등록된 계좌로 보내요. 보류 중인 포인트는 정산 전까지 출금할 수 없어요.
+      </p>
+
+      <!-- 잔액 조회 실패를 알린다 — 안 그러면 폴백 0P가 "돈이 없음"으로 읽힌다 -->
+      <p
+        v-if="wallet.loadError"
+        class="border-terra/40 bg-terra-tint text-terra-tint-text mt-5 rounded-[10px] border p-3 text-[12px] leading-relaxed"
+        role="alert"
+      >
+        {{ wallet.loadError }}
       </p>
 
       <!-- 출금 가능 금액 = 사용 가능 잔액 (보류는 상한에서 제외된 값이다) -->

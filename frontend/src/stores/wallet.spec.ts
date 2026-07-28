@@ -167,6 +167,32 @@ describe('useWalletStore', () => {
       expect(spy).not.toHaveBeenCalled()
     })
 
+    it('잔액을 못 받아온 상태의 출금은 "잔액 초과"가 아니라 조회 실패라고 말한다', async () => {
+      // 폴백이 0P라 어떤 금액이든 상한을 넘는다 — 원인을 잘못 알려주면 사용자는 계속 다시 누른다
+      vi.spyOn(walletApi, 'getMyWallets').mockRejectedValue(new Error('boom'))
+      const store = useWalletStore()
+      await store.loadWallet()
+      const spy = vi.spyOn(walletApi, 'refundTradePoint')
+
+      const failure = await store.withdrawTradePoint(1_000)
+
+      expect(failure).toContain('불러오지 못했')
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('충전은 됐는데 원장 갱신이 실패해도 성공으로 보고한다 — 실패로 보고하면 이중 충전된다', async () => {
+      const store = useWalletStore()
+      await store.loadWallet()
+      vi.spyOn(walletApi, 'getPointLedgers').mockRejectedValue(new Error('ledger down'))
+
+      const failure = await store.chargeTradePoint(10_000)
+
+      // 돈은 이미 나갔다. 여기서 실패라고 하면 사용자는 다시 누르고 서버는 새 키로 또 충전한다.
+      expect(failure).toBeNull()
+      // 대신 원장 쪽 오류로 남겨 화면이 "내역을 못 불러왔다"고 따로 말할 수 있게 한다
+      expect(store.activeLedgerError).not.toBeNull()
+    })
+
     it('출금 성공 후 원장 첫 페이지를 다시 받는다 — 새 행이 맨 앞에 생긴다', async () => {
       const store = useWalletStore()
       await store.loadWallet()
