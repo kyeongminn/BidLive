@@ -48,14 +48,16 @@ public class RedisBidProcessor implements BidProcessor {
 			if (values.length == 2 && "ERR".equals(values[0])) {
 				return BidProcessingResult.rejected(BidFailureCode.valueOf(values[1]));
 			}
-			if (values.length == 7 && "OK".equals(values[0])) {
+			if (values.length == 9 && "OK".equals(values[0])) {
 				return BidProcessingResult.accepted(
 					Long.parseLong(values[1]),
 					Long.parseLong(values[2]),
 					Long.parseLong(values[3]),
-					OffsetDateTime.parse(values[4]),
+					Long.parseLong(values[4]),
 					Long.parseLong(values[5]),
-					Long.parseLong(values[6])
+					OffsetDateTime.parse(values[6]),
+					Long.parseLong(values[7]),
+					Long.parseLong(values[8])
 				);
 			}
 		} catch (IllegalArgumentException exception) {

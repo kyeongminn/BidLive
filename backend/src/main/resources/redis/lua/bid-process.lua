@@ -5,6 +5,10 @@ local requestId = ARGV[3]
 local requestedAtEpochMillis = tonumber(ARGV[4])
 local requestedAt = ARGV[5]
 
+if redis.call('EXISTS', KEYS[1]) == 0 then
+    return 'ERR|AUCTION_NOT_FOUND'
+end
+
 local auctionStatus = redis.call('HGET', KEYS[1], 'status')
 if auctionStatus ~= 'LIVE' then
     return 'ERR|AUCTION_NOT_LIVE'
@@ -56,8 +60,8 @@ if participation ~= 'BID' then
     participantCount = redis.call('HINCRBY', KEYS[1], 'participantCount', 1)
 end
 
-redis.call('HINCRBY', KEYS[5], memberId, -additionalHoldAmount)
-redis.call('HINCRBY', KEYS[6], memberId, additionalHoldAmount)
+availableBalance = redis.call('HINCRBY', KEYS[5], memberId, -additionalHoldAmount)
+local totalHeldAmount = redis.call('HINCRBY', KEYS[6], memberId, additionalHoldAmount)
 redis.call('HINCRBY', KEYS[1], 'version', 1)
 redis.call('HSET', KEYS[1], 'updatedAt', requestedAt)
 redis.call('HSET', KEYS[7], requestId, requestedAt)
@@ -67,6 +71,8 @@ return table.concat({
     previousBidAmount,
     amount,
     additionalHoldAmount,
+    totalHeldAmount,
+    availableBalance,
     requestedAt,
     bidCount,
     participantCount

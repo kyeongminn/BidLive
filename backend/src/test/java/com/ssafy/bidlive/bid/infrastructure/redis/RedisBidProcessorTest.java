@@ -51,7 +51,7 @@ class RedisBidProcessorTest {
 			eq("request-1"),
 			eq(Long.toString(REQUESTED_AT.toInstant().toEpochMilli())),
 			eq(REQUESTED_AT.toString())
-		)).thenReturn("OK|70000|82000|12000|2026-07-20T21:12:44+09:00|13|9");
+		)).thenReturn("OK|70000|82000|12000|82000|118000|2026-07-20T21:12:44+09:00|13|9");
 
 		BidProcessingResult result = processor.process(command("request-1"));
 
@@ -80,6 +80,8 @@ class RedisBidProcessorTest {
 		assertThat(result.previousBidAmount()).isEqualTo(70_000L);
 		assertThat(result.currentBidAmount()).isEqualTo(82_000L);
 		assertThat(result.additionalHoldAmount()).isEqualTo(12_000L);
+		assertThat(result.totalHeldAmount()).isEqualTo(82_000L);
+		assertThat(result.availableBalance()).isEqualTo(118_000L);
 		assertThat(result.submittedAt()).isEqualTo(REQUESTED_AT);
 		assertThat(result.bidCount()).isEqualTo(13L);
 		assertThat(result.participantCount()).isEqualTo(9L);

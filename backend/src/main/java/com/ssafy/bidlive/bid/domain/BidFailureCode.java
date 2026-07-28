@@ -2,6 +2,7 @@ package com.ssafy.bidlive.bid.domain;
 
 /** 원자 입찰 처리에서 계약상 구분하는 거부 사유다. */
 public enum BidFailureCode {
+	AUCTION_NOT_FOUND,
 	AUCTION_NOT_LIVE,
 	AUCTION_ALREADY_ENDED,
 	BID_BELOW_RESERVE_PRICE,
