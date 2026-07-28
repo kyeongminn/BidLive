@@ -226,3 +226,46 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
     expect(store.chatHasMore).toBe(true) // 유지 → 재스크롤 시 재시도
   })
 })
+
+describe('useLiveStore 전송 실패 조치 (S15P11A704-400)', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('retryChat: 실패 행을 pending으로 되돌리고 failed를 해제한다(같은 키·내용 유지)', () => {
+    const store = useLiveStore()
+    store.chat = [failedRow('c1')]
+
+    store.retryChat('c1')
+
+    expect(store.chat[0].failed).toBe(false)
+    expect(store.chat[0].pending).toBe(true)
+    expect(store.chat[0].clientMessageId).toBe('c1') // 멱등 — 같은 키 재사용
+    expect(store.chat[0].text).toBe('안녕하세요')
+  })
+
+  it('retryChat: 실패 상태가 아니면 무시', () => {
+    const store = useLiveStore()
+    store.chat = [confirmed('c1')]
+
+    store.retryChat('c1')
+
+    expect(store.chat[0].pending).toBeFalsy()
+  })
+
+  it('dismissChatFailed: 실패 행만 제거하고 다른 행은 유지', () => {
+    const store = useLiveStore()
+    store.chat = [failedRow('c1'), confirmed('c2')]
+
+    store.dismissChatFailed('c1')
+
+    expect(store.chat.map((m) => m.clientMessageId)).toEqual(['c2'])
+  })
+
+  it('dismissChatFailed: 같은 키라도 실패 아닌 행은 안 지운다(확정 메시지 보호)', () => {
+    const store = useLiveStore()
+    store.chat = [confirmed('c1')]
+
+    store.dismissChatFailed('c1')
+
+    expect(store.chat).toHaveLength(1)
+  })
+})

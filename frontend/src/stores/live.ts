@@ -351,6 +351,31 @@ export const useLiveStore = defineStore('live', {
     },
 
     /**
+     * 전송 실패 행 재시도 (S15P11A704-400) — 같은 clientMessageId로 다시 전송한다(멱등이라 서버가 중복 저장을 막는다).
+     * 행을 pending으로 되돌리고 payload를 재구성해 SEND한다. 연결돼 있으면 즉시, 재연결 중이면 큐잉(373).
+     * 또 실패하면 markChatFailed가 다시 failed로 되돌린다(재시도 루프 성립). 없거나 실패 상태가 아니면 무시.
+     */
+    retryChat(clientMessageId: string): void {
+      const idx = this.chat.findIndex((m) => m.clientMessageId === clientMessageId && m.failed)
+      if (idx === -1) return
+      const row = this.chat[idx]
+      const payload: ChatSendPayload = {
+        content: row.text,
+        isQuestion: row.isQuestion,
+        clientMessageId, // 같은 키 재사용 — 멱등
+      }
+      const next = [...this.chat]
+      next[idx] = { ...row, failed: false, pending: true }
+      this.chat = next
+      chatPublish?.(payload)
+    },
+
+    /** 전송 실패 행 닫기 (S15P11A704-400) — 사용자가 재시도 대신 지운다. 실패 행만 대상(확정 메시지는 안 건드림). */
+    dismissChatFailed(clientMessageId: string): void {
+      this.chat = this.chat.filter((m) => !(m.clientMessageId === clientMessageId && m.failed))
+    },
+
+    /**
      * 채팅 과거 조회 (CHAT, S15P11A704-379) — 현재 가진 가장 오래된 확정 메시지 이전 한 페이지를 REST로 불러와 앞에 붙인다.
      * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(양수) — 낙관 행(음수 임시 id)은 건너뛴다.
      * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어). 실패는 조용히 두고 재스크롤 시 재시도한다(hasMore 유지).

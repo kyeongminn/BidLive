@@ -186,3 +186,26 @@ describe('ChatPanel — 과거 조회 (S15P11A704-379)', () => {
     expect(st.v).toBe(240)
   })
 })
+
+describe('ChatPanel — 전송 실패 행 조치 (S15P11A704-400)', () => {
+  it('실패 행에 재시도·닫기 버튼을 렌더하고 클릭 시 store 액션을 부른다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true }]
+    const retry = vi.spyOn(live, 'retryChat').mockImplementation(() => {})
+    const dismiss = vi.spyOn(live, 'dismissChatFailed').mockImplementation(() => {})
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const byText = (t: string) => wrapper.findAll('button').find((b) => b.text() === t)
+    const retryBtn = byText('다시 시도')
+    const dismissBtn = byText('닫기')
+    if (!retryBtn || !dismissBtn) throw new Error('재시도/닫기 버튼을 찾지 못함')
+
+    await retryBtn.trigger('click')
+    expect(retry).toHaveBeenCalledWith('c1')
+
+    await dismissBtn.trigger('click')
+    expect(dismiss).toHaveBeenCalledWith('c1')
+  })
+})

@@ -206,6 +206,14 @@ function jumpToLatest() {
   unreadCount.value = 0
 }
 
+// 전송 실패 행 조치 (S15P11A704-400) — 같은 clientMessageId로 재시도(멱등)하거나 닫는다.
+function retryFailed(m: ChatMessage) {
+  if (m.clientMessageId) live.retryChat(m.clientMessageId)
+}
+function dismissFailed(m: ChatMessage) {
+  if (m.clientMessageId) live.dismissChatFailed(m.clientMessageId)
+}
+
 function send() {
   if (locked.value || !draft.value.trim()) return
   // 내 메시지는 위치와 무관하게 바닥으로 보내고, 미읽음으로 오인하지 않게 한다(위 watch가 pinned로 처리).
@@ -334,9 +342,25 @@ function send() {
             <span class="text-dim">{{ m.text }}</span>
             <!-- 전송 실패(S15P11A704-383) — 대기 큐 상한 초과로 폐기됨(재시도 안 됨). 재입력 신호라 흐리게 안 하고
                중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1) -->
-            <span v-if="m.failed" class="text-dim ml-1.5 text-[10px] font-medium" role="status"
-              >· 전송 실패 · 다시 입력해 주세요</span
-            >
+            <!-- 전송 실패(S15P11A704-383·400) — 재시도(같은 clientMessageId, 멱등)·닫기 경로. 레드=기능색이라 배제, 중립 톤 -->
+            <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[10px]">
+              <span class="text-dim font-medium" role="status">· 전송 실패</span>
+              <button
+                type="button"
+                class="text-ink font-semibold underline underline-offset-2 hover:no-underline"
+                @click="retryFailed(m)"
+              >
+                다시 시도
+              </button>
+              <button
+                type="button"
+                class="text-faint hover:text-dim"
+                aria-label="실패한 메시지 닫기"
+                @click="dismissFailed(m)"
+              >
+                닫기
+              </button>
+            </span>
             <!-- 전송 대기(S15P11A704-376) — 에코 승격 전. 중립색만. 에코 오면 pending 해제돼 사라진다 -->
             <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
               >전송 중…</span
