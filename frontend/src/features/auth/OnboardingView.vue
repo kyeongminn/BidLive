@@ -49,7 +49,13 @@ async function handleProfile(nickname: string) {
   submitting.value = true
   const ok = await auth.completeOnboarding(nickname)
   submitting.value = false
-  if (ok) router.replace(redirectTo.value)
+  if (ok) {
+    router.replace(redirectTo.value)
+    return
+  }
+  // 닉네임은 저장됐는데 서버가 필수 약관이 남았다고 한 경우(스토어가 목록을 다시 받아 뒀다).
+  // 프로필 단계에 붙잡아 두면 사용자가 여기서 할 수 있는 게 없다 — 남은 약관으로 되돌린다.
+  if (auth.pendingRequiredTerms.length > 0) step.value = 0
 }
 
 function back() {

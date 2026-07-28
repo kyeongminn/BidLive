@@ -8,6 +8,7 @@ import * as membersApi from '@/shared/api/members'
 import * as termsApi from '@/shared/api/terms'
 import * as mockApi from '@/shared/api/mock'
 import { getAccessToken, reportAuthFailure, setAccessToken } from '@/shared/api/authToken'
+import { API_ERROR_CODE, ApiError } from '@/shared/api/errors'
 import type { AuthMemberSummary } from '@/shared/api/auth'
 
 // `establishSession`은 **로그아웃을 거치지 않은 재로그인**에서도 불린다.
@@ -103,6 +104,105 @@ describe('useAuthStore.establishSession', () => {
 
     expect(auth.terms.some((t) => t.termId === 999)).toBe(false)
     expect(auth.terms.length).toBeGreaterThan(0)
+  })
+})
+
+describe('useAuthStore.completeOnboarding — S15P11A704-432', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+  })
+
+  it('실 API를 부른다 — 목이던 시절엔 아무 요청도 안 나가 서버 닉네임이 NULL로 남았다', async () => {
+    // 화면상으로는 온보딩이 끝난 것처럼 보이고 새로고침해야 드러나는 형태라 눈으로 못 잡는다
+    const spy = vi.spyOn(membersApi, 'updateMyProfile')
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+
+    await auth.completeOnboarding('택림')
+
+    expect(spy).toHaveBeenCalledWith({ nickname: '택림' })
+  })
+
+  it('앞뒤 공백을 떼고 보낸다 — 서버도 trim하지만 길이 검사가 먼저다', async () => {
+    const spy = vi.spyOn(membersApi, 'updateMyProfile')
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+
+    await auth.completeOnboarding('  택림  ')
+
+    expect(spy).toHaveBeenCalledWith({ nickname: '택림' })
+  })
+
+  it('닉네임을 응답값으로 채운다 — 화면이 보낸 문자열이 아니라 서버가 저장한 값이 정본이다', async () => {
+    vi.spyOn(membersApi, 'updateMyProfile').mockResolvedValue({
+      memberId: 25,
+      nickname: '서버가정규화한값',
+      onboardingRequired: false,
+      updatedAt: '2026-07-29T00:00:00+09:00',
+    })
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+
+    const ok = await auth.completeOnboarding('택림')
+
+    expect(ok).toBe(true)
+    expect(auth.user?.nickname).toBe('서버가정규화한값')
+  })
+
+  it('409 중복은 화면 문장으로 바꾼다 — 사전 확인을 통과해도 여기서 다시 걸릴 수 있다', async () => {
+    vi.spyOn(membersApi, 'updateMyProfile').mockRejectedValue(
+      new ApiError('conflict', { status: 409, code: API_ERROR_CODE.NICKNAME_ALREADY_EXISTS }),
+    )
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+
+    const ok = await auth.completeOnboarding('준호')
+
+    expect(ok).toBe(false)
+    expect(auth.onboardingError).toBe('이미 사용 중인 닉네임이에요')
+    expect(auth.user?.nickname).toBeNull()
+  })
+
+  it('모르는 코드는 서버 메시지를 살린다 — 뭉개면 서버가 준 설명까지 지워진다', async () => {
+    vi.spyOn(membersApi, 'updateMyProfile').mockRejectedValue(
+      new ApiError('점검 중이에요', { status: 503, code: 'MEMBER_SERVICE_UNAVAILABLE' }),
+    )
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+
+    await auth.completeOnboarding('택림')
+
+    expect(auth.onboardingError).toBe('점검 중이에요')
+  })
+
+  it('길이가 벗어나면 요청을 아예 안 보낸다', async () => {
+    const spy = vi.spyOn(membersApi, 'updateMyProfile')
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+
+    const ok = await auth.completeOnboarding('   ')
+
+    expect(ok).toBe(false)
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('onboardingRequired가 남아 있으면 통과시키지 않는다 — 필수 약관이 덜 됐다는 뜻이다', async () => {
+    // 닉네임 저장은 성공했으므로 user.nickname은 채워진다. 게이트는 약관 쪽에서 계속 잡는다.
+    vi.spyOn(membersApi, 'updateMyProfile').mockResolvedValue({
+      memberId: 25,
+      nickname: '택림',
+      onboardingRequired: true,
+      updatedAt: '2026-07-29T00:00:00+09:00',
+    })
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+
+    const ok = await auth.completeOnboarding('택림')
+
+    expect(ok).toBe(false)
+    expect(auth.user?.nickname).toBe('택림')
+    expect(auth.needsOnboarding).toBe(true)
   })
 })
 
