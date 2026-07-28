@@ -17,13 +17,12 @@ beforeEach(() => setActivePinia(createPinia()))
 function chatData(over: Record<string, unknown> = {}) {
   return {
     messageId: 100,
-    senderMemberId: 7,
-    senderNickname: '나',
+    memberId: 7,
+    nickname: '나',
     content: '안녕',
     isQuestion: false,
     clientMessageId: null,
-    moderationStatus: null,
-    isDeleted: false,
+    maskedFields: [],
     createdAt: '2026-01-01T00:00:01.000Z',
     ...over,
   }
@@ -38,8 +37,7 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
       text: '안녕',
       isQuestion: false,
       clientMessageId: 'c1',
-      moderationStatus: null,
-      isDeleted: false,
+      maskedFields: [],
       createdAt: '2026-01-01T00:00:00.000Z',
       pending: true,
     }
@@ -47,12 +45,13 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
 
     dispatchChatTopic(store, {
       type: 'CHAT_MESSAGE',
-      data: chatData({ clientMessageId: 'c1', moderationStatus: 'PASSED' }),
+      data: chatData({ clientMessageId: 'c1', content: '안녕**', maskedFields: ['content'] }),
     })
 
     expect(store.chat).toHaveLength(1) // 중복 추가 안 됨
     expect(store.chat[0].id).toBe(100) // 서버 messageId로 승격
-    expect(store.chat[0].moderationStatus).toBe('PASSED') // 서버 판정 반영
+    expect(store.chat[0].text).toBe('안녕**') // 서버가 마스킹한 content로 교체
+    expect(store.chat[0].maskedFields).toEqual(['content']) // 가려진 필드 반영
     expect(store.chat[0].pending).toBeUndefined() // 통째 교체라 pending 해제
   })
 
@@ -62,7 +61,7 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
 
     dispatchChatTopic(store, {
       type: 'CHAT_MESSAGE',
-      data: chatData({ messageId: 200, senderNickname: '남', clientMessageId: null }),
+      data: chatData({ messageId: 200, nickname: '남', clientMessageId: null }),
     })
 
     expect(store.chat).toHaveLength(1)

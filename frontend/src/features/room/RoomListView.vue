@@ -146,6 +146,21 @@ watch(
 
 const visibleRooms = computed(() => roomStore.rooms)
 
+/**
+ * 탭 옆 숫자 (S15P11A704-417). **없으면 아무것도 그리지 않는다** —
+ * 0을 보여주면 "방이 없다"로 읽히는데, 조회 중이거나 서버가 안 준 것뿐일 수 있다.
+ *
+ * 종료 탭은 항상 undefined다. 와이어프레임 원본에 숫자가 없고, 계속 쌓이는 쪽이라
+ * 집계 비용도 커서 응답에서 아예 뺐다(명세 "`ENDED` 개수는 `counts`에 포함하지 않는다").
+ *
+ * 이 값은 **전체 개수**라 스크롤로 다음 장을 받아도 변하지 않는다 —
+ * 화면에 보이는 카드 수와 다를 수 있고, 그게 맞다.
+ */
+function tabCount(state: RoomState): number | undefined {
+  if (state === 'ended') return undefined
+  return roomStore.counts?.[AUCTION_STATUS_BY_ROOM_STATE[state]]
+}
+
 // ── 무한 스크롤 ──
 // 센티널이 화면에 들어오면 다음 페이지를 받는다. 스토어가 `loading`·`hasNext`로
 // 중복 요청을 막으므로 여기서는 관찰만 한다.
@@ -245,6 +260,9 @@ function openRoom(room: AuctionRoomSummary) {
           @click="selectState(tab.state)"
         >
           {{ tab.label }}
+          <span v-if="tabCount(tab.state) !== undefined" class="tabular-nums">
+            {{ tabCount(tab.state) }}
+          </span>
         </button>
       </div>
 

@@ -94,13 +94,12 @@ export function makeChatMessageEvent(
     type: 'CHAT_MESSAGE',
     data: {
       messageId: now + mockChatSeq, // 남이 보낸 메시지라 clientMessageId는 없다
-      senderMemberId: null,
-      senderNickname: nickname,
+      memberId: null,
+      nickname,
       content,
       isQuestion,
       clientMessageId: null,
-      moderationStatus: null,
-      isDeleted: false,
+      maskedFields: [],
       createdAt: toIsoDateTime(now),
     },
   }

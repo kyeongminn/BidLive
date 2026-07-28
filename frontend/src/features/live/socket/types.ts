@@ -159,22 +159,24 @@ export type AuctionTopicEvent =
 // ⚠️ data 필드는 명세 CSV에 비어 있어 DB 스키마(docs/04 §3.7)에서 끌어낸 FE 가정이다.
 // ─────────────────────────────────────────────────────────────
 
-/** CHAT_MESSAGE — 일반/질문 채팅 수신 */
+/** CHAT_MESSAGE — 일반/질문 채팅 수신 (최종 명세 정합, S15P11A704-413) */
 export interface ChatMessageData {
-  /** chat_message PK (BIGINT → 직렬화 형식 미확정, docs/04 §6.3) */
+  /** chat_message PK. ⚠️ 최종 명세는 ULID 문자열이나 현재 number로 두고 별도 정합(S15P11A704-416) */
   messageId: Id
-  /** 발신자 — 탈퇴 회원이면 null(sender_member_id ON DELETE SET NULL, §3.7) */
-  senderMemberId: Id | null
+  /** 발신자 — 탈퇴 회원이면 null(sender_member_id ON DELETE SET NULL) */
+  memberId: Id | null
   /** 발신자 닉네임 — 탈퇴 회원이면 null. 렌더러는 null을 반드시 처리한다 */
-  senderNickname: string | null
+  nickname: string | null
   content: string
   /** CHAT-06 질문 채팅 여부 */
   isQuestion: boolean
   /** 멱등 처리용 — 내가 보낸 메시지가 브로드캐스트로 돌아온 것을 이 값으로 걸러낸다 */
   clientMessageId: string | null
-  /** 검열 상태 — 가림 처리 조건(§3.7, 값 목록 §6.1) */
-  moderationStatus: string | null
-  isDeleted: boolean
+  /**
+   * 서버가 CHAT-03 마스킹을 발신 시점에 적용해 content를 이미 가린 뒤, 어느 필드를 가렸는지 알려준다.
+   * (구 명세의 per-message moderationStatus/isDeleted는 폐기 — 최종 명세엔 없다. 개인 검열은 /user/queue/moderation.)
+   */
+  maskedFields: string[]
   createdAt: IsoDateTime
 }
 export type ChatMessageEvent = SocketEvent<'CHAT_MESSAGE', ChatMessageData>

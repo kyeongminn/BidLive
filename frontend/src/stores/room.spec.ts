@@ -75,6 +75,87 @@ describe('useRoomStore.loadRooms', () => {
     expect(endedAt).toEqual([...endedAt].sort((a, b) => b - a))
   })
 
+  describe('탭 카운트 — S15P11A704-417', () => {
+    it('status는 집계에서 무시된다 — 라이브 탭에서도 대기 숫자를 그려야 한다', async () => {
+      const store = useRoomStore()
+
+      await store.loadRooms({ status: 'LIVE' })
+
+      // 목 방: live 4 · waiting 3 (종료는 집계에 없다)
+      expect(store.counts).toEqual({ LIVE: 4, WAITING: 3 })
+    })
+
+    it('종료 탭으로 조회해도 진행중·대기 숫자가 온다', async () => {
+      const store = useRoomStore()
+
+      await store.loadRooms({ status: 'ENDED' })
+
+      expect(store.counts).toEqual({ LIVE: 4, WAITING: 3 })
+    })
+
+    it('categoryId는 집계에도 적용된다 — 안 그러면 칩을 켠 숫자가 카드 수와 안 맞는다', async () => {
+      const store = useRoomStore()
+
+      // 스포츠·레저(categoryId 6)에는 종료 방만 2개 있다
+      await store.loadRooms({ status: 'ENDED', categoryId: 6 })
+
+      expect(store.counts).toEqual({ LIVE: 0, WAITING: 0 })
+      expect(store.rooms).toHaveLength(2)
+    })
+
+    it('다음 페이지를 받아도 카운트는 그대로다 — 페이지가 아니라 전체 개수다', async () => {
+      const store = useRoomStore()
+      await store.loadRooms({ status: 'ENDED' })
+      const before = { ...store.counts }
+
+      await store.loadMoreRooms()
+
+      expect(store.counts).toEqual(before)
+      // 카드는 늘어났는데 숫자는 그대로여야 한다
+      expect(store.rooms.length).toBeGreaterThan(8)
+    })
+
+    it('카테고리가 바뀌면 카운트를 비운다 — 이전 조건 숫자가 잠깐 보이면 카드와 안 맞는다', async () => {
+      const store = useRoomStore()
+      await store.loadRooms({ status: 'ENDED' })
+      expect(store.counts).not.toBeNull()
+
+      const pending = store.loadRooms({ status: 'ENDED', categoryId: 6 })
+      expect(store.counts).toBeNull()
+
+      await pending
+    })
+
+    it('상태만 바뀌면 카운트를 비우지 않는다 — 받아올 숫자가 직전과 같다', async () => {
+      // 명세: "요청의 `status`는 `counts` 집계에서 무시한다".
+      // 비우면 같은 값이 사라졌다 돌아오는 깜빡임만 생긴다 (카드는 실제로 바뀌므로 비운다)
+      const store = useRoomStore()
+      await store.loadRooms({ status: 'LIVE' })
+      const before = { ...store.counts }
+
+      const pending = store.loadRooms({ status: 'ENDED' })
+      expect(store.rooms).toHaveLength(0)
+      expect(store.counts).toEqual(before)
+
+      await pending
+      expect(store.counts).toEqual(before)
+    })
+
+    it('서버가 counts를 안 줘도 깨지지 않는다 — 명세는 확정이지만 구현은 아직이다', async () => {
+      const real = roomsApi.getAuctionRooms
+      vi.spyOn(roomsApi, 'getAuctionRooms').mockImplementation(async (query = {}) => {
+        const { counts: _counts, ...rest } = await real(query)
+        return rest
+      })
+      const store = useRoomStore()
+
+      await store.loadRooms({ status: 'LIVE' })
+
+      expect(store.counts).toBeNull()
+      expect(store.rooms.length).toBeGreaterThan(0)
+    })
+  })
+
   describe('질의 전환', () => {
     it('조건이 바뀌면 응답을 기다리는 동안 이전 목록을 그리지 않는다', async () => {
       // 안 비우면 종료 탭을 눌러도 진행중 카드가 그대로 보인다 —
