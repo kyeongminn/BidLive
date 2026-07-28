@@ -25,16 +25,16 @@ interface ChatHistoryResponse {
 
 /**
  * `beforeMessageId`보다 이전 메시지 한 페이지를 조회한다.
- * @param beforeMessageId 현재 가진 가장 오래된 **확정** 메시지의 서버 id(양수). 이보다 과거를 요청한다.
+ * @param beforeMessageId 현재 가진 가장 오래된 **확정** 메시지의 서버 id(ULID 문자열). 이보다 과거를 요청한다.
  */
 export async function fetchChatHistory(
   roomId: number,
-  beforeMessageId: number,
+  beforeMessageId: string,
   size = 30,
 ): Promise<ChatHistoryPage> {
   if (isMockApi()) {
     await mockDelay()
-    return mockOlderPage(beforeMessageId, size)
+    return mockOlderPage(size)
   }
   const { data } = await http.get<ChatHistoryResponse>(`/auctions/${roomId}/chats`, {
     params: { before: beforeMessageId, size },
@@ -42,22 +42,25 @@ export async function fetchChatHistory(
   return { messages: data.messages.map(toChatMessage), hasMore: data.hasMore }
 }
 
-// 목 데모용 합성 과거 페이지 — before 바로 아래로 size개를 오름차순으로 만든다. 데모에선 계속 더 있는 것으로 둔다
-// (실 종료(hasMore=false)는 BE가 판단하며, 테스트가 그 경로를 따로 검증한다).
-function mockOlderPage(beforeMessageId: number, size: number): ChatHistoryPage {
+// 목 데모용 합성 과거 페이지 — 호출할수록 더 과거의 size개를 오름차순(오래된→최신)으로 만든다. 데모라 before 커서는
+// 쓰지 않고 모듈 카운터로 이어 붙인다. id는 실 ULID 대신 정렬 가능한 목 문자열(mock-o-*), 시각은 과거로 둔다.
+// 계속 더 있는 것으로 둔다(실 종료(hasMore=false)는 BE가 판단하며, 테스트가 그 경로를 따로 검증한다).
+let mockOlderLoaded = 0
+function mockOlderPage(size: number): ChatHistoryPage {
   const messages: ChatMessage[] = []
-  const start = beforeMessageId - size
-  for (let id = start; id < beforeMessageId; id += 1) {
+  for (let i = 0; i < size; i += 1) {
+    mockOlderLoaded += 1
+    const seq = 10_000_000 - mockOlderLoaded // 호출이 거듭될수록 더 과거(작은 seq)
     messages.push({
-      id,
-      nickname: `이전유저${((id % 5) + 5) % 5}`,
-      text: `지난 대화 메시지 #${id}`,
+      id: `mock-o-${String(seq).padStart(8, '0')}`,
+      nickname: `이전유저${seq % 5}`,
+      text: `지난 대화 메시지 #${seq}`,
       isQuestion: false,
       clientMessageId: null,
       maskedFields: [],
-      // id에서 파생한 결정적 시각(실 데이터는 서버값). 오래될수록 과거.
-      createdAt: new Date(1_700_000_000_000 + id).toISOString(),
+      // seq에서 파생한 결정적 시각(실 데이터는 서버값). 오래될수록 과거.
+      createdAt: new Date(1_700_000_000_000 + seq).toISOString(),
     })
   }
-  return { messages, hasMore: true }
+  return { messages: messages.reverse(), hasMore: true } // push는 최신→과거 순이라 reverse해 오래된→최신으로
 }

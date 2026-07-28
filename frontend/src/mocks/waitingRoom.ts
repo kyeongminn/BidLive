@@ -93,7 +93,7 @@ export function makeChatMessageEvent(
   return {
     type: 'CHAT_MESSAGE',
     data: {
-      messageId: now + mockChatSeq, // 남이 보낸 메시지라 clientMessageId는 없다
+      messageId: `mock-wait-${now + mockChatSeq}`, // 남이 보낸 메시지라 clientMessageId는 없다
       memberId: null,
       nickname,
       content,

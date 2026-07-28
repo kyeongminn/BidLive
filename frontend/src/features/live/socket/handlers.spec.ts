@@ -16,7 +16,7 @@ beforeEach(() => setActivePinia(createPinia()))
 
 function chatData(over: Record<string, unknown> = {}) {
   return {
-    messageId: 100,
+    messageId: 'srv-100',
     memberId: 7,
     nickname: '나',
     content: '안녕',
@@ -32,7 +32,7 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
   it('내 낙관 행의 에코(같은 clientMessageId)는 중복 추가하지 않고 서버 값으로 교체한다', () => {
     const store = useLiveStore()
     const optimistic: ChatMessage = {
-      id: -1,
+      id: 'opt-1',
       nickname: '나',
       text: '안녕',
       isQuestion: false,
@@ -49,7 +49,7 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
     })
 
     expect(store.chat).toHaveLength(1) // 중복 추가 안 됨
-    expect(store.chat[0].id).toBe(100) // 서버 messageId로 승격
+    expect(store.chat[0].id).toBe('srv-100') // 서버 messageId(ULID)로 승격
     expect(store.chat[0].text).toBe('안녕**') // 서버가 마스킹한 content로 교체
     expect(store.chat[0].maskedFields).toEqual(['content']) // 가려진 필드 반영
     expect(store.chat[0].pending).toBeUndefined() // 통째 교체라 pending 해제
@@ -61,12 +61,23 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
 
     dispatchChatTopic(store, {
       type: 'CHAT_MESSAGE',
-      data: chatData({ messageId: 200, nickname: '남', clientMessageId: null }),
+      data: chatData({ messageId: 'srv-200', nickname: '남', clientMessageId: null }),
     })
 
     expect(store.chat).toHaveLength(1)
-    expect(store.chat[0].id).toBe(200)
+    expect(store.chat[0].id).toBe('srv-200')
     expect(store.chat[0].nickname).toBe('남')
+  })
+
+  it('같은 messageId 서버 메시지 재수신(재브로드캐스트)은 중복 추가하지 않는다(416)', () => {
+    const store = useLiveStore()
+    store.chat = []
+    const data = chatData({ messageId: 'srv-500', clientMessageId: null })
+
+    dispatchChatTopic(store, { type: 'CHAT_MESSAGE', data })
+    dispatchChatTopic(store, { type: 'CHAT_MESSAGE', data })
+
+    expect(store.chat).toHaveLength(1) // messageId(ULID) dedup
   })
 })
 
@@ -194,7 +205,7 @@ describe('dispatchModeration', () => {
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
       data: {
-        messageId: 100,
+        messageId: 'srv-100',
         reason: 'OFF_PLATFORM_TRADE',
         message: '외부 거래 유도는 제한됩니다.',
       },
@@ -205,13 +216,13 @@ describe('dispatchModeration', () => {
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
       data: {
-        messageId: 101,
+        messageId: 'srv-101',
         reason: 'OFF_PLATFORM_TRADE',
         message: '외부 거래 유도는 제한됩니다.',
       },
     })
     expect(store.moderationWarning?.id).toBe(2) // 같은 reason이어도 id 증가
-    expect(store.moderationWarning?.messageId).toBe(101)
+    expect(store.moderationWarning?.messageId).toBe('srv-101')
     // MODERATION_WARNING은 입력을 잠그지 않는다(잠금은 CHAT_MUTED 담당)
     expect(store.muted).toBe(false)
   })
