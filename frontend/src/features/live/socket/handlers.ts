@@ -152,7 +152,8 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
 // ─────────────────────────────────────────────────────────────
 
 /** CHAT_MESSAGE.data → 스토어 ChatMessage. 발신자 null(탈퇴)·검열 상태를 그대로 넘긴다 */
-function toChatMessage(data: ChatMessageData): ChatMessage {
+// 과거 조회 REST(features/chat/history.ts, S15P11A704-379)도 같은 정규화를 쓴다 — 이력·소켓 응답 shape가 같다는 가정.
+export function toChatMessage(data: ChatMessageData): ChatMessage {
   return {
     id: Number(data.messageId),
     nickname: data.senderNickname,

@@ -26,3 +26,18 @@ export function removedRowIndices(
   if (indices.length === prevKeys.length) return [] // 하나도 안 살아남음 = 전면 교체 → 보정 안 함
   return indices
 }
+
+/**
+ * next 앞쪽에 새로 붙은(prev에 없던) 행 수 — 과거 조회(S15P11A704-379)가 앞에 이전 메시지를 prepend할 때 그 개수다.
+ * prev가 비어 있으면(초기 로드) prepend가 아니므로 0. 꼬리 추가(next[0]이 prev에 있음)면 0.
+ */
+export function prependedRowCount(
+  prevKeys: readonly (string | number)[],
+  nextKeys: readonly (string | number)[],
+): number {
+  if (prevKeys.length === 0) return 0
+  const prevSet = new Set(prevKeys)
+  let n = 0
+  while (n < nextKeys.length && !prevSet.has(nextKeys[n])) n += 1
+  return n
+}

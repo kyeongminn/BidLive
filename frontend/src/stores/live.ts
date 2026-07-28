@@ -185,6 +185,9 @@ export const useLiveStore = defineStore('live', {
 
     // ── 채팅 (CHAT) ──
     chat: [] as ChatMessage[],
+    // 과거 조회(S15P11A704-379) — 위로 스크롤 시 이전 메시지 REST 로드. hasMore=더 과거 남음, loadingOlder=요청 중(중복 방지).
+    chatHasMore: true,
+    chatLoadingOlder: false,
     pinnedNotice: null as PinnedNotice | null, // CHAT-02 고정 공지
     muted: false, // AI-05 CHAT_MUTED (muted/mutedUntil 정합·영구제한 의미는 후속)
     mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
@@ -331,6 +334,31 @@ export const useLiveStore = defineStore('live', {
       const next = [...this.chat]
       next[idx] = { ...next[idx], pending: false, failed: true }
       this.chat = next
+    },
+
+    /**
+     * 채팅 과거 조회 (CHAT, S15P11A704-379) — 현재 가진 가장 오래된 확정 메시지 이전 한 페이지를 REST로 불러와 앞에 붙인다.
+     * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(양수) — 낙관 행(음수 임시 id)은 건너뛴다.
+     * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어). 실패는 조용히 두고 재스크롤 시 재시도한다(hasMore 유지).
+     * ⚠️ 실 엔드포인트는 가정 계약(S15P11A704-401 BE 확정 대기) — history.ts fetchChatHistory가 목/가정실 분기를 흡수한다.
+     */
+    async loadOlderChat(): Promise<void> {
+      if (this.chatLoadingOlder || !this.chatHasMore) return
+      const oldest = this.chat.find((m) => m.id > 0)
+      if (!oldest) return // 확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없다
+      this.chatLoadingOlder = true
+      try {
+        const { fetchChatHistory } = await import('@/features/chat/history')
+        const page = await fetchChatHistory(this.roomId ?? 0, oldest.id)
+        const existing = new Set(this.chat.map((m) => m.id))
+        const fresh = page.messages.filter((m) => !existing.has(m.id))
+        this.chat = [...fresh, ...this.chat]
+        this.chatHasMore = page.hasMore
+      } catch {
+        // 조용히 — 재스크롤 시 재시도(hasMore 유지)
+      } finally {
+        this.chatLoadingOlder = false
+      }
     },
   },
 })

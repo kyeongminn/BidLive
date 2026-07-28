@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { capChat, useLiveStore, type ChatMessage } from './live'
+
+// 과거 조회(S15P11A704-379) — loadOlderChat이 동적 import하는 fetch를 대역으로 통제한다.
+const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }))
+vi.mock('@/features/chat/history', () => ({ fetchChatHistory: fetchMock }))
 
 // markChatFailed는 소켓 없이 스토어만으로 검증되는 순수 액션이다(S15P11A704-383).
 // 재연결 대기 큐가 상한 초과·방 전환으로 폐기될 때 liveSocket이 통지하며, 폐기 통지가
@@ -124,5 +128,84 @@ describe('capChat', () => {
   it('버릴 확정 메시지가 없으면(전부 낙관 행) 상한을 넘겨도 유지한다 — 미전송을 잃지 않는다', () => {
     const chat = [pendingRow('x'), pendingRow('y'), pendingRow('z')]
     expect(keys(capChat(chat, 2))).toEqual(['x', 'y', 'z'])
+  })
+})
+
+const serverRow = (id: number): ChatMessage =>
+  chatRow({ id, clientMessageId: null, pending: false })
+
+describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    fetchMock.mockReset()
+  })
+
+  it('가장 오래된 확정 메시지 id를 커서로 조회해 앞에 붙이고 hasMore를 갱신한다', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100), serverRow(101)]
+    fetchMock.mockResolvedValue({ messages: [serverRow(98), serverRow(99)], hasMore: false })
+
+    await store.loadOlderChat()
+
+    expect(fetchMock).toHaveBeenCalledWith(1, 100) // roomId, 가장 오래된 확정 id
+    expect(store.chat.map((m) => m.id)).toEqual([98, 99, 100, 101]) // 앞에 prepend
+    expect(store.chatHasMore).toBe(false)
+    expect(store.chatLoadingOlder).toBe(false)
+  })
+
+  it('이미 있는 id는 제외한다(경계 겹침 dedup)', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100), serverRow(101)]
+    fetchMock.mockResolvedValue({ messages: [serverRow(99), serverRow(100)], hasMore: true })
+
+    await store.loadOlderChat()
+
+    expect(store.chat.map((m) => m.id)).toEqual([99, 100, 101]) // 100 중복 제외
+  })
+
+  it('로딩 중이면 무동작(중복 요청 방지)', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100)]
+    store.chatLoadingOlder = true
+
+    await store.loadOlderChat()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('더 없으면(!hasMore) 무동작', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100)]
+    store.chatHasMore = false
+
+    await store.loadOlderChat()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없어 무동작', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [pendingRow('x')] // 음수 임시 id
+
+    await store.loadOlderChat()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('조회 실패는 조용히 삼키고 로딩 플래그를 되돌린다(재시도 가능)', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100)]
+    fetchMock.mockRejectedValue(new Error('network'))
+
+    await store.loadOlderChat()
+
+    expect(store.chatLoadingOlder).toBe(false)
+    expect(store.chatHasMore).toBe(true) // 유지 → 재스크롤 시 재시도
   })
 })

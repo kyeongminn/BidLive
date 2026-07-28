@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { removedRowIndices } from './chatScroll'
+import { prependedRowCount, removedRowIndices } from './chatScroll'
 
 // 사라진 행 인덱스 판정(S15P11A704-392, 399) — scrollTop 보정량 산출의 근거라 경계 조건을 고정한다.
 // capChat(399)이 낙관 행을 건너뛰고 중간 확정 메시지를 버릴 수 있어, 앞단 연속뿐 아니라 중간·불연속도 잡아야 한다.
@@ -41,5 +41,24 @@ describe('removedRowIndices', () => {
 
   it('숫자 키(낙관 행 임시 id 등)도 동일하게 잡는다', () => {
     expect(removedRowIndices([-3, -2, -1], [-2, -1, 5])).toEqual([0])
+  })
+})
+
+// 앞에 붙은(prepend) 행 수 판정(S15P11A704-379) — 과거 조회 prepend 높이 보정의 근거.
+describe('prependedRowCount', () => {
+  it('앞에 2건 prepend — 2', () => {
+    expect(prependedRowCount(['c', 'd'], ['a', 'b', 'c', 'd'])).toBe(2)
+  })
+
+  it('꼬리 추가(next[0]이 prev에 있음)는 prepend 아님 — 0', () => {
+    expect(prependedRowCount(['a', 'b'], ['a', 'b', 'c'])).toBe(0)
+  })
+
+  it('제자리 교체 — 0', () => {
+    expect(prependedRowCount(['a', 'b'], ['a', 'b'])).toBe(0)
+  })
+
+  it('prev가 비어 있으면(초기 로드) prepend가 아니므로 0', () => {
+    expect(prependedRowCount([], ['a', 'b'])).toBe(0)
   })
 })

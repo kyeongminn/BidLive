@@ -5,7 +5,7 @@
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
-import { removedRowIndices } from './chatScroll'
+import { prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
 const props = withDefaults(
@@ -149,6 +149,17 @@ function measureRemovedPx(el: HTMLElement, indices: number[]): number {
   return sum
 }
 
+// 앞에 붙은 행 블록의 픽셀 높이를 갱신 후 새 DOM에서 잰다(과거 조회 prepend, S15P11A704-379) —
+// 첫 생존(기존) 행의 offsetTop 차이 = 앞에 끼운 블록 높이(간격 포함). 전부 새거면(초기 로드) 앵커 기준이 없어 0.
+function measurePrependedPx(el: HTMLElement, count: number): number {
+  if (count <= 0) return 0
+  const rows = el.querySelectorAll<HTMLElement>('[data-chat-row]')
+  const first = rows[0]
+  const boundary = rows[count]
+  if (!first || !boundary) return 0
+  return boundary.offsetTop - first.offsetTop
+}
+
 watch(messages, async (next, prev) => {
   const el = listEl.value
   if (!el) return
@@ -159,30 +170,38 @@ watch(messages, async (next, prev) => {
   const pinned = pinNextToBottom
   pinNextToBottom = false
   const wasNearBottom = pinned || nearBottom(el)
-  // 새로 붙은 수: 상한 전엔 length 증가분, 상한 도달 후엔 꼬리가 바뀌면 1건으로 센다. 에코 승격은
-  // clientMessageId가 보존돼 꼬리 키가 그대로라 0 — 내 메시지 승격을 새 메시지로 오인하지 않는다.
-  const grew = next.length - prev.length
-  const appended = grew > 0 ? grew : tailKey(next) !== tailKey(prev) ? 1 : 0
-  // 위로 읽는 중(바닥 아님)이고 네이티브 앵커링이 없을 때만, 사라진 행 높이를 갱신 전 옛 DOM에서 잰다.
-  const trimmedPx =
-    wasNearBottom || supportsScrollAnchor
-      ? 0
-      : measureRemovedPx(el, removedRowIndices(prev.map(keyOf), next.map(keyOf)))
+  // 새 (라이브) 메시지 여부는 **꼬리 변화**로 판정한다 — 과거 조회 prepend는 꼬리가 그대로라 미읽음으로 안 센다.
+  // 에코 승격도 clientMessageId 보존이라 꼬리 키 불변 → 0(내 메시지 승격을 새 메시지로 오인하지 않음).
+  const appended = tailKey(next) !== tailKey(prev) ? 1 : 0
+  // 위로 읽는 중(바닥 아님)이고 네이티브 앵커링이 없을 때만 수동 보정한다. 트림(제거)은 갱신 전 옛 DOM에서 잰다.
+  const manual = !wasNearBottom && !supportsScrollAnchor
+  const trimmedPx = manual
+    ? measureRemovedPx(el, removedRowIndices(prev.map(keyOf), next.map(keyOf)))
+    : 0
+  const prependedCount = manual ? prependedRowCount(prev.map(keyOf), next.map(keyOf)) : 0
   await nextTick()
   if (wasNearBottom) {
     scrollToBottom()
     unreadCount.value = 0
   } else {
-    // 잘린 앞단만큼 시야가 위로 밀리므로 scrollTop을 그만큼 줄여 읽던 위치를 고정한다(바닥 추적 아님 — 아래 추가분은 무시).
+    // 잘린 앞단만큼 위로 밀리면 scrollTop을 줄이고(392·399), 앞에 붙은 과거 메시지 높이만큼은 늘려(379) 읽던 위치를 고정한다.
     if (trimmedPx > 0) el.scrollTop = Math.max(0, el.scrollTop - trimmedPx)
+    if (prependedCount > 0) el.scrollTop += measurePrependedPx(el, prependedCount)
     if (appended > 0) unreadCount.value += appended
   }
 })
 
-// 사용자가 스크롤로 바닥에 되돌아오면 미읽음을 해제한다(pill 사라짐).
+// 상단 근처에 닿으면 이전 메시지를 불러온다(과거 조회, S15P11A704-379). 중복은 store가 loadingOlder로 막는다.
+const LOAD_OLDER_THRESHOLD_PX = 80
+
+// 사용자가 스크롤로 바닥에 되돌아오면 미읽음을 해제하고, 상단에 닿으면 과거를 로드한다.
 function onScroll() {
   const el = listEl.value
-  if (el && nearBottom(el)) unreadCount.value = 0
+  if (!el) return
+  if (nearBottom(el)) unreadCount.value = 0
+  if (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && live.chatHasMore && !live.chatLoadingOlder) {
+    void live.loadOlderChat()
+  }
 }
 
 // "새 메시지" pill 클릭 — 최신으로 이동하고 미읽음 해제.
@@ -268,11 +287,26 @@ function send() {
 
     <!-- 메시지 목록 -->
     <div class="relative flex min-h-0 flex-1 flex-col">
+      <!-- 과거 조회 로딩(S15P11A704-379) — absolute라 목록 높이를 안 밀어(스크롤 앵커링 방해 없음) 상단에 뜬다 -->
+      <div
+        v-if="live.chatLoadingOlder"
+        class="bg-ink text-surface absolute top-2 left-1/2 z-[1] -translate-x-1/2 rounded-full px-3 py-1 text-[11px] shadow-md backdrop-blur-sm"
+        role="status"
+      >
+        이전 메시지 불러오는 중…
+      </div>
       <div
         ref="listEl"
         class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3"
         @scroll="onScroll"
       >
+        <!-- 과거 조회 끝(S15P11A704-379) — 맨 위에 도달했고 더 없을 때. 인라인이라 스크롤백 최상단에 정적으로 뜬다. -->
+        <p
+          v-if="!live.chatHasMore && messages.length > 0"
+          class="text-faint py-2 text-center text-[11.5px]"
+        >
+          대화의 처음이에요
+        </p>
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
           아직 채팅이 없어요 — 먼저 인사를 건네보세요
         </p>
