@@ -148,12 +148,25 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
     expect(auth.isLoggedIn).toBe(false)
   })
 
-  it('두 번 불러도 한 번만 판정한다', async () => {
+  it('두 번 불러도 한 번만 판정한다 — 가드가 내비게이션마다 부른다', async () => {
     const auth = useAuthStore()
-    await auth.restoreSession()
-    auth.sessionRestored = true
 
     await auth.restoreSession()
+    const first = auth.sessionRestored
+    await auth.restoreSession()
+
+    expect(first).toBe(true)
+    expect(auth.sessionRestored).toBe(true)
+  })
+
+  it('겹쳐 불러도 같은 프라미스를 공유한다 — 판정 전에 두 번째 이동이 들어온다', async () => {
+    // 가드가 매 내비게이션마다 부르므로, 첫 판정이 끝나기 전 두 번째가 들어오면
+    // 목 모드가 아닌 실 모드에서 refresh가 두 번 나간다
+    const auth = useAuthStore()
+
+    const a = auth.restoreSession()
+    const b = auth.restoreSession()
+    await Promise.all([a, b])
 
     expect(auth.sessionRestored).toBe(true)
   })

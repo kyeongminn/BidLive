@@ -67,6 +67,13 @@ export type TermsAgreementInput = Record<number, boolean>
  */
 let inFlightTerms: Promise<void> | null = null
 
+/**
+ * 진행 중인 부팅 세션 복원. **라우터 가드가 매 내비게이션마다 부른다** —
+ * 첫 판정이 끝나기 전에 두 번째 이동이 들어오면 refresh가 두 번 나간다.
+ * `inFlightTerms`와 같은 방식으로 같은 프라미스를 돌려준다.
+ */
+let inFlightRestore: Promise<void> | null = null
+
 /** 카카오 로그인 목 응답 — 실제로는 서버가 카카오 계정 식별자로 신규/기존을 판별한다 */
 interface MockKakaoResult {
   member: MemberProfile
@@ -113,8 +120,11 @@ export const useAuthStore = defineStore('auth', {
     onboardingError: null as string | null,
     /**
      * 부팅 세션 복원이 끝났는가. **Access Token이 메모리에만 있어서**(S15P11A704-223)
-     * 새로고침 직후에는 로그인 여부를 알 수 없다 — 라우터 가드가 이 값을 기다린다.
-     * 성공·실패 어느 쪽이든 끝나면 true다("판정이 났다"는 뜻이지 "로그인됐다"가 아니다).
+     * 새로고침 직후에는 로그인 여부를 알 수 없다.
+     *
+     * 소비처는 `restoreSession` 자신이다 — 매 내비게이션마다 가드가 부르므로
+     * 이 값으로 "이미 판정이 났다"를 알아채고 즉시 돌아간다. 성공·실패 어느 쪽이든
+     * 끝나면 true다(**"판정이 났다"는 뜻이지 "로그인됐다"가 아니다**).
      */
     sessionRestored: false,
   }),
@@ -382,7 +392,9 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /**
-     * 앱 부팅 시 세션 복원 — Refresh 쿠키가 살아 있으면 새 Access Token을 받고 프로필을 채운다.
+     * 세션 복원 — Refresh 쿠키가 살아 있으면 새 Access Token을 받고 프로필을 채운다.
+     * **라우터 가드가 첫 내비게이션에서 기다린다**(`app/router.ts`). 마운트를 막지 않는 이유는
+     * 비로그인 첫 방문자까지 401 왕복만큼 백지를 보게 되기 때문이다.
      *
      * **Access Token을 메모리에만 두게 되면서 필요해졌다.** 새로고침하면 토큰이 사라지므로,
      * 이걸 안 돌리면 멀쩡히 로그인된 사용자가 매번 로그아웃 상태로 보인다.
@@ -391,31 +403,36 @@ export const useAuthStore = defineStore('auth', {
      * 그래서 실패를 조용히 삼키고 `sessionRestored`만 세운다. 여기서 에러 문구를 띄우면
      * 처음 방문한 사람에게 "세션이 만료됐다"고 말하게 된다.
      */
-    async restoreSession() {
-      if (this.sessionRestored) return
+    restoreSession(): Promise<void> {
+      if (this.sessionRestored) return Promise.resolve()
+      if (inFlightRestore) return inFlightRestore
       // 목 모드에는 되살릴 서버 세션이 없다. 그냥 두면 부팅마다 실패할 요청을 한 번 쏘고,
       // 목 `getMyProfile`이 항상 프로필을 주므로 **시연이 늘 로그인 상태로 시작**해 버린다.
       if (isMockApi()) {
         this.sessionRestored = true
-        return
+        return Promise.resolve()
       }
-      try {
-        await refreshAccessToken()
-        const profile = await getMyProfile()
-        this.user = {
-          id: Number(profile.memberId),
-          nickname: profile.nickname,
-          role: profile.role,
-          status: profile.status,
-          withdrawnAt: null,
+      inFlightRestore = (async () => {
+        try {
+          await refreshAccessToken()
+          const profile = await getMyProfile()
+          this.user = {
+            id: Number(profile.memberId),
+            nickname: profile.nickname,
+            role: profile.role,
+            status: profile.status,
+            withdrawnAt: null,
+          }
+          // 온보딩 게이트가 필수 약관 미동의도 보므로 목록이 있어야 판정이 선다
+          await this.loadTerms()
+        } catch {
+          // 비로그인 방문자의 정상 경로다 — 상태를 건드리지 않는다
+        } finally {
+          this.sessionRestored = true
+          inFlightRestore = null
         }
-        // 온보딩 게이트가 필수 약관 미동의도 보므로 목록이 있어야 판정이 선다
-        await this.loadTerms()
-      } catch {
-        // 비로그인 방문자의 정상 경로다 — 상태를 건드리지 않는다
-      } finally {
-        this.sessionRestored = true
-      }
+      })()
+      return inFlightRestore
     },
 
     /**
