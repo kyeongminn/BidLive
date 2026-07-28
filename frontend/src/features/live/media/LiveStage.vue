@@ -42,6 +42,10 @@ const hasStream = ref(false)
 // 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
 let disposed = false
 
+// 자동재생 정책 대응 (S15P11A704-421) — 오디오가 있는 원격 스트림은 사용자 제스처 없이 자동재생이 차단된다.
+// 초기엔 muted로 재생을 보장(검은 화면·무음 방지)하고, 사용자가 「소리 켜기」로 음소거를 푼다(제스처 컨텍스트).
+const muted = ref(true)
+
 // LIVE-04 저대역폭 대응 — 수동 1단계(S15P11A704-378). 영상 트랙만 내려(subscribeToVideo(false)) 대역폭을 확보하고
 // 오디오는 유지한다. 자동 감지(networkQualityLevelChanged)는 OpenVidu CE 미지원(S15P11A704-359)이라 우선 수동 토글로 시작한다.
 const videoEnabled = ref(true)
@@ -53,6 +57,12 @@ const canToggle = computed(
     (status.value === 'reconnecting' && hasStream.value),
 )
 const showAudioOnly = computed(() => !videoEnabled.value && canToggle.value)
+
+// 「소리 켜기」 — 사용자 제스처로 음소거를 푼다. 자동재생 정책상 여기서만 오디오가 살아난다(S15P11A704-421).
+function unmute(): void {
+  muted.value = false
+  if (videoRef.value) videoRef.value.muted = false
+}
 
 function toggleVideo(): void {
   videoEnabled.value = !videoEnabled.value
@@ -89,6 +99,7 @@ async function connect(): Promise<void> {
   session = null
   subscriber = null
   hasStream.value = false
+  muted.value = true // 새 연결은 자동재생 정책이 다시 적용되므로 음소거로 시작(S15P11A704-421)
   status.value = 'connecting'
   try {
     const { token } = await issueSubscriberToken(props.roomId)
@@ -105,7 +116,14 @@ async function connect(): Promise<void> {
       // 껐던 상태(재연결 재구독 등)면 새 구독에도 오디오만 유지한다(S15P11A704-378)
       subscriber.subscribeToVideo(videoEnabled.value)
       hasStream.value = true
-      status.value = 'live'
+      // status='live'는 <video>의 playing 이벤트가 세운다(S15P11A704-421) — 스트림 수신과 실제 재생 시작은
+      // 다르다. 검은/멈춘 화면에 LIVE로 표시되지 않도록 재생 대기(connecting)로 두고, playing이 live로 올린다.
+      // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다. 두 예외:
+      //  (a) 재연결 흐름은 reconnecting/reconnected가 관리하므로 건드리지 않는다.
+      //  (b) 영상 끈 오디오-온리(videoEnabled=false)는 <video>가 숨겨져 playing이 안 오니 스트림 도착 즉시 live로
+      //      올린다 — 안 그러면 connecting에 갇혀 「영상 켜기」 토글이 사라져 복구가 불가능하다(리뷰 2).
+      if (status.value === 'reconnecting') return
+      status.value = videoEnabled.value ? 'connecting' : 'live'
     })
     session.on('streamDestroyed', (event) => {
       // 내 회선 끊김으로 인한 소멸은 재연결 경로다 — 상태·hasStream을 유지한다(reconnecting을 덮지 않게, 리뷰 4)
@@ -121,6 +139,8 @@ async function connect(): Promise<void> {
       status.value = 'reconnecting'
     })
     session.on('reconnected', () => {
+      // 재연결은 SDK가 마지막 프레임을 유지한 채 복구하므로 playing이 재발화하지 않을 수 있다 —
+      // 재생 게이트(S15P11A704-421)를 의도적으로 우회하고 hasStream 기준으로 즉시 복귀한다(리뷰 3).
       status.value = hasStream.value ? 'live' : 'no-publisher'
     })
     // 자동 재연결이 최종 실패(networkDisconnect)하면 에러로. 우리가 끊은 정상 종료는 무시한다.
@@ -142,12 +162,19 @@ async function connect(): Promise<void> {
       session = null
       return
     }
-    // 연결됐지만 아직 스트림이 없으면 판매자가 송출 전이다
-    if (status.value === 'connecting') status.value = 'no-publisher'
+    // 스트림을 아직 못 받았을 때만 '송출 전'이다. connect()는 기존 퍼블리셔의 streamCreated를 동기 emit한 뒤
+    // resolve할 수 있어(이미 송출 중인 방 입장), 그 경우 hasStream이 이미 서 있으니 no-publisher로 덮지 않는다(리뷰 1).
+    if (!hasStream.value && status.value === 'connecting') status.value = 'no-publisher'
   } catch (error) {
     console.warn('[live/media] 영상 연결 실패:', error)
     if (!disposed) status.value = 'error'
   }
+}
+
+// <video>가 실제로 재생을 시작하면 LIVE로 확정한다(S15P11A704-421). 스트림이 붙은 뒤(hasStream)에만 유효하며,
+// 재연결 프레임 복귀는 reconnected가 별도로 처리하므로 여기서 재판정하지 않아도 된다.
+function onStreamPlaying(): void {
+  if (hasStream.value && status.value === 'connecting') status.value = 'live'
 }
 
 function start(): void {
@@ -179,12 +206,21 @@ onUnmounted(() => {
   <div class="relative h-full w-full overflow-hidden">
     <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5).
          저대역폭 토글로 영상을 끄면(videoEnabled=false) 숨기고 아래 오디오-온리 오버레이가 대신 뜬다(S15P11A704-378) -->
+    <!-- 스트림이 붙으면(hasStream) connecting 동안에도 화면에 두고(위 오버레이가 덮음) 실제 재생을 기다린다 —
+         playing 이벤트가 보이는 <video>에서 확실히 발화해 LIVE로 전환하게 한다(S15P11A704-421).
+         muted 초기값은 자동재생 정책 통과용이고, 「소리 켜기」로 푼다. -->
     <video
-      v-show="videoEnabled && (status === 'live' || (status === 'reconnecting' && hasStream))"
+      v-show="
+        videoEnabled &&
+        hasStream &&
+        (status === 'live' || status === 'connecting' || status === 'reconnecting')
+      "
       ref="videoRef"
       class="h-full w-full object-cover"
+      :muted="muted"
       autoplay
       playsinline
+      @playing="onStreamPlaying"
     ></video>
 
     <!-- 재연결 중(프레임 유지 시) 배지. 프레임이 없으면 아래 오버레이가 안내한다. -->
@@ -280,6 +316,31 @@ onUnmounted(() => {
       @click="toggleVideo"
     >
       {{ videoEnabled ? '영상 끄기 · 소리만' : '영상 켜기' }}
+    </button>
+
+    <!-- 소리 켜기 (S15P11A704-421) — 자동재생 정책상 초기 음소거로 시작하므로, 재생 중(live)이고 아직 음소거면
+         사용자 제스처로 오디오를 켠다. 레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
+    <button
+      v-if="status === 'live' && muted"
+      type="button"
+      class="text-on-dark bg-ink/70 hover:bg-ink/85 absolute right-4 bottom-4 z-[5] flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
+      aria-label="소리 켜기"
+      @click="unmute"
+    >
+      <svg
+        class="h-3.5 w-3.5 flex-none"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+        <path d="M23 9l-6 6M17 9l6 6" />
+      </svg>
+      소리 켜기
     </button>
   </div>
 </template>

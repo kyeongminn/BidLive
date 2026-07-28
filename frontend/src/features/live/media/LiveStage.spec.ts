@@ -10,12 +10,16 @@ const h = vi.hoisted(() => {
   const handlers = new Map<string, (p: unknown) => void>()
   const subscribeToVideo = vi.fn()
   const subscriber = { addVideoElement: vi.fn(), subscribeToVideo }
+  // connect()를 deferred로 둔다 — 실서버는 기존 퍼블리셔의 streamCreated를 동기 emit한 뒤 resolve하므로,
+  // 그 순서(emit → resolve)를 재현하려면 테스트가 resolve 시점을 제어해야 한다. 기본 미완료라도 기존 테스트는
+  // connect resolve를 안 기다리고 streamCreated 이후 상태만 보므로 영향이 없다.
+  let resolveConnect: () => void = () => {}
   const session = {
     on: (ev: string, cb: (p: unknown) => void) => {
       handlers.set(ev, cb)
     },
     subscribe: () => subscriber,
-    connect: () => Promise.resolve(),
+    connect: () => new Promise<void>((r) => (resolveConnect = r)),
     disconnect: () => {},
   }
   return {
@@ -23,6 +27,7 @@ const h = vi.hoisted(() => {
     subscribeToVideo,
     session,
     emit: (ev: string, p?: unknown) => handlers.get(ev)?.(p),
+    finishConnect: () => resolveConnect(),
     reset: () => handlers.clear(),
   }
 })
@@ -39,6 +44,11 @@ vi.mock('openvidu-browser', () => ({
 
 // 토글 버튼(실 라이브/목에서 노출). aria-pressed는 토글 버튼에만 있다.
 const toggle = (w: ReturnType<typeof mount>) => w.get('[aria-pressed]')
+
+// <video>의 playing 이벤트 발화 — 실 모드에서 status='live'는 실제 재생 시작 뒤에만 서므로(S15P11A704-421),
+// 스트림 수신(streamCreated) 후 이걸 쳐야 live로 전환된다.
+const play = (w: ReturnType<typeof mount>) =>
+  w.find('video').element.dispatchEvent(new Event('playing'))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -57,6 +67,8 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     h.emit('streamCreated', { stream: {} })
     await flushPromises()
     expect(h.subscribeToVideo).toHaveBeenLastCalledWith(true)
+    play(wrapper) // 실제 재생 시작 → status='live'(토글 노출 조건)
+    await flushPromises()
 
     // 토글: 영상 끔 → subscribeToVideo(false)
     await toggle(wrapper).trigger('click')
@@ -72,7 +84,8 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     h.isMock.value = false
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
-    h.emit('streamCreated', { stream: {} }) // status='live', hasStream=true
+    h.emit('streamCreated', { stream: {} }) // hasStream=true
+    play(wrapper) // 재생 시작 → status='live'
     await flushPromises()
 
     await toggle(wrapper).trigger('click') // 영상 끔
@@ -91,6 +104,7 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
     h.emit('streamCreated', { stream: {} })
+    play(wrapper) // 재생 시작 → status='live'
     await flushPromises()
 
     h.subscribeToVideo.mockImplementationOnce(() => {
@@ -114,5 +128,78 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     expect(wrapper.text()).toContain('오디오만 재생 중')
     expect(toggle(wrapper).text()).toContain('영상 켜기')
     expect(h.subscribeToVideo).not.toHaveBeenCalled() // 목 모드는 subscriber가 null
+  })
+})
+
+describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
+  it('스트림 수신 직후엔 아직 live가 아니고(영상 연결 중), playing 이벤트 뒤에야 live로 전환한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+
+    h.emit('streamCreated', { stream: {} })
+    await flushPromises()
+    // 재생 전 — 검은/멈춘 화면에 LIVE로 표시하지 않는다. 연결 중 오버레이 유지 + live 전용 토글 미노출.
+    expect(wrapper.text()).toContain('영상에 연결 중')
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(false)
+
+    play(wrapper)
+    await flushPromises()
+    // 실제 재생 시작 → LIVE 확정. 오버레이 사라지고 토글 노출.
+    expect(wrapper.text()).not.toContain('영상에 연결 중')
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true)
+  })
+
+  it('초기엔 음소거로 자동재생을 보장하고 「소리 켜기」로 음소거를 푼다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element as HTMLVideoElement
+    expect(video.muted).toBe(true) // 자동재생 정책 통과용 초기 음소거
+
+    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
+    expect(video.muted).toBe(false) // 사용자 제스처로 오디오 켜짐
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false) // 켜면 버튼 사라짐
+  })
+
+  it('이미 송출 중인 방 입장(connect resolve 전 streamCreated)에서 no-publisher로 덮이지 않는다 (리뷰 1)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises() // 토큰·import·session.on 등록, connect는 pending
+
+    // 실서버 순서: connect가 resolve되기 전에 기존 퍼블리셔의 streamCreated가 동기 emit된다
+    h.emit('streamCreated', { stream: {} })
+    h.finishConnect()
+    await flushPromises()
+
+    // connect resolve 직후의 no-publisher가 방금 받은 스트림을 덮지 않아야 한다
+    expect(wrapper.text()).not.toContain('아직 송출')
+
+    play(wrapper)
+    await flushPromises()
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // 재생 시작 → live → 토글 노출
+  })
+
+  it('오디오-온리로 전환한 뒤 재송출되면 즉시 복구 가능하다(토글 유지) (리뷰 2)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live
+
+    await toggle(wrapper).trigger('click') // 영상 끔 → 오디오-온리(videoEnabled=false)
+
+    // 판매자가 송출 종료(normal) 후 재송출 — 영상 꺼진 상태라 playing이 오지 않는다
+    h.emit('streamDestroyed', {}) // networkDisconnect 아님 → no-publisher
+    h.emit('streamCreated', { stream: {} }) // 재송출
+    await flushPromises()
+
+    // connecting에 갇히지 않고 즉시 live → 「영상 켜기」 토글이 남아 복구할 수 있다
+    expect(toggle(wrapper).text()).toContain('영상 켜기')
   })
 })
