@@ -18,15 +18,18 @@ const paused = computed(() => live.auctionStatus === 'PAUSED')
 </script>
 
 <template>
-  <!-- PAUSED일 때만 스테이지를 덮는다. FE1 타이틀 바·타이머 칩(z-[6])은 넘지 않게 z-[5]. -->
+  <!-- PAUSED일 때만 스테이지를 덮는다. z-[5]지만, FE1 타이틀 바·타이머 칩(z-[6]) 아래로 가는 진짜 이유는
+       슬롯 래퍼가 z-auto라 z 값으로는 z-[6]을 못 이기기 때문이다(VibeOverlay.vue:50-51 발견). z를 올려도
+       칩 위로는 안 올라가니, 칩을 덮어야 하면 z가 아니라 그 발견을 먼저 볼 것. -->
   <div
     v-if="paused"
     class="paused-overlay text-on-dark bg-ink/70 absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 px-6 text-center backdrop-blur-sm"
     role="status"
   >
-    <!-- 중립 경고 아이콘(레드 배제, 규칙 1) — LiveStage 재연결 배지와 같은 삼각 경고 -->
+    <!-- 중립 경고 아이콘(레드 배제, 규칙 1) — LiveStage 재연결 배지와 같은 삼각 경고. 장식이라 스크린리더에서 숨김 -->
     <svg
       class="h-9 w-9 opacity-80"
+      aria-hidden="true"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
