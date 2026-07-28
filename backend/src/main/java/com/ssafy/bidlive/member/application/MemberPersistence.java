@@ -12,4 +12,6 @@ public interface MemberPersistence {
 	Optional<Member> findById(Long memberId);
 
 	Optional<Member> findByIdForUpdate(Long memberId);
+
+	boolean existsByNicknameIgnoreCaseAndIdNot(String nickname, Long memberId);
 }

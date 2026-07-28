@@ -48,6 +48,10 @@ public class SecurityConfig {
 				).permitAll()
 				.requestMatchers(HttpMethod.GET, "/api/v1/terms").authenticated()
 				.requestMatchers(
+					HttpMethod.GET,
+					"/api/v1/members/nickname-availability"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.POST,
 					"/api/v1/members/me/terms-agreements"
 				).authenticated()

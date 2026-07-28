@@ -30,4 +30,9 @@ public class MemberPersistenceAdapter implements MemberPersistence {
 	public Optional<Member> findByIdForUpdate(Long memberId) {
 		return repository.findByIdForUpdate(memberId);
 	}
+
+	@Override
+	public boolean existsByNicknameIgnoreCaseAndIdNot(String nickname, Long memberId) {
+		return repository.existsByNicknameIgnoreCaseAndIdNot(nickname, memberId);
+	}
 }
