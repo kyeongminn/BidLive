@@ -73,6 +73,31 @@ export interface AuctionRoomListQuery extends CursorPageQuery {
   keyword?: string
 }
 
+/**
+ * 탭에 붙는 상태별 **전체** 방 개수 (현재 페이지 개수가 아니다).
+ *
+ * 명세 「상태별 개수 집계 규칙」:
+ * - `LIVE`·`WAITING`을 **항상 둘 다** 준다. 조건에 맞는 방이 없으면 `0`
+ * - **`ENDED`는 없다** — 와이어프레임 종료 탭에 숫자가 없어서 요청에서 뺐다
+ * - 요청의 `status`는 **집계에서 무시**한다 (`status=LIVE`로 조회해도 둘 다 온다)
+ * - 요청의 `categoryId`·`keyword`는 **집계에도 적용**한다
+ * - `cursor`·`size`는 집계에 영향을 주지 않는다
+ */
+export interface AuctionRoomCounts {
+  LIVE: number
+  WAITING: number
+}
+
+/**
+ * 목록 응답. `CursorPage`에 `counts`가 하나 더 붙은 모양이라 전용 타입을 둔다.
+ *
+ * ⚠️ `counts`는 **선택**이다. 명세는 확정이지만 서버 구현이 아직이라(컨트롤러 없음)
+ *    실 응답에 없을 수 있다 — 없으면 탭 숫자를 안 그리면 되고, 화면이 깨지면 안 된다.
+ */
+export interface AuctionRoomPage extends CursorPage<AuctionRoomSummary> {
+  counts?: AuctionRoomCounts
+}
+
 /** 목록 카드 1건. 비크리 원칙상 금액은 하한가만, 나머지는 집계값뿐이다 */
 export interface AuctionRoomSummary {
   auctionId: Id
@@ -313,23 +338,31 @@ function mockSortByStatusPolicy(
 }
 
 /** ROOM-02 경매방 목록. 기본 8건, LIVE는 마감 임박순 / WAITING은 예정 시각순 / ENDED는 종료 최신순 */
-export async function getAuctionRooms(
-  query: AuctionRoomListQuery = {},
-): Promise<CursorPage<AuctionRoomSummary>> {
+export async function getAuctionRooms(query: AuctionRoomListQuery = {}): Promise<AuctionRoomPage> {
   if (isMockApi()) {
     await mockDelay()
-    const filtered = mockAuctionRoomSummaries().filter(
+    const all = mockAuctionRoomSummaries()
+    // 카테고리·검색어는 목록과 집계 **양쪽**에 적용된다
+    const scoped = all.filter(
       (room) =>
-        (query.status === undefined || room.status === query.status) &&
         (query.categoryId === undefined ||
           room.categoryCode === mockCategoryCodeById(query.categoryId)) &&
         (query.keyword === undefined || room.title.includes(query.keyword)),
     )
-    return mockCursorPage(mockSortByStatusPolicy(filtered, query.status), query, 8)
+    // 상태 필터는 **목록에만** 적용한다 — 집계는 `scoped` 기준이다
+    const items = scoped.filter(
+      (room) => query.status === undefined || room.status === query.status,
+    )
+    const page = mockCursorPage(mockSortByStatusPolicy(items, query.status), query, 8)
+    return {
+      ...page,
+      counts: {
+        LIVE: scoped.filter((r) => r.status === 'LIVE').length,
+        WAITING: scoped.filter((r) => r.status === 'WAITING').length,
+      },
+    }
   }
-  const { data } = await http.get<CursorPage<AuctionRoomSummary>>(AUCTION_ROOMS_PATH, {
-    params: query,
-  })
+  const { data } = await http.get<AuctionRoomPage>(AUCTION_ROOMS_PATH, { params: query })
   return data
 }
 

@@ -5,6 +5,7 @@ import {
   ROOM_STATE_BY_AUCTION_STATUS,
   getAuctionRoom,
   getAuctionRooms,
+  type AuctionRoomCounts,
   type AuctionRoomDetail,
   type AuctionRoomSummary,
   type AuctionStatus,
@@ -131,6 +132,14 @@ export const useRoomStore = defineStore('room', {
     /** 지금 `rooms`가 대응하는 조건. `loadMoreRooms`가 같은 조건으로 이어 받는다 */
     activeQuery: {} as RoomListQuery,
     /**
+     * 탭에 붙는 상태별 **전체** 개수 (S15P11A704-417). 현재 페이지 개수가 아니다 —
+     * 스크롤로 다음 장을 받아도 이 값은 변하지 않는다.
+     *
+     * **아직 못 받았으면 null이다.** 0으로 초기화하면 조회 중에 "방이 없다"로 읽힌다.
+     * 서버 구현이 아직이라 실 응답에 `counts`가 없을 수도 있고, 그때도 null로 남는다.
+     */
+    counts: null as AuctionRoomCounts | null,
+    /**
      * 방 상세 캐시(id → 상세). **목록이 "현재 페이지"가 되면서 필요해졌다** —
      * 라이브·결과·유찰 화면은 딥링크로 바로 들어올 수 있고, 그 방이 목록 페이지에
      * 없으면 `rooms.find`가 못 찾는다. 예전에는 목록이 전부라서 우연히 맞았을 뿐이다.
@@ -162,6 +171,9 @@ export const useRoomStore = defineStore('room', {
         this.nextCursor = null
         this.hasNext = false
         this.loaded = false
+        // 카운트도 조건에 딸린 값이다. 남겨 두면 전자기기 칩을 켠 순간 **전체 기준 숫자**가
+        // 잠깐 보이고, 그건 카드 개수와 안 맞는다
+        this.counts = null
       }
       this.activeQuery = { ...query }
       this.loading = true
@@ -173,6 +185,8 @@ export const useRoomStore = defineStore('room', {
         this.rooms = page.items
         this.nextCursor = page.nextCursor
         this.hasNext = page.hasNext
+        // 서버가 안 주면 null로 남긴다 — 화면은 숫자를 안 그린다
+        this.counts = page.counts ?? null
         this.loaded = true
       } catch (error) {
         if (token !== requestSeq) return
@@ -202,6 +216,7 @@ export const useRoomStore = defineStore('room', {
         this.rooms = [...this.rooms, ...page.items]
         this.nextCursor = page.nextCursor
         this.hasNext = page.hasNext
+        // `counts`는 **전체** 개수라 페이지를 더 받아도 그대로다 — 덮어쓰지 않는다
       } catch (error) {
         if (token !== requestSeq) return
         this.loadError = toApiError(error).message
