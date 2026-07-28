@@ -16,6 +16,7 @@
 import { http } from '@/shared/api/http'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
 import { mockRooms } from '@/mocks/rooms'
+import { mockCategories } from '@/mocks/categories'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 import { toIsoDateTime } from '@/shared/api/types'
 
@@ -246,20 +247,6 @@ export interface UpcomingAuctionRoomsResponse {
 }
 
 // ── 엔드포인트 ──
-
-/**
- * 목 카테고리 마스터. 서버의 `product_category` 시드를 흉내 낸 것이고,
- * **화면은 이 배열을 직접 읽지 않는다** — `getAuctionCategories()`를 거친다.
- * (명세: "프론트의 하드코딩된 카테고리 목록 대신 이 API 결과를 사용한다")
- */
-const mockCategories: AuctionCategory[] = [
-  { categoryId: 1, code: 'ELECTRONICS', name: '전자기기', displayOrder: 1 },
-  { categoryId: 2, code: 'HOBBY', name: '취미·수집', displayOrder: 2 },
-  { categoryId: 3, code: 'FASHION', name: '패션·잡화', displayOrder: 3 },
-  { categoryId: 4, code: 'LIVING', name: '생활용품', displayOrder: 4 },
-  { categoryId: 5, code: 'MEDIA', name: '도서·음반', displayOrder: 5 },
-  { categoryId: 6, code: 'SPORTS', name: '스포츠·레저', displayOrder: 6 },
-]
 
 /**
  * 목 방 픽스처(`mocks/rooms.ts`)가 카테고리를 **한글 표시명**으로 들고 있어서,

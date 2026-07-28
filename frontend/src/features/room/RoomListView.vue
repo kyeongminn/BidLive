@@ -28,7 +28,9 @@ const STATE_TABS: { state: RoomState; label: string }[] = [
 // 카테고리 칩은 서버 목록이다 ('' = 전체). 하드코딩 배열은 S15P11A704-397에서 걷어냈다
 
 // ── `?state=`·`?cat=` 딥링크 (S15P11A704-361) ──
-// 필터를 걸어둔 목록을 링크로 공유할 수 있어야 한다(docs/02 「화면 내 상태」).
+// 필터를 걸어둔 목록을 링크로 공유할 수 있어야 한다.
+// (docs/02 「화면 내 상태」 표가 이 화면의 분기 소스를 `?state=`·`?cat=`으로 못 박고 있다 —
+//  표에 없는 요구사항 문장을 인용하고 있어 출처를 바로잡았다.)
 // **쿼리가 정본이고 화면 상태는 그 사본이다** — MyPageView의 `?tab=`과 같은 규약.
 // 필터 조작은 `replace`다. 칩을 몇 번 누를 때마다 뒤로가기 이력이 쌓이면 화면을 벗어나기 어려워진다.
 // (개설 화면의 `?step=`만 `push`인데, 거기선 이력 자체가 "← 이전" UI이기 때문이다.)
@@ -48,12 +50,16 @@ function readStateFromQuery(): RoomState {
  *
  * ⚠️ 카테고리 목록이 오기 전에는 **유효성을 판정하지 않는다.** 아직 못 받은 상태에서
  * "모르는 값"으로 처리하면 정상 링크(`?cat=ELECTRONICS`)를 열자마자 쿼리를 지워 버린다.
+ *
+ * 옛 표시명 링크(`?cat=취미·수집`)는 코드로 옮겨 준다. 안 그러면 **오류 없이 필터만 풀려서**
+ * 사용자는 링크가 깨진 걸 모르고 전체 목록을 본다. `syncQuery`가 주소도 새 형식으로 고쳐 쓴다.
  */
 function readCategoryFromQuery(): string {
   const raw = route.query.cat
   if (typeof raw !== 'string') return ''
   if (!categoryStore.loaded) return raw
-  return categoryStore.categories.some((c) => c.code === raw) ? raw : ''
+  const matched = categoryStore.categories.find((c) => c.code === raw || c.name === raw)
+  return matched?.code ?? ''
 }
 
 const activeState = ref<RoomState>(readStateFromQuery())
