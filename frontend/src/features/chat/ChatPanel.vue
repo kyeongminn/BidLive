@@ -157,6 +157,10 @@ function jumpToLatest() {
 function send() {
   if (locked.value || !draft.value.trim()) return
   // 내 메시지는 위치와 무관하게 바닥으로 보내고, 미읽음으로 오인하지 않게 한다(위 watch가 pinned로 처리).
+  // pinNextToBottom은 아래 sendChat이 반드시 chat을 교체해 watch가 돌 때 소비된다 — 안 돌면 다음 남의
+  // 메시지에서 잘못 소비되므로, 이 함수의 가드가 sendChat의 내부 가드(muted·빈 문자열)를 이미 덮어야 한다:
+  // locked = props.disabled || live.muted(muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
+  // 같은 tick이라 경합도 없다. ⚠️ sendChat에 가드가 더 붙으면 여기 조건도 함께 맞춰야 이 소비 보장이 유지된다.
   pinNextToBottom = true
   live.sendChat(draft.value, asQuestion.value)
   draft.value = ''
