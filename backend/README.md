@@ -13,6 +13,7 @@ BidLive 서비스의 Spring Boot 백엔드 프로젝트입니다. 도메인별 �
 - Spring Data JPA, PostgreSQL
 - Spring Data Redis
 - WebSocket/STOMP
+- Spring WebFlux (OpenVidu REST 호출 전용 WebClient)
 - Lombok
 
 ## 실행 전 준비
@@ -53,6 +54,8 @@ Redis의 기본 연결 정보는 다음과 같습니다.
 | `JWT_SECRET_BASE64` | 필수 | 없음 | 32바이트 이상의 JWT HMAC 키를 Base64로 인코딩한 값 |
 | `JWT_ACCESS_TOKEN_TTL` | 선택 | `30m` | Access Token 만료 시간 |
 | `JWT_REFRESH_TOKEN_TTL` | 선택 | `14d` | Refresh Token 만료 시간 |
+| `OPENVIDU_URL` | 필수 | 없음 | OpenVidu 서버의 Base URL |
+| `OPENVIDU_SECRET` | 필수 | 없음 | OpenVidu 서버의 Secret |
 
 저장소의 `.env.example`을 복사하여 로컬 설정 파일을 만듭니다.
 
@@ -229,6 +232,50 @@ $bytes = New-Object byte[] 32
 [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
 [Convert]::ToBase64String($bytes)
 ```
+
+## OpenVidu 라이브 스트리밍
+
+`openvidu.url`과 `openvidu.secret`은 `OPENVIDU_URL`, `OPENVIDU_SECRET` 환경변수로
+주입합니다. 백엔드는 OpenVidu Java SDK 대신 REST API를 직접 호출하며, 호출 전용
+WebClient는 `media.infrastructure.openvidu.OpenViduConfiguration`에서 등록합니다.
+
+인증 헤더는 `OPENVIDUAPP:{OPENVIDU_SECRET}`을 Base64로 인코딩한 Basic 인증을
+사용합니다. 현재 OpenVidu 서버가 self-signed 인증서를 사용하므로 이 WebClient만
+인증서 신뢰 검증과 호스트명 검증을 우회하며, 다른 외부 연동에는 재사용하지 않습니다.
+정식 인증서를 적용하면 `OpenViduConfiguration.insecureHttpClient()`와 이를 사용하는
+`clientConnector(...)` 호출을 함께 제거해 기본 검증을 복구합니다.
+
+OpenVidu 세션의 `customSessionId`로 `roomId`를 그대로 사용하므로 같은 방의
+Publisher와 Subscriber는 항상 같은 세션에 연결됩니다. 세션이 이미 있어 OpenVidu가
+409 CONFLICT를 반환하면 기존 세션을 재사용합니다.
+
+```http
+POST /api/v1/rooms/{roomId}/live/publisher
+POST /api/v1/rooms/{roomId}/live/subscriber
+```
+
+두 API 모두 프로젝트 공통 `type`·`data` 형식으로 응답합니다. `type`은 Publisher가
+`LIVE_PUBLISHER_TOKEN_ISSUED`, Subscriber가 `LIVE_SUBSCRIBER_TOKEN_ISSUED`입니다.
+
+```json
+{
+  "type": "LIVE_PUBLISHER_TOKEN_ISSUED",
+  "data": {
+    "roomId": "room-123",
+    "sessionId": "room-123",
+    "token": "wss://i15a704.p.ssafy.io:4443?sessionId=room-123&token=tok_...",
+    "role": "PUBLISHER",
+    "createdAt": "2026-07-20T21:05:00+09:00"
+  }
+}
+```
+
+`roomId`는 PathVariable과 응답 모두 String으로 확정했습니다. `docs/api/media`의
+LIVE-01 명세는 아직 숫자 예시와 갱신 전 상태이며, 확정된 계약을 추후 문서에
+반영합니다.
+
+인증·인가와 방 상태 검증은 아직 적용되지 않았습니다. Seller 권한 검증, 인증 사용자
+검증, 방 상태 확인은 `LiveSessionService`의 `TODO(LIVE-01)` 위치에 추가합니다.
 
 ## 실행
 

@@ -42,7 +42,12 @@ public class SecurityConfig {
 			)
 			.cors(Customizer.withDefaults())
 			.csrf(csrf -> csrf
-				.ignoringRequestMatchers("/api/v1/auth/oauth2/token")
+				.ignoringRequestMatchers(
+					"/api/v1/auth/oauth2/token",
+					// LIVE-01: OpenVidu 연동 및 FE 연동 검증용 한시적 예외. 인증·인가 정책이
+					// 확정되면 이 한 줄만 제거한다.
+					"/api/v1/rooms/*/live/**"
+				)
 			)
 			.formLogin(AbstractHttpConfigurer::disable)
 			.httpBasic(AbstractHttpConfigurer::disable)
