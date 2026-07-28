@@ -10,9 +10,21 @@
 //  1. 지갑 필드가 `balance`(총 보유) / `heldAmount` / `availableAmount`이고
 //     `availableAmount = balance - heldAmount`다. 스토어의 `availableBalance`는 `availableAmount`에,
 //     `tradeTotal` getter는 `balance`에 대응한다.
-//  2. 원장이 **한 엔드포인트로 통합**돼 있고 행은 `amount` 하나 + `balanceAfter`/`heldAmountAfter`다.
-//     `docs/04`가 전제한 `available_delta`/`held_delta` 두 컬럼 구조가 아니다 —
-//     홀드 행은 `transactionType='HOLD'`로 구분한다.
+//  2. 원장이 **한 엔드포인트로 통합**돼 있다.
+//
+// 🚨 **아래 `PointLedgerEntry`는 개정 전(2026-07-25) 명세 모양이다 — 현행과 다르다 (S15P11A704-387).**
+//    2026-07-27 개정에서 원장 응답이 재설계됐다:
+//      `amount`(부호 없는 단일값)      → `availableChange` / `heldChange` (부호 있는 2델타)
+//      `balanceAfter`/`heldAmountAfter` → `availableBalanceAfter` / `heldBalanceAfter`
+//      (신설) `description`             — **서버가 생성한다.** 프론트가 enum을 조합해 만들지 않는다
+//      `referenceType`                  → 7값 확정 (`BID` `AUCTION` `DEAL` `PREDICTION` `PAYMENT` `REWARD` `ADMIN`)
+//    BE가 개정 응답을 내보내면 **이 타입으로 읽는 원장 행이 전부 undefined가 된다.**
+//    `docs/04`는 S15P11A704-319를 닫힘으로 적었는데 그건 **명세가 해결됐다는 뜻**이고
+//    FE 반영은 아직이다 — 원인을 딴 데서 찾지 않도록 여기 남긴다.
+//
+// 🚨 **정산 계좌 API도 아직 없다 (S15P11A704-387).**
+//    `GET`·`PUT /api/v1/members/me/settlement-account`가 신설됐지만 이 파일에 배선이 없어
+//    출금 화면의 계좌 등록·변경이 여전히 뜬 상태다.
 
 import { http } from '@/shared/api/http'
 import { idempotent } from '@/shared/api/idempotency'

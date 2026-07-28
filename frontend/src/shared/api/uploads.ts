@@ -16,7 +16,11 @@ const UPLOAD_PATH = '/product-images'
 
 /** 201 Created (명세 Response Field와 1:1) */
 export interface UploadProductImageResponse {
-  /** 업로드한 이미지 식별자 */
+  /**
+   * 업로드한 이미지 식별자. **공용 `Id`(number)가 아니라 문자열이다** —
+   * 명세 Response Field 표가 `String`으로 정의했고 예시도 UUID다
+   * (`019d2f6f-2ce5-7f73-8cb5-00db2f54d69d`). "파일명은 서버가 임의 생성한다"는 보안 규칙과 맞는다.
+   */
   imageId: string
   /** 방 생성의 `product.imageUrl`에 그대로 전달할 서버 관리 URL */
   imageUrl: string

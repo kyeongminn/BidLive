@@ -12,6 +12,12 @@
 //
 // 탈퇴 회원은 **상태 값이 아니라 오류로** 온다 — 403 `MEMBER_NOT_AVAILABLE`이라 이 응답 자체가 없다.
 // 온보딩 미완료도 마찬가지로 409 `ONBOARDING_NOT_COMPLETED`다.
+//
+// ⚠️ **`status`·`role`은 타입에만 있고 아직 아무도 읽지 않는다 (S15P11A704-389).**
+//    이 함수의 유일한 호출부(`MyPageView.vue`)가 `activitySummary`만 꺼내 쓰고, `stores/auth.ts`의
+//    `auth.user.status`는 여전히 목 로그인이 박는 'ACTIVE' 고정값이다. 즉 `isSuspended`는
+//    **실 API에서도 계속 false**이고 정지 회원 잠금이 조용히 풀려 있다 — 화면상 티가 안 난다.
+//    응답에 값이 생긴 것과 화면이 그 값으로 잠그는 것은 별개다. 배선은 인증 실연동과 함께 간다.
 
 import { http } from '@/shared/api/http'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
