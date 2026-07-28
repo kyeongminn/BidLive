@@ -42,7 +42,10 @@ public class SecurityConfig {
 			)
 			.cors(Customizer.withDefaults())
 			.csrf(csrf -> csrf
-				.ignoringRequestMatchers("/api/v1/auth/oauth2/token")
+				.ignoringRequestMatchers(
+					"/api/v1/auth/oauth2/token",
+					"/api/v1/auth/refresh"
+				)
 			)
 			.formLogin(AbstractHttpConfigurer::disable)
 			.httpBasic(AbstractHttpConfigurer::disable)
