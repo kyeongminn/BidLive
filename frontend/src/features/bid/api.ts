@@ -6,6 +6,8 @@
 // 공개 원칙: 응답에는 본인 금액·홀드만 있고 타인 금액·최고가·2등가·순위는 없다 (AGENTS.md 규칙 6).
 
 import { http } from '@/shared/api/http'
+import { AUCTIONS_PATH } from '@/shared/api/bids'
+import { isMockApi } from '@/shared/api/mock'
 import { extractApiErrorCode } from '@/shared/lib/apiError'
 import { mockSubmitBid } from '@/mocks/liveActions'
 
@@ -65,9 +67,6 @@ export function isPredictionAlreadyJoined(error: unknown): boolean {
   return extractApiErrorCode(error) === 'PREDICTION_ALREADY_JOINED'
 }
 
-// TODO: 백엔드 연동 시 제거 — 베이스 URL이 설정되기 전에는 목 응답으로 화면을 돌린다.
-const USE_MOCK = !import.meta.env.VITE_API_BASE_URL
-
 /**
  * 입찰 제출.
  *
@@ -80,7 +79,7 @@ export async function submitBid(
   idempotencyKey: string,
   mockContext?: { previousBidAmount: number | null; availableBalance: number },
 ): Promise<BidResult> {
-  if (USE_MOCK) {
+  if (isMockApi()) {
     return mockSubmitBid(
       auctionId,
       amount,
@@ -89,8 +88,10 @@ export async function submitBid(
     )
   }
 
+  // 경로는 baseURL(`/api/v1`) 기준 상대경로다(shared/api 규약, `/v1` 프리픽스 없음) —
+  // 이전의 `/v1/auctions/...`는 최종 URL이 `/api/v1/v1/...`가 되던 버그였다(목 모드에선 이 줄에 안 와서 안 드러남).
   const { data } = await http.post<BidResult>(
-    `/v1/auctions/${auctionId}/bids`,
+    `${AUCTIONS_PATH}/${auctionId}/bids`,
     { amount },
     { headers: { 'Idempotency-Key': idempotencyKey } },
   )
