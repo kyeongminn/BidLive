@@ -4,7 +4,7 @@
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { useLiveStore, type ChatMessage } from '@/stores/live'
+import { CHAT_OLDER_MAX, useLiveStore, type ChatMessage } from '@/stores/live'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
@@ -36,6 +36,11 @@ const live = useLiveStore()
 
 const messages = computed(() => live.chat)
 const pinned = computed(() => live.pinnedNotice)
+
+// 과거 조회 보관 상한 도달 여부(S15P11A704-406) — 넘으면 더 안 불러오고 「여기까지만」 안내를 띄운다.
+const atOlderCap = computed(
+  () => live.chat.reduce((n, m) => (m.older ? n + 1 : n), 0) >= CHAT_OLDER_MAX,
+)
 
 // 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
 const locked = computed(() => props.disabled || live.muted)
@@ -203,7 +208,12 @@ function onScroll() {
   const el = listEl.value
   if (!el) return
   if (nearBottom(el)) unreadCount.value = 0
-  if (el.scrollTop <= LOAD_OLDER_THRESHOLD_PX && live.chatHasMore && !live.chatLoadingOlder) {
+  if (
+    el.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
+    live.chatHasMore &&
+    !live.chatLoadingOlder &&
+    !atOlderCap.value // 보관 상한 도달이면 더 안 부른다(406) — store도 가드하지만 스크롤마다 호출하지 않게
+  ) {
     void live.loadOlderChat()
   }
 }
@@ -320,6 +330,13 @@ function send() {
           class="text-faint py-2 text-center text-[11.5px]"
         >
           대화의 처음이에요
+        </p>
+        <!-- 과거 보관 상한(406) — 서버엔 더 있지만 메모리 방어로 여기까지만. 종료(처음이에요)와 구분한다. -->
+        <p
+          v-else-if="atOlderCap && messages.length > 0"
+          class="text-faint py-2 text-center text-[11.5px]"
+        >
+          이전 메시지가 많아 여기까지만 불러왔어요
         </p>
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
           아직 채팅이 없어요 — 먼저 인사를 건네보세요
