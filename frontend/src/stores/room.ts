@@ -114,6 +114,16 @@ export interface RoomListQuery {
 const isSameQuery = (a: RoomListQuery, b: RoomListQuery): boolean =>
   a.status === b.status && a.categoryId === b.categoryId && a.keyword === b.keyword
 
+/**
+ * 같은 **집계** 조건인가 — "지금 카운트를 비울지" 판단에 쓴다.
+ *
+ * 목록보다 **좁다**: `status`를 안 본다. 명세가 "요청의 `status`는 `counts` 집계에서
+ * 무시한다"고 못 박았으므로, 진행중 → 종료처럼 상태만 바꾸면 **받아올 숫자가 직전과 같다.**
+ * 그걸 비우면 같은 값이 사라졌다 돌아오는 깜빡임만 생긴다 (카드는 실제로 바뀌니 비우는 게 맞다).
+ */
+const isSameCountScope = (a: RoomListQuery, b: RoomListQuery): boolean =>
+  a.categoryId === b.categoryId && a.keyword === b.keyword
+
 // 오너: FE1 (ROOM-01~07)
 export const useRoomStore = defineStore('room', {
   state: () => ({
@@ -171,8 +181,11 @@ export const useRoomStore = defineStore('room', {
         this.nextCursor = null
         this.hasNext = false
         this.loaded = false
-        // 카운트도 조건에 딸린 값이다. 남겨 두면 전자기기 칩을 켠 순간 **전체 기준 숫자**가
-        // 잠깐 보이고, 그건 카드 개수와 안 맞는다
+      }
+      // 카운트는 **집계 조건**이 바뀔 때만 비운다. 남겨 두면 전자기기 칩을 켠 순간
+      // 전체 기준 숫자가 잠깐 보이고 그건 카드 개수와 안 맞는다 — 반대로 상태만 바뀌면
+      // 숫자는 그대로여야 한다 (위 `isSameCountScope` 주석).
+      if (!isSameCountScope(this.activeQuery, query)) {
         this.counts = null
       }
       this.activeQuery = { ...query }

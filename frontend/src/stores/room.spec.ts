@@ -115,7 +115,7 @@ describe('useRoomStore.loadRooms', () => {
       expect(store.rooms.length).toBeGreaterThan(8)
     })
 
-    it('조건이 바뀌면 카운트도 비운다 — 이전 조건 숫자가 잠깐 보이면 카드와 안 맞는다', async () => {
+    it('카테고리가 바뀌면 카운트를 비운다 — 이전 조건 숫자가 잠깐 보이면 카드와 안 맞는다', async () => {
       const store = useRoomStore()
       await store.loadRooms({ status: 'ENDED' })
       expect(store.counts).not.toBeNull()
@@ -124,6 +124,21 @@ describe('useRoomStore.loadRooms', () => {
       expect(store.counts).toBeNull()
 
       await pending
+    })
+
+    it('상태만 바뀌면 카운트를 비우지 않는다 — 받아올 숫자가 직전과 같다', async () => {
+      // 명세: "요청의 `status`는 `counts` 집계에서 무시한다".
+      // 비우면 같은 값이 사라졌다 돌아오는 깜빡임만 생긴다 (카드는 실제로 바뀌므로 비운다)
+      const store = useRoomStore()
+      await store.loadRooms({ status: 'LIVE' })
+      const before = { ...store.counts }
+
+      const pending = store.loadRooms({ status: 'ENDED' })
+      expect(store.rooms).toHaveLength(0)
+      expect(store.counts).toEqual(before)
+
+      await pending
+      expect(store.counts).toEqual(before)
     })
 
     it('서버가 counts를 안 줘도 깨지지 않는다 — 명세는 확정이지만 구현은 아직이다', async () => {
