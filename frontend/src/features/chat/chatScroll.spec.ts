@@ -1,34 +1,45 @@
 import { describe, expect, it } from 'vitest'
-import { countLeadingRemoved } from './chatScroll'
+import { removedRowIndices } from './chatScroll'
 
-// 앞단 트림 개수 판정(S15P11A704-392) — scrollTop 보정량 산출의 근거라 경계 조건을 고정한다.
-describe('countLeadingRemoved', () => {
-  it('상한 도달 후 1건 추가 — 앞에서 1개 트림', () => {
-    expect(countLeadingRemoved(['a', 'b', 'c'], ['b', 'c', 'd'])).toBe(1)
+// 사라진 행 인덱스 판정(S15P11A704-392, 399) — scrollTop 보정량 산출의 근거라 경계 조건을 고정한다.
+// capChat(399)이 낙관 행을 건너뛰고 중간 확정 메시지를 버릴 수 있어, 앞단 연속뿐 아니라 중간·불연속도 잡아야 한다.
+describe('removedRowIndices', () => {
+  it('상한 도달 후 1건 추가 — 앞에서 1개 제거(index 0)', () => {
+    expect(removedRowIndices(['a', 'b', 'c'], ['b', 'c', 'd'])).toEqual([0])
   })
 
-  it('앞에서 2개 트림', () => {
-    expect(countLeadingRemoved(['a', 'b', 'c', 'd'], ['c', 'd', 'e'])).toBe(2)
+  it('앞에서 2개 제거', () => {
+    expect(removedRowIndices(['a', 'b', 'c', 'd'], ['c', 'd', 'e'])).toEqual([0, 1])
   })
 
-  it('상한 전 단순 추가 — 앞 트림 없음(next[0]=prev[0])', () => {
-    expect(countLeadingRemoved(['a', 'b'], ['a', 'b', 'c'])).toBe(0)
+  it('낙관 행이 맨 앞이면 그 뒤 확정 메시지가 중간에서 제거된다(capChat 399)', () => {
+    // prev [f, c1, c2] → next [f, c2, d]: f는 보호, c1(index 1)이 사라짐
+    expect(removedRowIndices(['f', 'c1', 'c2'], ['f', 'c2', 'd'])).toEqual([1])
   })
 
-  it('제자리 교체(에코 승격 등) — 키 순서 그대로라 0', () => {
-    expect(countLeadingRemoved(['a', 'b'], ['a', 'b'])).toBe(0)
+  it('낙관 행이 사이사이 끼면 제거가 불연속일 수 있다', () => {
+    // prev [f1, c1, f2, c2] → next [f1, f2, d]: c1(1)·c2(3) 제거
+    expect(removedRowIndices(['f1', 'c1', 'f2', 'c2'], ['f1', 'f2', 'd'])).toEqual([1, 3])
   })
 
-  it('전면 교체·초기화로 next[0]이 prev에 없으면 판정 불가 → 0(보정 안 함)', () => {
-    expect(countLeadingRemoved(['a', 'b'], ['x', 'y'])).toBe(0)
+  it('상한 전 단순 추가 — 제거 없음', () => {
+    expect(removedRowIndices(['a', 'b'], ['a', 'b', 'c'])).toEqual([])
   })
 
-  it('빈 배열은 0', () => {
-    expect(countLeadingRemoved([], ['a'])).toBe(0)
-    expect(countLeadingRemoved(['a'], [])).toBe(0)
+  it('전면 교체(prev 행이 하나도 안 살아남음)는 판정 불가로 빈 배열 — 맨 위로 튀지 않게', () => {
+    expect(removedRowIndices(['a', 'b'], ['x', 'y'])).toEqual([])
   })
 
-  it('숫자 키(낙관 행 임시 id 등)도 동일하게 센다', () => {
-    expect(countLeadingRemoved([-3, -2, -1], [-2, -1, 5])).toBe(1)
+  it('제자리 교체(에코 승격 등) — 키 순서 그대로라 제거 없음', () => {
+    expect(removedRowIndices(['a', 'b'], ['a', 'b'])).toEqual([])
+  })
+
+  it('빈 배열은 빈 결과', () => {
+    expect(removedRowIndices([], ['a'])).toEqual([])
+    expect(removedRowIndices(['a'], [])).toEqual([])
+  })
+
+  it('숫자 키(낙관 행 임시 id 등)도 동일하게 잡는다', () => {
+    expect(removedRowIndices([-3, -2, -1], [-2, -1, 5])).toEqual([0])
   })
 })
