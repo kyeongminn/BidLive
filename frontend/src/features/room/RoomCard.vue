@@ -1,31 +1,50 @@
 <script setup lang="ts">
 // ROOM-02 방 목록 카드 — 상태별(진행중/대기/종료)로 배지·우상단 카운트·하단 메타만 갈리고 골격은 공유
+//
+// 「경매방 목록 조회」 응답(`AuctionRoomSummary`)을 그대로 읽는다 (S15P11A704-390).
+// 이전에는 목 `Room`을 직접 읽어서 `categoryCode`·`soldPrice`·`endedAt`이 타입에만 있고
+// 카드에는 닿지 않았다 — 318이 "카드가 못 그린다"고 올렸던 바로 그 세 값이다.
 import { computed } from 'vue'
-import type { Room } from '@/mocks/rooms'
+import { roomStateOf, endAtMs, type AuctionRoomSummary } from '@/stores/room'
+import { categoryNameByCode } from '@/mocks/categories'
 import { useCountdown } from '@/shared/lib/useCountdown'
+import { formatRelativeDayIso, formatScheduledAt } from '@/shared/lib/relativeTime'
 
-const props = defineProps<{ room: Room }>()
+const props = defineProps<{ room: AuctionRoomSummary }>()
 
-const emit = defineEmits<{ select: [room: Room] }>()
+const emit = defineEmits<{ select: [room: AuctionRoomSummary] }>()
 
 const fmtPoint = (n: number) => `${n.toLocaleString('ko-KR')}P`
 
-// BID-05: 서버가 준 절대 마감 시각(endsAt) 기준 표시 — 목록 카드도 3분 이하면 강조
-const { display: remainDisplay, urgent } = useCountdown(() => props.room.endsAt, {
+const state = computed(() => roomStateOf(props.room))
+
+// BID-05: 서버가 준 **예정** 마감 시각(endAt) 기준 표시 — 목록 카드도 3분 이하면 강조.
+// `endedAt`(실제 종료 시각)과 다른 값이다. 명세가 둘을 구분한다.
+const { display: remainDisplay, urgent } = useCountdown(() => endAtMs(props.room), {
   urgentMs: 180_000,
 })
-const isUrgent = computed(() => props.room.state === 'live' && urgent.value)
+const isUrgent = computed(() => state.value === 'live' && urgent.value)
 
-// 썸네일: 외부 이미지 URL 대신 토큰 기반 그라데이션 placeholder (카테고리별 색감)
+/** 종료 카드의 "어제 낙찰" — 서버는 절대 시각만 주고 표기는 FE가 한다 */
+const endedLabel = computed(() => formatRelativeDayIso(props.room.endedAt))
+/** 대기 카드의 시작 예정 시각. 예약 시각은 안내용이고 실제 시작은 판매자 수동이다 (ROOM-05) */
+const scheduledLabel = computed(() => formatScheduledAt(props.room.scheduledAt))
+
+// 썸네일: 외부 이미지 URL 대신 토큰 기반 그라데이션 placeholder (카테고리별 색감).
+// 서버가 주는 표준 코드로 분기한다 — 표시명은 로케일·문구가 바뀔 수 있어 키로 쓰지 않는다.
 const THUMB_BY_CATEGORY: Record<string, string> = {
-  전자기기: 'from-slate-tint to-slate/40',
-  '취미·수집': 'from-terra-tint to-terra/30',
-  '패션·잡화': 'from-line to-faint/50',
-  생활용품: 'from-cream to-line',
-  '도서·음반': 'from-slate-tint to-line',
-  '스포츠·레저': 'from-terra-tint to-line',
+  ELECTRONICS: 'from-slate-tint to-slate/40',
+  HOBBY: 'from-terra-tint to-terra/30',
+  FASHION: 'from-line to-faint/50',
+  LIVING: 'from-cream to-line',
+  MEDIA: 'from-slate-tint to-line',
+  SPORTS: 'from-terra-tint to-line',
 }
-const thumbClass = computed(() => THUMB_BY_CATEGORY[props.room.category] ?? 'from-line to-faint/40')
+const thumbClass = computed(
+  () => THUMB_BY_CATEGORY[props.room.categoryCode] ?? 'from-line to-faint/40',
+)
+// TODO: 카테고리 표시명은 「경매방 카테고리 목록 조회」 응답으로 교체 (S15P11A704-397)
+const categoryLabel = computed(() => categoryNameByCode(props.room.categoryCode))
 </script>
 
 <template>
@@ -36,18 +55,18 @@ const thumbClass = computed(() => THUMB_BY_CATEGORY[props.room.category] ?? 'fro
     <!-- 썸네일 placeholder -->
     <div
       class="relative h-38 bg-gradient-to-br"
-      :class="[thumbClass, room.state !== 'live' && 'brightness-95']"
+      :class="[thumbClass, state !== 'live' && 'brightness-95']"
     >
       <!-- 상태 배지 -->
       <span
-        v-if="room.state === 'live'"
+        v-if="state === 'live'"
         class="bg-red text-on-dark absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
       >
         <span class="bg-on-dark h-1.5 w-1.5 animate-pulse rounded-full" aria-hidden="true" />
         LIVE
       </span>
       <span
-        v-else-if="room.state === 'waiting'"
+        v-else-if="state === 'waiting'"
         class="bg-slate text-on-dark absolute top-3 left-3 rounded-full px-2.5 py-1 text-[11px] font-bold"
       >
         대기
@@ -61,7 +80,7 @@ const thumbClass = computed(() => THUMB_BY_CATEGORY[props.room.category] ?? 'fro
 
       <!-- 우상단 카운트: live=시청자, waiting=대기 인원 -->
       <span
-        v-if="room.state === 'live'"
+        v-if="state === 'live'"
         class="bg-stage/60 text-on-dark absolute top-3 right-3 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] tabular-nums backdrop-blur-sm"
       >
         <svg
@@ -80,7 +99,7 @@ const thumbClass = computed(() => THUMB_BY_CATEGORY[props.room.category] ?? 'fro
         {{ room.viewerCount }}
       </span>
       <span
-        v-else-if="room.state === 'waiting'"
+        v-else-if="state === 'waiting'"
         class="bg-stage/60 text-on-dark absolute top-3 right-3 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] tabular-nums backdrop-blur-sm"
       >
         <svg
@@ -96,12 +115,12 @@ const thumbClass = computed(() => THUMB_BY_CATEGORY[props.room.category] ?? 'fro
           <circle cx="12" cy="8" r="3.4" />
           <path d="M5 20c0-3.6 3.1-5.6 7-5.6s7 2 7 5.6" />
         </svg>
-        {{ room.participantCount }}
+        {{ room.viewerCount }}
       </span>
 
       <!-- 남은 시간 요약 (live만) — 목록 정렬 기준이므로 카드에 반드시 보인다 -->
       <span
-        v-if="room.state === 'live'"
+        v-if="state === 'live'"
         class="text-on-dark absolute right-3 bottom-3 rounded-full px-2.5 py-1 text-[11.5px] font-semibold tabular-nums backdrop-blur-sm"
         :class="isUrgent ? 'bg-red/90' : 'bg-stage/60'"
       >
@@ -110,33 +129,42 @@ const thumbClass = computed(() => THUMB_BY_CATEGORY[props.room.category] ?? 'fro
     </div>
 
     <div class="px-4 pt-3.5 pb-4">
-      <div class="text-faint mb-1 text-[10.5px]">{{ room.category }}</div>
+      <div class="text-faint mb-1 text-[10.5px]">{{ categoryLabel }}</div>
       <div class="text-ink line-clamp-2 h-10 text-sm leading-snug font-semibold">
         {{ room.title }}
       </div>
 
-      <!-- 하단 메타 — 비크리 비공개: 최고가·타인 입찰가 없음. 시작가·입찰 건수·참여 수만 -->
+      <!-- 하단 메타 — 비크리 비공개: 최고가·타인 입찰가 없음. 하한가·입찰 건수·집계 인원만 -->
       <div class="mt-2.5 flex items-baseline justify-between gap-2">
-        <template v-if="room.state === 'live'">
+        <template v-if="state === 'live'">
           <div class="text-ink text-xl font-bold tracking-tight tabular-nums">
             입찰 {{ room.bidCount }}건
           </div>
+          <!-- 와이어프레임은 "참여 N"인데 **예측**으로 적는다. 목록이 주는 인원은 예측 베팅
+               참여자뿐이고(입찰 참여자 수는 응답에 없다), "참여"로 두면 어느 쪽인지 오해된다.
+               명세 개요도 카드에 오는 값을 "예측 베팅 참여 인원"으로 못박았다. 문구 확정은 S15P11A704-385. -->
           <div class="text-dim text-xs tabular-nums">
-            참여 {{ room.participantCount }} · 시작가 {{ fmtPoint(room.startPrice) }}
+            예측 {{ room.predictionParticipantCount }} · 하한가 {{ fmtPoint(room.reservePrice) }}
           </div>
         </template>
-        <template v-else-if="room.state === 'waiting'">
+        <template v-else-if="state === 'waiting'">
           <div class="text-slate text-[15px] font-bold tracking-tight">
-            {{ room.startsAtLabel }}
+            {{ scheduledLabel }}
           </div>
-          <div class="text-dim text-xs tabular-nums">시작가 {{ fmtPoint(room.startPrice) }}</div>
+          <div class="text-dim text-xs tabular-nums">하한가 {{ fmtPoint(room.reservePrice) }}</div>
         </template>
         <template v-else>
-          <!-- 낙찰가는 종료 후에만 공개 (비크리 비공개 원칙) -->
-          <div class="text-ink text-xl font-bold tracking-tight tabular-nums">
-            {{ fmtPoint(room.soldPrice ?? 0) }}
+          <!-- 낙찰가는 종료 후에만 공개 (비크리 비공개 원칙). 유찰이면 soldPrice가 null이다 -->
+          <div
+            v-if="room.soldPrice !== null"
+            class="text-ink text-xl font-bold tracking-tight tabular-nums"
+          >
+            {{ fmtPoint(room.soldPrice) }}
           </div>
-          <div class="text-dim text-xs">{{ room.endedAtLabel }} 낙찰</div>
+          <div v-else class="text-faint text-[15px] font-bold tracking-tight">유찰</div>
+          <div v-if="endedLabel !== ''" class="text-dim text-xs">
+            {{ endedLabel }} {{ room.soldPrice !== null ? '낙찰' : '종료' }}
+          </div>
         </template>
       </div>
     </div>

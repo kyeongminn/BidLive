@@ -423,27 +423,42 @@ export async function joinAuctionRoom(auctionId: Id): Promise<JoinAuctionRoomRes
 // 기존 화면 목 데이터(`src/mocks/rooms.ts`)를 명세 응답 모양으로 변환한다.
 // 실 연동 시 이 함수와 위쪽 `isMockApi()` 분기만 지우면 된다.
 
-const AUCTION_STATUS_BY_ROOM_STATE = {
+export const AUCTION_STATUS_BY_ROOM_STATE = {
   live: 'LIVE',
   waiting: 'WAITING',
   ended: 'ENDED',
 } as const
 
 function mockAuctionRoomSummaries(): AuctionRoomSummary[] {
-  return mockRooms.map((room) => ({
-    auctionId: room.id,
-    title: room.title,
-    thumbnailUrl: null,
-    categoryCode: categoryCodeByName(room.category),
-    sellerNickname: '판**',
-    reservePrice: room.startPrice,
-    bidCount: room.bidCount,
-    predictionParticipantCount: room.participantCount,
-    scheduledAt: room.startsAt === undefined ? null : toIsoDateTime(room.startsAt),
-    endAt: room.endsAt === undefined ? null : toIsoDateTime(room.endsAt),
-    soldPrice: room.soldPrice ?? null,
-    endedAt: room.endedAt === undefined ? null : toIsoDateTime(room.endedAt),
-    status: AUCTION_STATUS_BY_ROOM_STATE[room.state],
-    viewerCount: room.viewerCount,
-  }))
+  return mockRooms.map((room) => {
+    // 목 `Room.participantCount`는 상태에 따라 뜻이 다르다("live는 입찰 참여자, waiting은 대기 인원").
+    // 명세 응답에는 그 두 개념이 없고 `viewerCount`(접속 수)와 `predictionParticipantCount`뿐이라
+    // 여기서 갈라 넣는다 — 대기방 인원은 접속 수로, 예측 참여자는 라이브·종료에만.
+    //
+    // 대기방 → `viewerCount`는 근거가 있다: LIVE-03이 `viewerCount`를 "활성 STOMP 세션 수"로 정의하고,
+    // 판매자 콘솔도 대기 상태의 "대기 인원"을 같은 값으로 그린다(`ConsoleMetrics`).
+    //
+    // ⚠️ 반면 **라이브 카드의 참여 인원이 입찰 쪽인지 예측 쪽인지는 아직 미결이다 → S15P11A704-385.**
+    //    거기서 "입찰 참여자"로 정해지면 목록 응답에 `bidParticipantCount`가 추가돼야 하고,
+    //    `predictionParticipantCount`를 그 자리에 쓰는 지금 매핑도 함께 바뀐다.
+    //    (docs/04: "그럴싸하게 매핑하면 틀려도 화면이 멀쩡해 보여서 발견되지 않는다")
+    const waiting = room.state === 'waiting'
+    return {
+      auctionId: room.id,
+      title: room.title,
+      thumbnailUrl: null,
+      categoryCode: categoryCodeByName(room.category),
+      sellerNickname: '판**',
+      reservePrice: room.startPrice,
+      bidCount: room.bidCount,
+      // 대기방은 아직 베팅을 못 받는다 (입찰·예측 모두 시작 후에 열린다)
+      predictionParticipantCount: waiting ? 0 : room.participantCount,
+      scheduledAt: room.startsAt === undefined ? null : toIsoDateTime(room.startsAt),
+      endAt: room.endsAt === undefined ? null : toIsoDateTime(room.endsAt),
+      soldPrice: room.soldPrice ?? null,
+      endedAt: room.endedAt === undefined ? null : toIsoDateTime(room.endedAt),
+      status: AUCTION_STATUS_BY_ROOM_STATE[room.state],
+      viewerCount: waiting ? room.participantCount : room.viewerCount,
+    }
+  })
 }

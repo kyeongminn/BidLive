@@ -2,8 +2,9 @@
 // ROOM-02 홈 · 방 목록 (FE1) — 상태 탭·카테고리 필터·카드 그리드
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useRoomStore } from '@/stores/room'
-import type { Room, RoomState } from '@/mocks/rooms'
+import { endAtMs, roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
+import type { RoomState } from '@/mocks/rooms'
+import { categoryCodeByName } from '@/mocks/categories'
 import RoomCard from './RoomCard.vue'
 
 const route = useRoute()
@@ -86,29 +87,33 @@ watch(
   { immediate: true },
 )
 
-const countByState = (state: RoomState) => roomStore.rooms.filter((r) => r.state === state).length
+const countByState = (state: RoomState) =>
+  roomStore.rooms.filter((r) => roomStateOf(r) === state).length
 
 const filteredRooms = computed(() => {
+  // 카테고리 칩은 표시명이고 응답은 표준 코드다 — 비교는 코드로 한다
+  const activeCode = activeCategory.value === '' ? '' : categoryCodeByName(activeCategory.value)
   const rooms = roomStore.rooms.filter(
     (r) =>
-      r.state === activeState.value &&
-      (activeCategory.value === '' || r.category === activeCategory.value),
+      roomStateOf(r) === activeState.value && (activeCode === '' || r.categoryCode === activeCode),
   )
   // 진행중 목록은 마감 시각 오름차순 — 마감 임박이 먼저 (디자인 정렬 기준)
-  // endsAt이 없는 방(마감 시각 미확정)은 뒤로 보낸다
+  // endAt이 없는 방(마감 시각 미확정)은 뒤로 보낸다
   if (activeState.value === 'live') {
     return [...rooms].sort(
-      (a, b) => (a.endsAt ?? Number.POSITIVE_INFINITY) - (b.endsAt ?? Number.POSITIVE_INFINITY),
+      (a, b) => (endAtMs(a) ?? Number.POSITIVE_INFINITY) - (endAtMs(b) ?? Number.POSITIVE_INFINITY),
     )
   }
   return rooms
 })
 
 // 카드 클릭 → 상태별 라우팅: live→라이브 뷰, waiting→대기방, ended→결과(관전자)
-function openRoom(room: Room) {
-  if (room.state === 'live') router.push(`/rooms/${room.id}/live`)
-  else if (room.state === 'waiting') router.push(`/rooms/${room.id}/waiting`)
-  else router.push(`/rooms/${room.id}/result`)
+function openRoom(room: AuctionRoomSummary) {
+  const id = room.auctionId
+  const state = roomStateOf(room)
+  if (state === 'live') router.push(`/rooms/${id}/live`)
+  else if (state === 'waiting') router.push(`/rooms/${id}/waiting`)
+  else router.push(`/rooms/${id}/result`)
 }
 </script>
 
@@ -203,7 +208,12 @@ function openRoom(room: Room) {
         v-if="filteredRooms.length > 0"
         class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
       >
-        <RoomCard v-for="room in filteredRooms" :key="room.id" :room="room" @select="openRoom" />
+        <RoomCard
+          v-for="room in filteredRooms"
+          :key="room.auctionId"
+          :room="room"
+          @select="openRoom"
+        />
       </div>
 
       <!-- 빈 상태 + 방 만들기 CTA -->
