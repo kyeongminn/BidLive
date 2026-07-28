@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // ROOM-02 홈 · 방 목록 (FE1) — 상태 탭·카테고리 필터·카드 그리드
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { endAtMs, roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
+import { AUCTION_STATUS_BY_ROOM_STATE } from '@/shared/api/rooms'
+import { roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import type { RoomState } from '@/mocks/rooms'
 import { useCategoryStore } from '@/stores/category'
 import RoomCard from './RoomCard.vue'
@@ -14,8 +15,8 @@ const roomStore = useRoomStore()
 const categoryStore = useCategoryStore()
 
 onMounted(() => {
-  roomStore.loadRooms()
-  // 칩과 카드 배지가 같은 목록을 쓴다. 겹쳐 불러도 스토어가 한 번만 조회한다
+  // 칩과 카드 배지가 같은 목록을 쓴다. 겹쳐 불러도 스토어가 한 번만 조회한다.
+  // 목록 조회는 아래 watch가 조건과 함께 건다 — 여기서 또 부르면 같은 조회가 두 번 나간다.
   void categoryStore.loadCategories()
 })
 
@@ -115,24 +116,71 @@ watch(
   },
 )
 
-const countByState = (state: RoomState) =>
-  roomStore.rooms.filter((r) => roomStateOf(r) === state).length
+/**
+ * 조건이 바뀌면 서버에 다시 묻는다. **클라이언트에서 거르지도, 정렬하지도 않는다** —
+ * 명세가 상태별 정렬 정책까지 서버 몫으로 못 박았고(`LIVE`는 `endAt` 오름차순 등),
+ * 한 페이지만 들고 있는 상태에서 FE가 다시 세우면 페이지 경계에서 순서가 어긋난다.
+ *
+ * 카테고리는 코드 → `categoryId`로 옮겨 보낸다 (필터 쿼리가 Long이다, S15P11A704-397).
+ */
+function reload() {
+  const categoryId =
+    activeCategory.value === '' ? undefined : categoryStore.idByCode(activeCategory.value)
+  void roomStore.loadRooms({
+    status: AUCTION_STATUS_BY_ROOM_STATE[activeState.value],
+    ...(categoryId === undefined ? {} : { categoryId }),
+  })
+}
 
-const filteredRooms = computed(() => {
-  // 칩·응답 모두 표준 코드라 그대로 비교한다 (397 전까지는 표시명↔코드 표를 거쳤다)
-  const activeCode = activeCategory.value
-  const rooms = roomStore.rooms.filter(
-    (r) =>
-      roomStateOf(r) === activeState.value && (activeCode === '' || r.categoryCode === activeCode),
+// 탭·칩이 바뀌면 곧 다시 조회한다. 진입 시점(`immediate`)의 첫 조회도 여기서 걸린다.
+watch([activeState, activeCategory], reload, { immediate: true })
+
+// 카테고리 목록이 늦게 오면 `?cat=`으로 들어온 칩의 `categoryId`를 그때서야 알 수 있다.
+// 위 watch는 코드 문자열이 그대로라 안 돈다 — 여기서 한 번 더 건다.
+watch(
+  () => categoryStore.loaded,
+  (loaded) => {
+    if (loaded && activeCategory.value !== '') reload()
+  },
+)
+
+const visibleRooms = computed(() => roomStore.rooms)
+
+// ── 무한 스크롤 ──
+// 센티널이 화면에 들어오면 다음 페이지를 받는다. 스토어가 `loading`·`hasNext`로
+// 중복 요청을 막으므로 여기서는 관찰만 한다.
+const sentinel = ref<HTMLElement | null>(null)
+let observer: IntersectionObserver | null = null
+
+function loadMore() {
+  void roomStore.loadMoreRooms()
+}
+
+onMounted(() => {
+  // 테스트 환경(jsdom)·구형 브라우저에는 없을 수 있다 — 그때는 "더 보기" 버튼만 남는다
+  if (typeof IntersectionObserver === 'undefined') return
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) loadMore()
+    },
+    // 화면 끝에 닿기 전에 미리 받아 스크롤이 끊기지 않게 한다
+    { rootMargin: '300px' },
   )
-  // 진행중 목록은 마감 시각 오름차순 — 마감 임박이 먼저 (디자인 정렬 기준)
-  // endAt이 없는 방(마감 시각 미확정)은 뒤로 보낸다
-  if (activeState.value === 'live') {
-    return [...rooms].sort(
-      (a, b) => (endAtMs(a) ?? Number.POSITIVE_INFINITY) - (endAtMs(b) ?? Number.POSITIVE_INFINITY),
-    )
-  }
-  return rooms
+  // 센티널은 `hasNext`에 따라 붙었다 떨어졌다 하므로 ref를 지켜본다
+  watch(
+    sentinel,
+    (el, _prev, onCleanup) => {
+      if (el === null || observer === null) return
+      observer.observe(el)
+      onCleanup(() => observer?.unobserve(el))
+    },
+    { immediate: true },
+  )
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  observer = null
 })
 
 // 카드 클릭 → 상태별 라우팅: live→라이브 뷰, waiting→대기방, ended→결과(관전자)
@@ -197,7 +245,6 @@ function openRoom(room: AuctionRoomSummary) {
           @click="selectState(tab.state)"
         >
           {{ tab.label }}
-          <span class="tabular-nums">{{ countByState(tab.state) }}</span>
         </button>
       </div>
 
@@ -236,18 +283,21 @@ function openRoom(room: AuctionRoomSummary) {
 
       <!-- 카드 그리드 -->
       <div
-        v-if="filteredRooms.length > 0"
+        v-if="visibleRooms.length > 0"
         class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
       >
         <RoomCard
-          v-for="room in filteredRooms"
+          v-for="room in visibleRooms"
           :key="room.auctionId"
           :room="room"
           @select="openRoom"
         />
       </div>
 
-      <!-- 빈 상태 + 방 만들기 CTA -->
+      <!-- 빈 상태 + 방 만들기 CTA. 조회 중에는 "없어요"라고 단정하지 않는다 -->
+      <div v-else-if="roomStore.loading" class="text-faint py-18 text-center text-[13px]">
+        방송을 불러오는 중이에요
+      </div>
       <div v-else class="py-18 text-center">
         <div class="text-dim text-[15px] font-semibold">조건에 맞는 방송이 없어요</div>
         <div class="text-faint mt-1.5 text-[12.5px]">검색어를 바꾸거나 카테고리를 넓혀 보세요</div>
@@ -258,6 +308,26 @@ function openRoom(room: AuctionRoomSummary) {
           + 방 만들기
         </RouterLink>
       </div>
+
+      <!--
+        무한 스크롤 센티널. 화면에 들어오면 다음 페이지를 받는다.
+        실패·관찰자 미지원일 때를 위해 **누를 수 있는 버튼**으로 둔다 — 스크롤만으로는
+        실패한 뒤 다시 시도할 방법이 없고, 키보드 사용자는 센티널에 닿지도 못한다.
+      -->
+      <div v-if="roomStore.hasNext" ref="sentinel" class="pt-8 pb-4 text-center">
+        <button
+          type="button"
+          class="border-line text-dim bg-surface hover:bg-cream rounded-full border px-5 py-2 text-[13px] font-medium transition disabled:opacity-60"
+          :disabled="roomStore.loading"
+          @click="loadMore"
+        >
+          {{ roomStore.loading ? '불러오는 중…' : '더 보기' }}
+        </button>
+      </div>
+
+      <p v-if="roomStore.loadError" class="text-red mt-3 text-center text-[12.5px]" role="alert">
+        {{ roomStore.loadError }}
+      </p>
     </div>
   </main>
 </template>

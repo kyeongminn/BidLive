@@ -275,6 +275,43 @@ export async function getAuctionCategories(): Promise<AuctionCategory[]> {
   return [...data.items].sort((a, b) => a.displayOrder - b.displayOrder)
 }
 
+/** 목 전용: 필터 쿼리의 `categoryId`를 응답 쪽 `categoryCode`로 옮긴다 */
+const mockCategoryCodeById = (categoryId: number): string | undefined =>
+  mockCategories.find((c) => c.categoryId === categoryId)?.code
+
+/** epoch ms로. 값이 없으면 뒤로 밀리도록 `fallback`을 준다 */
+const msOf = (value: IsoDateTime | null, fallback: number): number => {
+  if (value === null) return fallback
+  const ms = Date.parse(value)
+  return Number.isNaN(ms) ? fallback : ms
+}
+
+/**
+ * 목 전용: **명세의 상태별 정렬 정책을 서버 대신 재현한다.**
+ * `LIVE`는 `endAt` 오름차순, `WAITING`은 `scheduledAt` 오름차순, `ENDED`는 `endedAt` 내림차순.
+ *
+ * 목이 이걸 안 하면 화면이 "서버가 정렬해 준다"는 전제로 만들어졌는데 목에서만 순서가
+ * 뒤죽박죽이 되고, 그걸 메우려고 화면에 클라이언트 정렬을 남기게 된다 — 그러면 커서
+ * 페이지 경계에서 순서가 어긋난다(서버는 전체 기준, FE는 받은 것 기준으로 세우므로).
+ */
+function mockSortByStatusPolicy(
+  rooms: AuctionRoomSummary[],
+  status: AuctionStatus | undefined,
+): AuctionRoomSummary[] {
+  const FAR = Number.POSITIVE_INFINITY
+  if (status === 'LIVE') {
+    return [...rooms].sort((a, b) => msOf(a.endAt, FAR) - msOf(b.endAt, FAR))
+  }
+  if (status === 'WAITING') {
+    return [...rooms].sort((a, b) => msOf(a.scheduledAt, FAR) - msOf(b.scheduledAt, FAR))
+  }
+  if (status === 'ENDED') {
+    return [...rooms].sort((a, b) => msOf(b.endedAt, 0) - msOf(a.endedAt, 0))
+  }
+  // 상태 필터가 없으면 명세가 정렬을 정하지 않았다 — 픽스처 순서 그대로
+  return rooms
+}
+
 /** ROOM-02 경매방 목록. 기본 8건, LIVE는 마감 임박순 / WAITING은 예정 시각순 / ENDED는 종료 최신순 */
 export async function getAuctionRooms(
   query: AuctionRoomListQuery = {},
@@ -284,9 +321,11 @@ export async function getAuctionRooms(
     const filtered = mockAuctionRoomSummaries().filter(
       (room) =>
         (query.status === undefined || room.status === query.status) &&
+        (query.categoryId === undefined ||
+          room.categoryCode === mockCategoryCodeById(query.categoryId)) &&
         (query.keyword === undefined || room.title.includes(query.keyword)),
     )
-    return mockCursorPage(filtered, query, 8)
+    return mockCursorPage(mockSortByStatusPolicy(filtered, query.status), query, 8)
   }
   const { data } = await http.get<CursorPage<AuctionRoomSummary>>(AUCTION_ROOMS_PATH, {
     params: query,
