@@ -356,6 +356,9 @@ export const useLiveStore = defineStore('live', {
      * 또 실패하면 markChatFailed가 다시 failed로 되돌린다(재시도 루프 성립). 없거나 실패 상태가 아니면 무시.
      */
     retryChat(clientMessageId: string): void {
+      // 뮤트(AI-05) 중엔 재시도하지 않는다 — sendChat과 동일 가드(리뷰 1). 없으면 pending으로 바뀐 뒤 서버 거절이
+      // 에코도 큐 폐기도 아니라 markChatFailed가 안 불려 영구 「전송 중」이 되고, pending은 capChat 보호 행이라 트림도 안 된다.
+      if (this.muted) return
       const idx = this.chat.findIndex((m) => m.clientMessageId === clientMessageId && m.failed)
       if (idx === -1) return
       const row = this.chat[idx]
@@ -365,7 +368,8 @@ export const useLiveStore = defineStore('live', {
         clientMessageId, // 같은 키 재사용 — 멱등
       }
       const next = [...this.chat]
-      next[idx] = { ...row, failed: false, pending: true }
+      // 목 모드(chatPublish null)는 에코가 없어 영구 대기를 피하려 pending을 안 세운다(sendChat과 동일, 리뷰 3).
+      next[idx] = { ...row, failed: false, pending: chatPublish !== null }
       this.chat = next
       chatPublish?.(payload)
     },

@@ -114,6 +114,10 @@ const unreadLabel = computed(() => (unreadCount.value > 99 ? '99+' : String(unre
 // 내가 보낸 직후엔 스크롤 위치와 무관하게 바닥으로 — 아래 watch가 이 프레임을 '바닥으로 간주'하게 한다.
 let pinNextToBottom = false
 
+// 사용자가 실패 행을 '닫기'로 지운 프레임은 트림 보정을 건너뛴다(S15P11A704-400 리뷰 2) — 지운 행은 시야 안이라
+// 아래가 위로 당겨질 뿐이고, 여기에 scrollTop 보정까지 걸면 화면이 한 행 더 튄다.
+let skipTrimOnce = false
+
 // chat 배열은 매 갱신마다 **새 참조로 교체**된다(handlers·sendChat). 상한(CHAT_KEEP) 도달 후엔 length가
 // 고정돼 length 기준 watch는 새 메시지를 놓친다(VibeOverlay.vue:22-23와 같은 함정) — 참조 변화를 본다.
 function keyOf(m: ChatMessage): string | number {
@@ -170,10 +174,14 @@ watch(messages, async (next, prev) => {
   // 꼬리가 그대로라 0, 에코 승격도 clientMessageId 보존이라 0 — 내 메시지 승격·prepend를 새 메시지로 오인하지 않는다.
   const appended = appendedRowCount(prev.map(keyOf), next.map(keyOf))
   // 위로 읽는 중(바닥 아님)이고 네이티브 앵커링이 없을 때만 수동 보정한다. 트림(제거)은 갱신 전 옛 DOM에서 잰다.
+  // 단, 사용자가 닫기로 지운 프레임은 보정을 건너뛴다(리뷰 2 — 지운 행이 시야 안이라 보정하면 오히려 튄다).
   const manual = !wasNearBottom && !supportsScrollAnchor
-  const trimmedPx = manual
-    ? measureRemovedPx(el, removedRowIndices(prev.map(keyOf), next.map(keyOf)))
-    : 0
+  const skipTrim = skipTrimOnce
+  skipTrimOnce = false
+  const trimmedPx =
+    manual && !skipTrim
+      ? measureRemovedPx(el, removedRowIndices(prev.map(keyOf), next.map(keyOf)))
+      : 0
   const prependedCount = manual ? prependedRowCount(prev.map(keyOf), next.map(keyOf)) : 0
   await nextTick()
   if (wasNearBottom) {
@@ -211,7 +219,9 @@ function retryFailed(m: ChatMessage) {
   if (m.clientMessageId) live.retryChat(m.clientMessageId)
 }
 function dismissFailed(m: ChatMessage) {
-  if (m.clientMessageId) live.dismissChatFailed(m.clientMessageId)
+  if (!m.clientMessageId) return
+  skipTrimOnce = true // 지운 행은 시야 안 — 트림 보정 건너뛰기(리뷰 2). dismiss가 chat을 바꿔 watch가 소비한다.
+  live.dismissChatFailed(m.clientMessageId)
 }
 
 function send() {
@@ -347,7 +357,8 @@ function send() {
               <span class="text-dim font-medium" role="status">· 전송 실패</span>
               <button
                 type="button"
-                class="text-ink font-semibold underline underline-offset-2 hover:no-underline"
+                class="text-ink disabled:text-faint font-semibold underline underline-offset-2 hover:no-underline disabled:no-underline"
+                :disabled="locked"
                 @click="retryFailed(m)"
               >
                 다시 시도

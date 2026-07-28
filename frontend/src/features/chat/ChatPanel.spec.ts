@@ -208,4 +208,46 @@ describe('ChatPanel — 전송 실패 행 조치 (S15P11A704-400)', () => {
     await dismissBtn.trigger('click')
     expect(dismiss).toHaveBeenCalledWith('c1')
   })
+
+  it('뮤트 중이면 다시 시도 버튼이 비활성화된다(리뷰 1)', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true }]
+    live.muted = true
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const retryBtn = wrapper.findAll('button').find((b) => b.text() === '다시 시도')
+    if (!retryBtn) throw new Error('다시 시도 버튼을 찾지 못함')
+    expect((retryBtn.element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('닫기로 지운 프레임은 트림 스크롤 보정을 건너뛴다(리뷰 2)', async () => {
+    setAnchorSupport(false)
+    stubDynamicRowOffsets(20)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true }, msg('a'), msg('b')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    // 위로 읽는 중: 1000 - 100 - 300 = 600 ≥ 40 → 바닥 아님
+    const listEl = wrapper.get('.overflow-y-auto').element as HTMLElement
+    const st = { v: 100 }
+    Object.defineProperty(listEl, 'scrollTop', {
+      get: () => st.v,
+      set: (x: number) => {
+        st.v = x
+      },
+      configurable: true,
+    })
+    Object.defineProperty(listEl, 'scrollHeight', { get: () => 1000, configurable: true })
+    Object.defineProperty(listEl, 'clientHeight', { get: () => 300, configurable: true })
+
+    const dismissBtn = wrapper.findAll('button').find((b) => b.text() === '닫기')
+    if (!dismissBtn) throw new Error('닫기 버튼을 찾지 못함')
+    await dismissBtn.trigger('click')
+
+    expect(live.chat.map((m) => m.clientMessageId)).toEqual(['a', 'b']) // 실제 제거됨
+    expect(st.v).toBe(100) // 지운 행(20px) 보정 안 함 → scrollTop 그대로
+  })
 })
