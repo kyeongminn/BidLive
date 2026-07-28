@@ -5,6 +5,7 @@
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
+import { countLeadingRemoved } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
 const props = withDefaults(
@@ -115,10 +116,24 @@ let pinNextToBottom = false
 
 // chat 배열은 매 갱신마다 **새 참조로 교체**된다(handlers·sendChat). 상한(CHAT_KEEP) 도달 후엔 length가
 // 고정돼 length 기준 watch는 새 메시지를 놓친다(VibeOverlay.vue:22-23와 같은 함정) — 참조 변화를 본다.
+function keyOf(m: ChatMessage): string | number {
+  return m.clientMessageId ?? m.id
+}
 function tailKey(arr: ChatMessage[]): string | number | null {
   const last = arr[arr.length - 1]
-  return last ? (last.clientMessageId ?? last.id) : null
+  return last ? keyOf(last) : null
 }
+
+// 앞단 트림된 픽셀 높이를 옛 DOM에서 잰다(S15P11A704-392) — 잘린 첫 생존 항목의 offsetTop 차이 = 트림 영역 높이.
+// jsdom 등 레이아웃이 없으면 0이라 보정이 no-op이 된다(무해).
+function measureTrimmedPx(el: HTMLElement, removed: number): number {
+  if (removed <= 0) return 0
+  const firstChild = el.children[0] as HTMLElement | undefined
+  const firstSurvivor = el.children[removed] as HTMLElement | undefined
+  if (!firstChild || !firstSurvivor) return 0
+  return firstSurvivor.offsetTop - firstChild.offsetTop
+}
+
 watch(messages, async (next, prev) => {
   const el = listEl.value
   if (!el) return
@@ -133,12 +148,18 @@ watch(messages, async (next, prev) => {
   // clientMessageId가 보존돼 꼬리 키가 그대로라 0 — 내 메시지 승격을 새 메시지로 오인하지 않는다.
   const grew = next.length - prev.length
   const appended = grew > 0 ? grew : tailKey(next) !== tailKey(prev) ? 1 : 0
+  // 위로 읽는 중이면(바닥 아님) 앞단 트림 보정을 위해 트림 높이를 갱신 전 옛 DOM에서 먼저 잰다(S15P11A704-392).
+  const trimmedPx = wasNearBottom
+    ? 0
+    : measureTrimmedPx(el, countLeadingRemoved(prev.map(keyOf), next.map(keyOf)))
   await nextTick()
   if (wasNearBottom) {
     scrollToBottom()
     unreadCount.value = 0
-  } else if (appended > 0) {
-    unreadCount.value += appended
+  } else {
+    // 잘린 앞단만큼 시야가 위로 밀리므로 scrollTop을 그만큼 줄여 읽던 위치를 고정한다(바닥 추적 아님 — 아래 추가분은 무시).
+    if (trimmedPx > 0) el.scrollTop = Math.max(0, el.scrollTop - trimmedPx)
+    if (appended > 0) unreadCount.value += appended
   }
 })
 
@@ -233,7 +254,7 @@ function send() {
     <div class="relative flex min-h-0 flex-1 flex-col">
       <div
         ref="listEl"
-        class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3"
+        class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3 [overflow-anchor:none]"
         @scroll="onScroll"
       >
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
