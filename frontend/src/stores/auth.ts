@@ -415,7 +415,14 @@ export const useAuthStore = defineStore('auth', {
       inFlightRestore = (async () => {
         try {
           await refreshAccessToken()
-          const profile = await getMyProfile()
+          // 프로필과 약관은 **서로 독립**이다 — 둘 다 위에서 받은 토큰만 있으면 되고,
+          // `seedAgreementsFromTerms`도 `terms`·`agreements`만 건드린다.
+          // 직렬로 두면 왕복이 하나 더 늘어 첫 내비게이션이 그만큼 늦어진다.
+          //
+          // 온보딩 게이트가 필수 약관 미동의도 보므로 **약관도 있어야 판정이 선다.**
+          // `loadTerms`는 실패를 내부에서 삼키므로(→ `termsError`) 여기서 reject하는 건
+          // 프로필 쪽뿐이다 — 예전과 같은 실패 경로다.
+          const [profile] = await Promise.all([getMyProfile(), this.loadTerms()])
           this.user = {
             id: Number(profile.memberId),
             nickname: profile.nickname,
@@ -423,8 +430,6 @@ export const useAuthStore = defineStore('auth', {
             status: profile.status,
             withdrawnAt: null,
           }
-          // 온보딩 게이트가 필수 약관 미동의도 보므로 목록이 있어야 판정이 선다
-          await this.loadTerms()
         } catch {
           // 비로그인 방문자의 정상 경로다 — 상태를 건드리지 않는다
         } finally {

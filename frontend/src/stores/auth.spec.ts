@@ -3,6 +3,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from './auth'
 import { useWalletStore } from './wallet'
 import * as authApi from '@/shared/api/auth'
+import * as httpApi from '@/shared/api/http'
+import * as membersApi from '@/shared/api/members'
+import * as termsApi from '@/shared/api/terms'
+import * as mockApi from '@/shared/api/mock'
 import { getAccessToken, reportAuthFailure, setAccessToken } from '@/shared/api/authToken'
 import type { AuthMemberSummary } from '@/shared/api/auth'
 
@@ -157,6 +161,56 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
 
     expect(first).toBe(true)
     expect(auth.sessionRestored).toBe(true)
+  })
+
+  it('프로필과 약관을 동시에 받는다 — 직렬이면 왕복이 하나 더 늘어난다', async () => {
+    // 회귀해도 화면은 멀쩡하고 첫 내비게이션이 느려질 뿐이라 눈으로 못 잡는다.
+    // 둘은 서로 독립이고 refresh가 준 토큰만 있으면 된다.
+    //
+    // 판정은 **호출 순서**로 한다. 병렬이면 약관 조회가 먼저 출발하고 프로필이 나중에 끝나
+    // `['terms', 'profile']`이 되지만, 직렬이면 프로필이 끝난 **뒤에야** 약관이 출발한다.
+    vi.spyOn(mockApi, 'isMockApi').mockReturnValue(false)
+    vi.spyOn(httpApi, 'refreshAccessToken').mockResolvedValue('token')
+
+    const order: string[] = []
+    vi.spyOn(termsApi, 'getTerms').mockImplementation(async () => {
+      order.push('terms')
+      return []
+    })
+    vi.spyOn(membersApi, 'getMyProfile').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+      order.push('profile')
+      return {
+        memberId: 25,
+        nickname: '준호',
+        status: 'ACTIVE',
+        role: 'USER',
+      } as Awaited<ReturnType<typeof membersApi.getMyProfile>>
+    })
+
+    const auth = useAuthStore()
+    await auth.restoreSession()
+
+    expect(order).toEqual(['terms', 'profile'])
+    expect(auth.user?.nickname).toBe('준호')
+  })
+
+  it('약관 조회가 실패해도 세션은 복원된다 — loadTerms는 실패를 삼킨다', async () => {
+    vi.spyOn(mockApi, 'isMockApi').mockReturnValue(false)
+    vi.spyOn(httpApi, 'refreshAccessToken').mockResolvedValue('token')
+    vi.spyOn(termsApi, 'getTerms').mockRejectedValue(new Error('boom'))
+    vi.spyOn(membersApi, 'getMyProfile').mockResolvedValue({
+      memberId: 25,
+      nickname: '준호',
+      status: 'ACTIVE',
+      role: 'USER',
+    } as Awaited<ReturnType<typeof membersApi.getMyProfile>>)
+
+    const auth = useAuthStore()
+    await auth.restoreSession()
+
+    expect(auth.isLoggedIn).toBe(true)
+    expect(auth.termsError).not.toBeNull()
   })
 
   it('겹쳐 불러도 같은 프라미스를 공유한다 — 판정 전에 두 번째 이동이 들어온다', async () => {
