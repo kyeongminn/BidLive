@@ -46,4 +46,18 @@ describe('formatLedgerTime', () => {
   it('일주일 안쪽은 "N일 전"으로 줄인다', () => {
     expect(formatLedgerTime(new Date('2026-07-24T10:00:00').getTime(), now)).toBe('3일 전')
   })
+
+  // 서버는 ISO 문자열을 준다(`PointLedgerEntry.createdAt`). 목은 epoch ms라 둘 다 받아야 한다.
+  it('ISO 문자열도 epoch와 같게 읽는다', () => {
+    const iso = new Date('2026-07-27T09:05:00').toISOString()
+    expect(formatLedgerTime(iso, now)).toBe('오늘 09:05')
+    expect(formatLedgerTime(iso, now)).toBe(
+      formatLedgerTime(new Date('2026-07-27T09:05:00').getTime(), now),
+    )
+  })
+
+  it('파싱할 수 없으면 빈 문자열 — `Invalid Date`가 렌더되지 않게', () => {
+    expect(formatLedgerTime('어제', now)).toBe('')
+    expect(formatLedgerTime(Number.NaN, now)).toBe('')
+  })
 })
