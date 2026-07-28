@@ -4,9 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
 import ChatPanel from './ChatPanel.vue'
 
-// 앞단 트림 스크롤 보정(S15P11A704-392)의 실제 효과 검증. jsdom은 레이아웃을 계산하지 않으므로
-// offsetTop·scrollHeight·clientHeight·scrollTop을 스텁해 "위로 읽는 중 앞단이 잘리면 잘린 높이만큼
-// scrollTop이 줄어드는가"를 결정론적으로 확인한다(브라우저 없이 커버 못 하던 부분).
+// 앞단 트림 스크롤 보정(S15P11A704-392) — 피처 감지 두 경로를 검증한다.
+// jsdom은 레이아웃을 계산하지 않으므로 offsetTop·scrollHeight·clientHeight·scrollTop을 스텁한다.
 
 function msg(key: string): ChatMessage {
   return {
@@ -21,7 +20,12 @@ function msg(key: string): ChatMessage {
   }
 }
 
-// 열의 각 행 offsetTop을 인덱스*rowH로, 컨테이너 geometry를 스텁한다. scrollTop은 backing 변수로 읽기/쓰기.
+// overflow-anchor 지원 여부 강제 — ChatPanel이 setup에서 CSS.supports를 읽으므로 mount 전에 stub한다.
+function setAnchorSupport(supported: boolean) {
+  vi.stubGlobal('CSS', { supports: () => supported })
+}
+
+// 각 행 offsetTop을 인덱스*rowHeight로, 컨테이너 geometry를 스텁한다. scrollTop은 backing 변수로 읽기/쓰기.
 function stubGeometry(
   wrapper: VueWrapper,
   opts: { rowHeight: number; scrollTop: number; scrollHeight: number; clientHeight: number },
@@ -53,56 +57,46 @@ function stubGeometry(
   return state
 }
 
-let live: ReturnType<typeof useLiveStore>
+// 위로 읽는 중(바닥 아님) geometry로 마운트하고, 앞(a) 잘리고 뒤(d) 추가되는 상한 트림을 재현한다.
+async function mountAndTrim(supported: boolean, scrollTop: number) {
+  setAnchorSupport(supported)
+  const live = useLiveStore()
+  live.chat = [msg('a'), msg('b'), msg('c')]
+  const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+  await flushPromises()
+  const geo = stubGeometry(wrapper, {
+    rowHeight: 20,
+    scrollTop,
+    scrollHeight: 1000,
+    clientHeight: 300,
+  })
+  live.chat = [msg('b'), msg('c'), msg('d')]
+  await flushPromises()
+  return geo
+}
 
-beforeEach(() => {
-  setActivePinia(createPinia())
-  live = useLiveStore()
-})
-
+beforeEach(() => setActivePinia(createPinia()))
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
 describe('ChatPanel — 앞단 트림 스크롤 보정 (S15P11A704-392)', () => {
-  it('위로 읽는 중 앞단이 1건 잘리면 잘린 높이만큼 scrollTop을 줄여 읽던 위치를 고정한다', async () => {
-    live.chat = [msg('a'), msg('b'), msg('c')]
-    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
-    await flushPromises()
-
-    // 위로 읽는 중: scrollHeight1000 - scrollTop500 - clientHeight300 = 200 ≥ 40 → 바닥 아님
-    const geo = stubGeometry(wrapper, {
-      rowHeight: 20,
-      scrollTop: 500,
-      scrollHeight: 1000,
-      clientHeight: 300,
-    })
-
-    // 상한 트림 재현 — 앞(a) 잘리고 뒤(d) 추가
-    live.chat = [msg('b'), msg('c'), msg('d')]
-    await flushPromises()
-
-    // 잘린 a의 높이(첫 생존 b의 offsetTop 20 - a의 0)만큼 감소: 500 - 20 = 480
+  it('overflow-anchor 미지원(Safari): 위로 읽는 중 앞단 1건 트림 시 잘린 높이만큼 scrollTop을 줄인다', async () => {
+    // 1000 - 500 - 300 = 200 ≥ 40 → 바닥 아님. 잘린 a 높이(b.offsetTop 20 - a.offsetTop 0)만큼 감소.
+    const geo = await mountAndTrim(false, 500)
     expect(geo.scrollTop).toBe(480)
   })
 
-  it('바닥 근처에서 읽는 중이면 보정하지 않고 바닥으로 내려간다(기존 경로 불변)', async () => {
-    live.chat = [msg('a'), msg('b'), msg('c')]
-    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
-    await flushPromises()
+  it('overflow-anchor 지원(Chrome·FF): 네이티브 앵커링에 맡기고 수동 보정하지 않는다', async () => {
+    // 같은 상황이지만 지원 브라우저 → 수동 보정을 건너뛰어 scrollTop을 안 건드린다(멀쩡한 경로 무변경).
+    const geo = await mountAndTrim(true, 500)
+    expect(geo.scrollTop).toBe(500)
+  })
 
-    // 바닥 근처: 1000 - 990 - 300 < 40 (음수)
-    const geo = stubGeometry(wrapper, {
-      rowHeight: 20,
-      scrollTop: 990,
-      scrollHeight: 1000,
-      clientHeight: 300,
-    })
-
-    live.chat = [msg('b'), msg('c'), msg('d')]
-    await flushPromises()
-
-    // 보정(-20) 대신 scrollToBottom(=scrollHeight)로 간다
+  it('바닥 근처면 보정 대신 scrollToBottom (지원 여부 무관)', async () => {
+    // 1000 - 990 - 300 < 40 → 바닥 근처. 보정(-20)이 아니라 scrollToBottom(=scrollHeight).
+    const geo = await mountAndTrim(false, 990)
     expect(geo.scrollTop).toBe(1000)
   })
 })

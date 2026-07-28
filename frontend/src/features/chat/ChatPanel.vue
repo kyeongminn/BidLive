@@ -124,7 +124,14 @@ function tailKey(arr: ChatMessage[]): string | number | null {
   return last ? keyOf(last) : null
 }
 
-// 앞단 트림된 픽셀 높이를 옛 DOM에서 잰다(S15P11A704-392) — 잘린 첫 생존 항목의 offsetTop 차이 = 트림 영역 높이.
+// 브라우저가 overflow-anchor를 지원하면(Chrome·FF) 앞단 제거를 네이티브 스크롤 앵커링이 이미 보정하므로
+// 수동 보정을 하지 않는다(이중 보정 방지 + 멀쩡한 경로 무변경). 미지원(Safari)에서만 아래 수동 보정이 돈다(S15P11A704-392).
+const supportsScrollAnchor =
+  typeof CSS !== 'undefined' &&
+  typeof CSS.supports === 'function' &&
+  CSS.supports('overflow-anchor', 'auto')
+
+// 앞단 트림된 픽셀 높이를 옛 DOM에서 잰다 — 잘린 첫 생존 항목의 offsetTop 차이 = 트림 영역 높이.
 // 메시지 행만 [data-chat-row]로 집는다 — el.children 순서에 기대지 않아, 나중에 날짜 구분선·시스템 행이
 // 끼어도 엉뚱한 높이를 재지 않는다(리뷰 3). jsdom 등 레이아웃이 없으면 offsetTop이 0이라 보정이 no-op(무해).
 function measureTrimmedPx(el: HTMLElement, removed: number): number {
@@ -150,10 +157,11 @@ watch(messages, async (next, prev) => {
   // clientMessageId가 보존돼 꼬리 키가 그대로라 0 — 내 메시지 승격을 새 메시지로 오인하지 않는다.
   const grew = next.length - prev.length
   const appended = grew > 0 ? grew : tailKey(next) !== tailKey(prev) ? 1 : 0
-  // 위로 읽는 중이면(바닥 아님) 앞단 트림 보정을 위해 트림 높이를 갱신 전 옛 DOM에서 먼저 잰다(S15P11A704-392).
-  const trimmedPx = wasNearBottom
-    ? 0
-    : measureTrimmedPx(el, countLeadingRemoved(prev.map(keyOf), next.map(keyOf)))
+  // 위로 읽는 중(바닥 아님)이고 네이티브 앵커링이 없을 때만, 앞단 트림 보정을 위해 트림 높이를 갱신 전 옛 DOM에서 잰다.
+  const trimmedPx =
+    wasNearBottom || supportsScrollAnchor
+      ? 0
+      : measureTrimmedPx(el, countLeadingRemoved(prev.map(keyOf), next.map(keyOf)))
   await nextTick()
   if (wasNearBottom) {
     scrollToBottom()
@@ -256,7 +264,7 @@ function send() {
     <div class="relative flex min-h-0 flex-1 flex-col">
       <div
         ref="listEl"
-        class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3 [overflow-anchor:none]"
+        class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3"
         @scroll="onScroll"
       >
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
