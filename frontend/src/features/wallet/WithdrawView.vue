@@ -4,9 +4,13 @@
 //
 // 슬라이스 6에서 `WithdrawModal.vue`를 이 라우트 화면으로 옮겼다(충전과 같은 이유 — 와이어프레임이 전체 화면).
 //
-// 이 화면은 **API 두 개를 같이 쓴다** (S15P11A704-387에서 배선).
-//   계좌 등록·변경: GET·PUT /members/me/settlement-account  (MEM-03)
-//   잔액 차감:      POST /members/me/wallets/trade/refunds  (PNT-01)
+// 이 화면은 최종적으로 **API 두 개**를 쓴다.
+//   계좌 등록·변경: GET·PUT /members/me/settlement-account  (MEM-03) — ✅ S15P11A704-387에서 배선
+//   잔액 차감:      POST /members/me/wallets/trade/refunds  (PNT-01) — ⚠️ **아직 스토어 목이다**
+//
+// 즉 지금 화면은 **계좌만 실 API고 차감은 목**이다. 지갑 스토어 전체가 아직 목 기반이라
+// (충전·원장도 같다) 출금만 떼어 붙이면 한 화면 안에서 잔액이 어긋난다 → S15P11A704-391에서 함께 전환한다.
+//
 // 이름이 "환불"인 이유는 실제 송금이 아니라 프로젝트 내 포인트 차감이기 때문이고,
 // 계좌는 그와 별개로 정산·출금 대상 정보다. 두 개를 한 화면이 쓰는 게 맞다.
 import { computed, onMounted, ref } from 'vue'

@@ -20,7 +20,12 @@
 import { http } from '@/shared/api/http'
 import { idempotent } from '@/shared/api/idempotency'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
-import { mockBettingLedger, mockTradeLedger, mockWallets } from '@/mocks/wallet'
+import {
+  mockBettingLedger,
+  mockSettlementAccount,
+  mockTradeLedger,
+  mockWallets,
+} from '@/mocks/wallet'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 import { toIsoDateTime } from '@/shared/api/types'
 
@@ -185,7 +190,9 @@ export async function chargeTradePoint(
 /**
  * PNT-01 거래 포인트 환불(= 화면상 "출금").
  * 홀드 금액은 대상이 아니라 `amount <= availableAmount`여야 한다.
- * ⚠️ 명세에는 **출금 계좌 개념이 없다** — 와이어프레임 `withdraw` 화면의 계좌 등록·변경과 어긋난다.
+ * 보낼 계좌는 이 API가 아니라 MEM-03 `settlement-account`가 들고 있다 — 둘을 한 화면이 함께 쓴다.
+ *
+ * ⚠️ **아직 호출부가 없다** — 출금 화면은 스토어 목(`withdrawTradePoint`)으로 차감한다 (S15P11A704-391).
  */
 export async function refundTradePoint(
   amount: number,
@@ -258,29 +265,26 @@ export interface SettlementAccountResponse {
   updatedAt: IsoDateTime
 }
 
-/** 목 전용 등록 계좌. 실 모드에서는 서버가 마스킹해 준다 */
-const mockAccount: { value: SettlementAccountResponse | null } = {
-  value: {
-    bankCode: '004',
-    bankName: 'KB국민은행',
-    maskedAccountNumber: '123-****-**234',
-    accountHolderName: '준호',
-    verified: false,
-    updatedAt: new Date().toISOString(),
-  },
+/**
+ * ⚠️ **조회 응답만 한 겹 감싸여 있다** — `{ "account": {...} }` 또는 `{ "account": null }`.
+ * 등록·변경(PUT)은 계좌 객체를 그대로 주는데 조회(GET)만 래퍼다. 명세가 그렇게 적혀 있다.
+ * 미등록을 404가 아니라 **`account: null`인 200으로** 표현하기 위한 형태로 보인다.
+ */
+interface SettlementAccountEnvelope {
+  account: SettlementAccountResponse | null
 }
 
 /**
  * MEM-03 정산 계좌 조회.
- * 아직 등록하지 않았으면 `null`을 돌려준다 — 화면은 "등록된 계좌 없음"으로 그린다.
+ * 등록된 계좌가 없으면 `null`이다 — 오류가 아니라 정상 200이므로 화면은 등록 UI를 연다.
  */
 export async function getSettlementAccount(): Promise<SettlementAccountResponse | null> {
   if (isMockApi()) {
     await mockDelay()
-    return mockAccount.value
+    return mockSettlementAccount.value
   }
-  const { data } = await http.get<SettlementAccountResponse>(WALLETS_PATH.settlementAccount)
-  return data
+  const { data } = await http.get<SettlementAccountEnvelope>(WALLETS_PATH.settlementAccount)
+  return data.account
 }
 
 /**
@@ -303,7 +307,7 @@ export async function putSettlementAccount(
       verified: false,
       updatedAt: new Date().toISOString(),
     }
-    mockAccount.value = next
+    mockSettlementAccount.value = next
     return next
   }
   const { data } = await http.put<SettlementAccountResponse>(
