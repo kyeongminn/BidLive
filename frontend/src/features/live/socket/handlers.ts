@@ -295,6 +295,8 @@ export function dispatchModeration(store: LiveStore, event: RawEvent): void {
     store.moderationWarning = {
       id: (store.moderationWarning?.id ?? 0) + 1,
       reason: data.reason,
+      // 최종 명세(414): message가 사용자 표시 문구다. 그대로 담고, 표시/폴백 분기는 ChatPanel이 한다.
+      message: data.message,
       // messageId는 지금 표시엔 안 쓰지만 버리지 않고 담는다(향후 대상 메시지 강조 등). 소켓 BIGINT 직렬화 방어로 Number 코어싱.
       messageId: data.messageId === null ? null : Number(data.messageId),
     }

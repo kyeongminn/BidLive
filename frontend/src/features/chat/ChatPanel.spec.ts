@@ -284,6 +284,40 @@ describe('ChatPanel — 검열 표시 (S15P11A704-413)', () => {
   })
 })
 
+describe('ChatPanel — 개인 검열 경고 토스트 (S15P11A704-414)', () => {
+  it('MODERATION_WARNING.message를 그대로 토스트로 표시하고 reason 코드는 노출하지 않는다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = {
+      id: 1,
+      reason: 'OFF_PLATFORM_TRADE',
+      message: '외부 거래 유도는 제한됩니다.',
+      messageId: 1,
+    }
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.') // 서버 표시 문구 그대로
+    expect(wrapper.text()).not.toContain('OFF_PLATFORM_TRADE') // 공개 enum(코드)은 미노출
+    wrapper.unmount()
+  })
+
+  it('message가 비면 안전한 폴백 문구로 대체한다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = { id: 1, reason: 'x', message: '', messageId: null }
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('검열 경고를 받았어요')
+    wrapper.unmount()
+  })
+})
+
 describe('ChatPanel — 과거 보관 상한 (S15P11A704-406)', () => {
   it('older 보관 상한 도달 시 「여기까지만」 안내를 띄운다(서버엔 더 있어 "처음이에요"와 구분)', async () => {
     setAnchorSupport(false)

@@ -226,16 +226,23 @@ export type ViewerCountEvent = SocketEvent<'VIEWER_COUNT', ViewerCountData>
 // ⚠️ 필드 미확정 — FE 가정
 // ─────────────────────────────────────────────────────────────
 
-/** MODERATION_WARNING — 검열 경고(개인 수신) */
+/** MODERATION_WARNING — 검열 경고(개인 수신, AI-05). 최종 명세 정합(S15P11A704-414) */
 export interface ModerationWarningData {
-  reason: string
+  /** 경고 대상 메시지 (⚠️ 명세는 ULID 문자열, 현재 number 코어싱 — 정합 S15P11A704-416) */
   messageId: Id | null
+  /** 공개 허용 enum(예: OFF_PLATFORM_TRADE). 사용자에게 표시하지 않고 로깅·분기용 */
+  reason: string
+  /** 사용자에게 표시할 문구(예: 「외부 거래 유도는 제한됩니다.」) — 화면에 그대로 노출 */
+  message: string
 }
 export type ModerationWarningEvent = SocketEvent<'MODERATION_WARNING', ModerationWarningData>
 
-/** CHAT_MUTED — 채팅 제한(개인 수신). amIMuted 스냅샷 필드와 대응(WS-03) */
+/** CHAT_MUTED — 채팅 제한(개인 수신, AI-05). amIMuted 스냅샷 필드와 대응(WS-03). 최종 명세 정합(S15P11A704-414) */
 export interface ChatMutedData {
-  reason: string
+  /** 대상 경매 — 현재 구독 방과 대조용 */
+  auctionId: Id
+  /** 뮤트 지속 시간(초). 표시는 mutedUntil(서버 절대시각) 우선이고, 이 값은 자체 계산에 쓰지 않는다(규칙 5) */
+  durationSeconds: number
   /** 제한 해제 시각 — 서버 값 기준으로 표시(자체 계산 금지, 규칙 5) */
   mutedUntil: IsoDateTime | null
 }

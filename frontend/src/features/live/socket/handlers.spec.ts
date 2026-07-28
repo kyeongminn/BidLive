@@ -171,7 +171,7 @@ describe('dispatchModeration', () => {
     const store = useLiveStore()
     dispatchModeration(store, {
       type: 'CHAT_MUTED',
-      data: { reason: 'PROFANITY', mutedUntil: '2026-01-01T00:05:00.000Z' },
+      data: { auctionId: 100, durationSeconds: 600, mutedUntil: '2026-01-01T00:05:00.000Z' },
     })
     expect(store.muted).toBe(true)
     expect(store.mutedUntil).toBe(toEpochMs('2026-01-01T00:05:00.000Z'))
@@ -181,13 +181,22 @@ describe('dispatchModeration', () => {
     const store = useLiveStore()
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
-      data: { reason: 'PROFANITY', messageId: 100 },
+      data: {
+        messageId: 100,
+        reason: 'OFF_PLATFORM_TRADE',
+        message: '외부 거래 유도는 제한됩니다.',
+      },
     })
     expect(store.moderationWarning?.id).toBe(1)
+    expect(store.moderationWarning?.message).toBe('외부 거래 유도는 제한됩니다.') // 표시 문구를 담는다(414)
 
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
-      data: { reason: 'PROFANITY', messageId: 101 },
+      data: {
+        messageId: 101,
+        reason: 'OFF_PLATFORM_TRADE',
+        message: '외부 거래 유도는 제한됩니다.',
+      },
     })
     expect(store.moderationWarning?.id).toBe(2) // 같은 reason이어도 id 증가
     expect(store.moderationWarning?.messageId).toBe(101)
@@ -199,7 +208,7 @@ describe('dispatchModeration', () => {
     const store = useLiveStore()
     dispatchModeration(store, {
       type: 'MODERATION_WARNING',
-      data: { reason: 'x', messageId: null },
+      data: { messageId: null, reason: 'x', message: '' },
     })
     expect(store.moderationWarning?.messageId).toBeNull()
   })

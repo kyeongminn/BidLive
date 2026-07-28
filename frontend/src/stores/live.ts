@@ -129,7 +129,10 @@ export function capChat(chat: ChatMessage[], keep = CHAT_KEEP): ChatMessage[] {
  */
 export interface ModerationWarning {
   id: number
+  /** 공개 enum(예: OFF_PLATFORM_TRADE) — 표시하지 않고 로깅·분기용 */
   reason: string
+  /** 사용자에게 표시할 문구(MODERATION_WARNING.message, S15P11A704-414). 없으면 ChatPanel이 폴백 문구로 대체 */
+  message: string
   /** 경고 대상 메시지 id — 지금은 표시에 안 쓰지만, 나중에 "해당 메시지 강조" 등을 위해 함께 담아 둔다. */
   messageId: number | null
 }
