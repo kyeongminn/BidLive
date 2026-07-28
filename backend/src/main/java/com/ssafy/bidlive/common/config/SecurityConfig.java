@@ -54,6 +54,7 @@ public class SecurityConfig {
 				.ignoringRequestMatchers(
 					"/api/v1/auth/oauth2/token",
 					"/api/v1/auth/refresh",
+					"/api/v1/auth/logout",
 					"/api/v1/auctions/*/bids"
 				)
 			)

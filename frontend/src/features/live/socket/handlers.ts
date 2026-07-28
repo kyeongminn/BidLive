@@ -9,7 +9,7 @@
 // 명세에 아직 없는 타입(BID-10 SETTLING 등)이 와도 크래시 없이 무시·로깅한다(§6-8).
 
 import type { useLiveStore } from '@/stores/live'
-import { CHAT_KEEP, MAX_EXTENSIONS, type ChatMessage } from '@/stores/live'
+import { capChat, MAX_EXTENSIONS, type ChatMessage } from '@/stores/live'
 import type { RealtimeState } from './realtimeState'
 import { toEpochMs } from '@/shared/api/types'
 import type {
@@ -42,7 +42,7 @@ interface RawEvent {
 
 /** vibe 피드는 최근 N개만 유지한다 — 화면이 길게 붙들지 않도록(디자인: 좌하단 연출) */
 const VIBE_KEEP = 8
-// 채팅 버퍼 상한(CHAT_KEEP)은 stores/live.ts가 소유·export한다 — sendChat 낙관 추가와 상한을 공유하기 위함.
+// 채팅 버퍼 상한(capChat/CHAT_KEEP)은 stores/live.ts가 소유·export한다 — sendChat 낙관 추가와 상한을 공유하기 위함.
 
 // ─────────────────────────────────────────────────────────────
 // 메인 토픽  /topic/auctions/{auctionId}
@@ -178,7 +178,8 @@ function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
       return
     }
   }
-  store.chat = [...store.chat, toChatMessage(data)].slice(-CHAT_KEEP)
+  // 상한 적용은 capChat — 낙관 행(pending/failed)은 밀려나지 않게 예외 처리한다(S15P11A704-399).
+  store.chat = capChat([...store.chat, toChatMessage(data)])
 }
 // ⚠️ moderationStatus 갱신 한계 (S15P11A704-303 리뷰): 위 승격은 **내 메시지의 에코**(clientMessageId 매칭)에만
 // 일어난다. 남이 보낸 메시지는 최초 브로드캐스트에 실린 값이 화면상 최종값이라, 나중에 AI가 FLAGGED/BLOCKED로

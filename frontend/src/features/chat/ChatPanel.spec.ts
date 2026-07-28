@@ -88,6 +88,25 @@ describe('ChatPanel — 앞단 트림 스크롤 보정 (S15P11A704-392)', () => 
     expect(geo.scrollTop).toBe(480)
   })
 
+  it('미지원 + 낙관 행이 맨 앞: 중간 확정 메시지가 사라져도(capChat 399) 그 높이만큼 보정한다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('f'), msg('c1'), msg('c2')] // f = 앞에 눌러앉은 낙관 행 자리(키만 중요)
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    const geo = stubGeometry(wrapper, {
+      rowHeight: 20,
+      scrollTop: 500,
+      scrollHeight: 1000,
+      clientHeight: 300,
+    })
+    // capChat이 f를 건너뛰고 중간 확정 c1(index 1)을 버린 결과 — next[0]은 여전히 f라 앞단 연속 판정으론 0이 나오는 케이스
+    live.chat = [msg('f'), msg('c2'), msg('d')]
+    await flushPromises()
+    // c1이 차지하던 높이(row[2].offsetTop 40 - row[1] 20 = 20)만큼 감소 → 시야 고정
+    expect(geo.scrollTop).toBe(480)
+  })
+
   it('overflow-anchor 지원(Chrome·FF): 네이티브 앵커링에 맡기고 수동 보정하지 않는다', async () => {
     // 같은 상황이지만 지원 브라우저 → 수동 보정을 건너뛰어 scrollTop을 안 건드린다(멀쩡한 경로 무변경).
     const geo = await mountAndTrim(true, 500)

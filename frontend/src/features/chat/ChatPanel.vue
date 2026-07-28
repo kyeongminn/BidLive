@@ -5,7 +5,7 @@
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
-import { countLeadingRemoved } from './chatScroll'
+import { removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
 const props = withDefaults(
@@ -131,16 +131,22 @@ const supportsScrollAnchor =
   typeof CSS.supports === 'function' &&
   CSS.supports('overflow-anchor', 'auto')
 
-// 앞단 트림된 픽셀 높이를 옛 DOM에서 잰다 — 잘린 첫 생존 항목의 offsetTop 차이 = 트림 영역 높이.
-// 메시지 행만 [data-chat-row]로 집는다 — el.children 순서에 기대지 않아, 나중에 날짜 구분선·시스템 행이
-// 끼어도 엉뚱한 높이를 재지 않는다(리뷰 3). jsdom 등 레이아웃이 없으면 offsetTop이 0이라 보정이 no-op(무해).
-function measureTrimmedPx(el: HTMLElement, removed: number): number {
-  if (removed <= 0) return 0
+// 사라진 행들이 차지하던 픽셀 높이를 옛 DOM에서 합산한다(S15P11A704-392, 399). 각 제거 행의 세로 점유는
+// 「다음 행의 offsetTop − 이 행의 offsetTop」(자기 높이 + 뒤 간격)이라, 제거가 중간·불연속이어도 정확하다.
+// 메시지 행만 [data-chat-row]로 집는다 — el.children 순서에 기대지 않아 날짜 구분선·시스템 행이 껴도 안전(리뷰 3).
+// jsdom 등 레이아웃이 없으면 offsetTop이 0이라 보정이 no-op(무해).
+function measureRemovedPx(el: HTMLElement, indices: number[]): number {
+  if (indices.length === 0) return 0
   const rows = el.querySelectorAll<HTMLElement>('[data-chat-row]')
-  const firstRow = rows[0]
-  const firstSurvivor = rows[removed]
-  if (!firstRow || !firstSurvivor) return 0
-  return firstSurvivor.offsetTop - firstRow.offsetTop
+  let sum = 0
+  for (const i of indices) {
+    const row = rows[i]
+    if (!row) continue
+    const nextRow = rows[i + 1]
+    const bottom = nextRow ? nextRow.offsetTop : el.scrollHeight
+    sum += bottom - row.offsetTop
+  }
+  return sum
 }
 
 watch(messages, async (next, prev) => {
@@ -157,11 +163,11 @@ watch(messages, async (next, prev) => {
   // clientMessageId가 보존돼 꼬리 키가 그대로라 0 — 내 메시지 승격을 새 메시지로 오인하지 않는다.
   const grew = next.length - prev.length
   const appended = grew > 0 ? grew : tailKey(next) !== tailKey(prev) ? 1 : 0
-  // 위로 읽는 중(바닥 아님)이고 네이티브 앵커링이 없을 때만, 앞단 트림 보정을 위해 트림 높이를 갱신 전 옛 DOM에서 잰다.
+  // 위로 읽는 중(바닥 아님)이고 네이티브 앵커링이 없을 때만, 사라진 행 높이를 갱신 전 옛 DOM에서 잰다.
   const trimmedPx =
     wasNearBottom || supportsScrollAnchor
       ? 0
-      : measureTrimmedPx(el, countLeadingRemoved(prev.map(keyOf), next.map(keyOf)))
+      : measureRemovedPx(el, removedRowIndices(prev.map(keyOf), next.map(keyOf)))
   await nextTick()
   if (wasNearBottom) {
     scrollToBottom()

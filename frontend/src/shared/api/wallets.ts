@@ -167,14 +167,13 @@ export async function chargeTradePoint(
 ): Promise<TradeChargeResponse> {
   if (isMockApi()) {
     await mockDelay(300)
-    const trade = mockWalletBalance('TRADE')
-    const balance = trade.balance + amount
+    const balance = applyMockTradeChange(amount, 'CHARGE', '포인트 충전 · 테스트 결제')
     return {
       walletType: 'TRADE',
       chargedAmount: amount,
-      balance,
-      heldAmount: trade.heldAmount,
-      availableAmount: balance - trade.heldAmount,
+      balance: balance.balance,
+      heldAmount: balance.heldAmount,
+      availableAmount: balance.availableAmount,
       ledgerId: Date.now() % 100_000,
       chargedAt: new Date().toISOString(),
     }
@@ -200,14 +199,19 @@ export async function refundTradePoint(
 ): Promise<TradeRefundResponse> {
   if (isMockApi()) {
     await mockDelay(300)
-    const trade = mockWalletBalance('TRADE')
-    const balance = Math.max(trade.heldAmount, trade.balance - amount)
+    // 보류분은 대상이 아니다 — 가용 잔액을 넘겨 깎지 않는다 (서버도 같은 제약)
+    const available = mockWalletBalance('TRADE').availableAmount
+    const balance = applyMockTradeChange(
+      -Math.min(amount, available),
+      'REFUND',
+      '등록 계좌로 출금 · 테스트 송금',
+    )
     return {
       walletType: 'TRADE',
       refundedAmount: amount,
-      balance,
-      heldAmount: trade.heldAmount,
-      availableAmount: balance - trade.heldAmount,
+      balance: balance.balance,
+      heldAmount: balance.heldAmount,
+      availableAmount: balance.availableAmount,
       ledgerId: Date.now() % 100_000,
       refundedAt: new Date().toISOString(),
     }
@@ -324,16 +328,50 @@ export async function putSettlementAccount(
 //  돌아오면서 그 변환이 반대 방향이 돼 걷어냈다 — S15P11A704-387.)
 // 남는 차이는 `createdAt`뿐이다: 목은 상대 시각을 만들기 위해 epoch ms를 쓰고 서버는 ISO 8601이다.
 
+/**
+ * **쓰기가 남는 목 상태.** 정적 배열을 그대로 읽으면 충전·출금이 응답에만 반영되고
+ * 다음 조회에서 되돌아간다 — 화면을 옮기는 순간 방금 충전한 금액이 사라진다.
+ * 서버가 상태를 들고 있는 것을 흉내 내야 화면 동선(충전 → 지갑 복귀)이 실제와 같아진다.
+ * (`mockSettlementAccount`와 같은 이유. 실 연동 시 `isMockApi()` 분기와 함께 통째로 사라진다.)
+ */
+const mockWalletState = mockWallets.map((w) => ({ ...w }))
+const mockLedgerState = [...mockTradeLedger, ...mockBettingLedger].map((e) => ({ ...e }))
+
 function mockWalletBalance(walletType: WalletType): WalletBalance {
-  const wallet = mockWallets.find((w) => w.walletType === walletType)
+  const wallet = mockWalletState.find((w) => w.walletType === walletType)
   const availableAmount = wallet?.availableBalance ?? 0
   const heldAmount = wallet?.heldBalance ?? 0
   return { balance: availableAmount + heldAmount, heldAmount, availableAmount }
 }
 
+/** 목 지갑에 가용 잔액 증감을 적용하고 원장 행을 앞에 남긴다 */
+function applyMockTradeChange(
+  availableChange: number,
+  transactionType: PointTransactionType,
+  description: string,
+): WalletBalance {
+  const wallet = mockWalletState.find((w) => w.walletType === 'TRADE')
+  if (wallet) wallet.availableBalance += availableChange
+  const balance = mockWalletBalance('TRADE')
+  mockLedgerState.unshift({
+    id: Date.now(),
+    walletType: 'TRADE',
+    transactionType,
+    availableChange,
+    heldChange: 0,
+    availableBalanceAfter: balance.availableAmount,
+    heldBalanceAfter: balance.heldAmount,
+    createdAt: Date.now(),
+    description,
+    referenceType: 'PAYMENT',
+    referenceId: null,
+  })
+  return balance
+}
+
 /** 두 지갑 원장을 합쳐 `createdAt DESC, ledgerId DESC`로 정렬한다 (명세 조회 순서) */
 function mockLedgerEntries(): PointLedgerEntry[] {
-  return [...mockTradeLedger, ...mockBettingLedger]
+  return [...mockLedgerState]
     .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
     .map<PointLedgerEntry>(({ id, createdAt, ...rest }) => ({
       ...rest,

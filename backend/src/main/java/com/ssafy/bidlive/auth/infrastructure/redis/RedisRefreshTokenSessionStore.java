@@ -71,4 +71,9 @@ public class RedisRefreshTokenSessionStore implements RefreshTokenSessionStore {
 		);
 		return Long.valueOf(1L).equals(result);
 	}
+
+	@Override
+	public void delete(VerifiedRefreshToken token) {
+		redisTemplate.delete(RefreshTokenRedisKey.from(token));
+	}
 }

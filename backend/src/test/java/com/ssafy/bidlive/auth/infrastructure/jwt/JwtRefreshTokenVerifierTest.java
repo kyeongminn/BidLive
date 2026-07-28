@@ -83,6 +83,43 @@ class JwtRefreshTokenVerifierTest {
 	}
 
 	@Test
+	void identifiesExpiredRefreshTokenForLogout() {
+		Instant now = Instant.now();
+		String expiredToken = Jwts.builder()
+			.issuer(properties.issuer())
+			.subject("25")
+			.id("expired-id")
+			.issuedAt(Date.from(now.minus(Duration.ofHours(2))))
+			.expiration(Date.from(now.minus(Duration.ofHours(1))))
+			.claim("tokenType", "REFRESH")
+			.signWith(properties.signingKey(), Jwts.SIG.HS256)
+			.compact();
+
+		VerifiedRefreshToken identified = verifier.identify(expiredToken);
+
+		assertThat(identified).isEqualTo(
+			new VerifiedRefreshToken(25L, "expired-id")
+		);
+	}
+
+	@Test
+	void rejectsAccessTokenWhenIdentifyingForLogout() {
+		Member member = mock(Member.class);
+		when(member.getId()).thenReturn(25L);
+		when(member.getRole()).thenReturn(MemberRole.USER);
+		String accessToken = new JwtTokenProvider(properties)
+			.issue(member)
+			.accessToken();
+
+		assertThatThrownBy(() -> verifier.identify(accessToken))
+			.isInstanceOfSatisfying(
+				RefreshTokenVerificationException.class,
+				exception -> assertThat(exception.getReason())
+					.isEqualTo(RefreshTokenVerificationException.Reason.INVALID)
+			);
+	}
+
+	@Test
 	void rejectsTokenSignedWithDifferentKey() {
 		JwtProperties otherProperties = new JwtProperties(
 			"bidlive-test",

@@ -1,20 +1,28 @@
-// 채팅 스크롤 보정 헬퍼 (S15P11A704-392).
+// 채팅 스크롤 보정 헬퍼 (S15P11A704-392, 399).
 //
-// CHAT_KEEP 상한 트림은 항상 배열 **앞(오래된)**에서 일어난다(handlers.ts:181·stores/live.ts sendChat의 slice(-CHAT_KEEP)).
-// 위로 과거를 읽는 중 이 트림이 일어나면 시야 위쪽 높이가 줄어드는 만큼 화면이 위로 밀린다 — 읽던 위치를 잃는다.
-// 트림된 만큼 scrollTop을 줄여 보정하려면 "앞에서 몇 개가 사라졌는가"를 알아야 한다. 그 판정만 순수 함수로 뺀다
+// 채팅 상한(capChat)이 배열에서 오래된 행을 버릴 때, 위로 과거를 읽는 중이면 사라진 만큼 시야가 위로 밀린다.
+// 그만큼 scrollTop을 줄여 읽던 위치를 고정하려면 "어느 행들이 사라졌는가"를 알아야 한다. 그 판정만 순수 함수로 뺀다
 // (픽셀 측정·scrollTop 적용은 레이아웃이 필요해 ChatPanel의 브라우저 경로에 둔다).
+//
+// ⚠️ 초기엔 트림이 앞에서 연속으로만 일어난다고 봤지만(countLeadingRemoved), capChat(399)이 낙관 행(pending/failed)을
+// 건너뛰고 **그 뒤의 확정 메시지**를 버리면서 제거가 중간에서·불연속으로 일어날 수 있게 됐다 — 그래서 집합 차로 일반화한다.
 
 /**
- * 이전(prev) 대비 이번(next) 배열의 **앞에서** 몇 개가 잘려나갔는지 센다.
- * 트림은 앞에서만 일어나므로, next의 첫 키가 prev의 몇 번째였는지가 곧 트림 개수다.
- * next의 첫 키가 prev에 없으면(전면 교체·초기화 등) 판정 불가로 0을 준다(보정하지 않음).
+ * prev 대비 next에서 사라진 행들의 **prev 기준 인덱스**(오름차순)를 준다. 트림이 앞단 연속이 아니어도
+ * (capChat이 낙관 행을 건너뛰고 중간 확정 메시지를 버려도) 정확히 잡는다.
+ * prev 행이 하나도 안 살아남으면(전면 교체·재시드) 앵커 기준이 없어 판정 불가로 보고 빈 배열을 준다
+ * — 그러지 않으면 전체 높이만큼 빼 맨 위로 튄다(리뷰 nit). 현행 채팅 흐름엔 그런 경로가 없지만 안전망으로 둔다.
  */
-export function countLeadingRemoved(
+export function removedRowIndices(
   prevKeys: readonly (string | number)[],
   nextKeys: readonly (string | number)[],
-): number {
-  if (prevKeys.length === 0 || nextKeys.length === 0) return 0
-  const idx = prevKeys.indexOf(nextKeys[0])
-  return idx > 0 ? idx : 0
+): number[] {
+  if (prevKeys.length === 0 || nextKeys.length === 0) return []
+  const surviving = new Set(nextKeys)
+  const indices: number[] = []
+  prevKeys.forEach((key, i) => {
+    if (!surviving.has(key)) indices.push(i)
+  })
+  if (indices.length === prevKeys.length) return [] // 하나도 안 살아남음 = 전면 교체 → 보정 안 함
+  return indices
 }
