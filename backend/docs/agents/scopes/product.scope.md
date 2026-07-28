@@ -23,9 +23,9 @@
 
 | 기능 ID | Method | Path / Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
-| `AI-01` | `POST` | `/api/v1/ai/products/analyze` | 작성 중 | [AI 상품 자동 완성](../../api/product/ai-01-post-ai-products-analyze-e36776eb.md) |
-| `AI-02` | `POST` | `/api/v1/ai/price-recommendations` | 작성 중 | [하한가 추천](../../api/product/ai-02-post-ai-price-recommendations-12b776eb.md) |
-| `AI-04` | `POST` | `/api/v1/ai/products/inspect` | 미지정 | [AI 기반 상품 이미지·텍스트 검열](../../api/product/ai-04-post-ai-products-inspect-d62776eb.md) |
+| `AI-01` | `POST` | `/api/v1/ai/products/analyze` | 확정 | [AI 상품 자동 완성](../../api/product/ai-01-post-ai-products-analyze-e36776eb.md) |
+| `AI-02` | `POST` | `/api/v1/ai/price-recommendations` | 확정 | [하한가 추천](../../api/product/ai-02-post-ai-price-recommendations-12b776eb.md) |
+| `AI-04` | `POST` | `/api/v1/ai/products/inspect` | 확정 | [AI 기반 상품 이미지·텍스트 검열](../../api/product/ai-04-post-ai-products-inspect-d62776eb.md) |
 
 소유 목록에 있어도 상태가 `확정`이 아닌 계약은 확정된 것으로 가정해 구현하지 않는다.
 

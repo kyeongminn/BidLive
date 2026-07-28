@@ -12,7 +12,7 @@
 | Notion 도메인 | 경매 |
 | Method | `POST` |
 | Path / Destination | `/api/v1/admin/auctions/{auctionId}/force-end` |
-| 상태 | 검토 중 |
+| 상태 | 확정 |
 | 인증 | 필요 |
 | 공개 범위 | Admin |
 | 담당자 | 신희원 |

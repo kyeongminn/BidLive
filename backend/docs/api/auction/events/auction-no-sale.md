@@ -12,7 +12,7 @@
 | 연관 기능 ID | `BID-07` |
 | Destination | `/topic/auctions/{auctionId}` |
 | 수신 대상 | 경매방 전체 |
-| 상태 | 작성 중 |
+| 상태 | 확정 |
 | 우선순위 | High |
 | 발생 시점 | 유효 입찰이 없거나 낙찰 없이 경매가 종료되었을 때 |
 | data 필드 | reason, endedAt |

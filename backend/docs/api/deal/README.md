@@ -7,7 +7,7 @@
 | 기능 ID | Method | Path / Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
 | `DEAL-01` | `GET` | `/api/v1/members/me/deals` | 확정 | [내 거래 목록 조회](./deal-01-get-members-me-deals-4a7776eb.md) |
-| `DEAL-05` | `INTERNAL` | 내부 처리 | 검토 중 | [7일 자동 구매 확정 처리](./deal-05-internal-internal-a43776eb.md) |
+| `DEAL-05` | `INTERNAL` | 내부 처리 | 확정 | [7일 자동 구매 확정 처리](./deal-05-internal-internal-a43776eb.md) |
 | `DEAL-05` | `POST` | `/api/v1/deals/{dealId}/receipt-confirmation` | 확정 | [구매자 수령 확인](./deal-05-post-deals-by-dealid-receipt-confirmation-f26776eb.md) |
 | `DEAL-05` | `PATCH` | `/api/v1/deals/{dealId}/shipping-address` | 확정 | [배송지 입력](./deal-05-patch-deals-by-dealid-shipping-address-620776eb.md) |
 | `DEAL-05` | `POST` | `/api/v1/deals/{dealId}/shipment-confirmation` | 확정 | [판매자 발송 확인](./deal-05-post-deals-by-dealid-shipment-confirmation-255776eb.md) |
