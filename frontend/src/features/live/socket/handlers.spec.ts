@@ -1,0 +1,206 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { toEpochMs } from '@/shared/api/types'
+import { useLiveStore, type ChatMessage } from '@/stores/live'
+import {
+  applySnapshot,
+  dispatchChatTopic,
+  dispatchModeration,
+  dispatchQuestionTopic,
+} from './handlers'
+import type { RealtimeState } from './realtimeState'
+
+// 소켓 핸들러의 경계 로직(S15P11A704-374). 핸들러는 스토어 필드를 직접 갱신하므로 실제 Pinia 스토어로 검증한다.
+beforeEach(() => setActivePinia(createPinia()))
+
+function chatData(over: Record<string, unknown> = {}) {
+  return {
+    messageId: 100,
+    senderMemberId: 7,
+    senderNickname: '나',
+    content: '안녕',
+    isQuestion: false,
+    clientMessageId: null,
+    moderationStatus: null,
+    isDeleted: false,
+    createdAt: '2026-01-01T00:00:01.000Z',
+    ...over,
+  }
+}
+
+describe('dispatchChatTopic — CHAT_MESSAGE', () => {
+  it('내 낙관 행의 에코(같은 clientMessageId)는 중복 추가하지 않고 서버 값으로 교체한다', () => {
+    const store = useLiveStore()
+    const optimistic: ChatMessage = {
+      id: -1,
+      nickname: '나',
+      text: '안녕',
+      isQuestion: false,
+      clientMessageId: 'c1',
+      moderationStatus: null,
+      isDeleted: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      pending: true,
+    }
+    store.chat = [optimistic]
+
+    dispatchChatTopic(store, {
+      type: 'CHAT_MESSAGE',
+      data: chatData({ clientMessageId: 'c1', moderationStatus: 'PASSED' }),
+    })
+
+    expect(store.chat).toHaveLength(1) // 중복 추가 안 됨
+    expect(store.chat[0].id).toBe(100) // 서버 messageId로 승격
+    expect(store.chat[0].moderationStatus).toBe('PASSED') // 서버 판정 반영
+    expect(store.chat[0].pending).toBeUndefined() // 통째 교체라 pending 해제
+  })
+
+  it('남이 보낸 메시지(내 clientMessageId 아님)는 목록에 추가된다', () => {
+    const store = useLiveStore()
+    store.chat = []
+
+    dispatchChatTopic(store, {
+      type: 'CHAT_MESSAGE',
+      data: chatData({ messageId: 200, senderNickname: '남', clientMessageId: null }),
+    })
+
+    expect(store.chat).toHaveLength(1)
+    expect(store.chat[0].id).toBe(200)
+    expect(store.chat[0].nickname).toBe('남')
+  })
+})
+
+describe('dispatchQuestionTopic', () => {
+  it('QUESTION_ADDED — 큐에 추가하고 questionId를 String으로 정규화한다', () => {
+    const store = useLiveStore()
+    store.questions = []
+
+    dispatchQuestionTopic(store, {
+      type: 'QUESTION_ADDED',
+      data: { questionId: 42, messageId: 100, senderNickname: '질문자', content: '언제 시작?' },
+    })
+
+    expect(store.questions).toHaveLength(1)
+    expect(store.questions[0].questionId).toBe('42') // number → String
+    expect(store.questions[0].nickname).toBe('질문자')
+  })
+
+  it('QUESTION_ADDED — 같은 questionId 재수신은 중복 추가하지 않는다(재접속·에코·REST 시드 겹침)', () => {
+    const store = useLiveStore()
+    store.questions = [{ questionId: '42', nickname: '질문자', content: '언제 시작?' }]
+
+    dispatchQuestionTopic(store, {
+      type: 'QUESTION_ADDED',
+      data: { questionId: 42, messageId: 100, senderNickname: '질문자', content: '언제 시작?' },
+    })
+
+    expect(store.questions).toHaveLength(1)
+  })
+
+  it('QUESTION_REMOVED — 해당 질문만 큐에서 제거한다', () => {
+    const store = useLiveStore()
+    store.questions = [
+      { questionId: '42', nickname: 'a', content: 'x' },
+      { questionId: '43', nickname: 'b', content: 'y' },
+    ]
+
+    dispatchQuestionTopic(store, { type: 'QUESTION_REMOVED', data: { questionId: 42 } })
+
+    expect(store.questions.map((q) => q.questionId)).toEqual(['43'])
+  })
+})
+
+function snapshot(over: Partial<RealtimeState> = {}): RealtimeState {
+  return {
+    stateVersion: 5,
+    auctionStatus: 'LIVE',
+    endAt: '2026-01-01T00:10:00.000Z',
+    remainingSeconds: 600,
+    extendCount: 1,
+    bidCount: 3,
+    bidParticipantCount: 2,
+    viewerCount: 10,
+    myBidAmount: null,
+    myParticipationType: 'NONE',
+    pinnedNotice: null,
+    amIMuted: false,
+    mutedUntil: null,
+    ...over,
+  }
+}
+
+describe('applySnapshot', () => {
+  it('남은 연장 횟수를 상한(MAX_EXTENSIONS=3)에서 유도한다(스냅샷은 사용 횟수만 준다)', () => {
+    const store = useLiveStore()
+    applySnapshot(store, snapshot({ extendCount: 1 }))
+    expect(store.extensionCount).toBe(1)
+    expect(store.remainingExtensions).toBe(2) // 3 - 1
+  })
+
+  it('extendCount가 상한을 넘어도 남은 횟수는 0으로 클램프한다', () => {
+    const store = useLiveStore()
+    applySnapshot(store, snapshot({ extendCount: 5 }))
+    expect(store.remainingExtensions).toBe(0)
+  })
+
+  it('뮤트가 아니면 스냅샷에 시각이 있어도 mutedUntil을 null로 정리한다(이전 세션 잔존 방지)', () => {
+    const store = useLiveStore()
+    store.mutedUntil = 999 // 잔존값
+    applySnapshot(store, snapshot({ amIMuted: false, mutedUntil: '2026-01-01T00:05:00.000Z' }))
+    expect(store.muted).toBe(false)
+    expect(store.mutedUntil).toBeNull()
+  })
+
+  it('뮤트면 스냅샷 해제 시각을 복원한다', () => {
+    const store = useLiveStore()
+    applySnapshot(store, snapshot({ amIMuted: true, mutedUntil: '2026-01-01T00:05:00.000Z' }))
+    expect(store.muted).toBe(true)
+    expect(store.mutedUntil).toBe(toEpochMs('2026-01-01T00:05:00.000Z'))
+  })
+
+  it('뮤트지만 스냅샷에 해제 시각이 없으면 null(폴백 — 규칙 5, 시각 자체 계산 금지)', () => {
+    const store = useLiveStore()
+    applySnapshot(store, snapshot({ amIMuted: true, mutedUntil: null }))
+    expect(store.muted).toBe(true)
+    expect(store.mutedUntil).toBeNull()
+  })
+})
+
+describe('dispatchModeration', () => {
+  it('CHAT_MUTED — muted=true, 해제 시각을 서버값으로 설정한다', () => {
+    const store = useLiveStore()
+    dispatchModeration(store, {
+      type: 'CHAT_MUTED',
+      data: { reason: 'PROFANITY', mutedUntil: '2026-01-01T00:05:00.000Z' },
+    })
+    expect(store.muted).toBe(true)
+    expect(store.mutedUntil).toBe(toEpochMs('2026-01-01T00:05:00.000Z'))
+  })
+
+  it('MODERATION_WARNING — id를 증가시켜 같은 사유가 연달아 와도 화면이 다시 뜨게 한다', () => {
+    const store = useLiveStore()
+    dispatchModeration(store, {
+      type: 'MODERATION_WARNING',
+      data: { reason: 'PROFANITY', messageId: 100 },
+    })
+    expect(store.moderationWarning?.id).toBe(1)
+
+    dispatchModeration(store, {
+      type: 'MODERATION_WARNING',
+      data: { reason: 'PROFANITY', messageId: 101 },
+    })
+    expect(store.moderationWarning?.id).toBe(2) // 같은 reason이어도 id 증가
+    expect(store.moderationWarning?.messageId).toBe(101)
+    // MODERATION_WARNING은 입력을 잠그지 않는다(잠금은 CHAT_MUTED 담당)
+    expect(store.muted).toBe(false)
+  })
+
+  it('MODERATION_WARNING — messageId null은 null로 유지한다(Number 코어싱 안 함)', () => {
+    const store = useLiveStore()
+    dispatchModeration(store, {
+      type: 'MODERATION_WARNING',
+      data: { reason: 'x', messageId: null },
+    })
+    expect(store.moderationWarning?.messageId).toBeNull()
+  })
+})

@@ -44,3 +44,50 @@ describe('useLiveStore.markChatFailed', () => {
     expect(store.chat[0].failed).toBeUndefined()
   })
 })
+
+// CHAT-01·06 전송(S15P11A704-204). 낙관 반영·멱등키·가드를 스토어만으로 검증한다(전송 계층 미주입 = 목 모드).
+describe('useLiveStore.sendChat', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('내용을 trim해 낙관 행으로 추가하고 clientMessageId를 붙인다(목 모드는 pending=false)', () => {
+    const store = useLiveStore()
+    store.chat = []
+
+    store.sendChat('  하이  ')
+
+    expect(store.chat).toHaveLength(1)
+    expect(store.chat[0].text).toBe('하이') // 앞뒤 공백 제거
+    expect(store.chat[0].clientMessageId).toBeTruthy() // 멱등키 부여
+    expect(store.chat[0].pending).toBe(false) // chatPublish 미주입(전송 대상 서버 없음)
+  })
+
+  it('보낼 때마다 새 clientMessageId를 발급한다(멱등 단위 분리)', () => {
+    const store = useLiveStore()
+    store.chat = []
+
+    store.sendChat('첫째')
+    store.sendChat('둘째')
+
+    expect(store.chat).toHaveLength(2)
+    expect(store.chat[0].clientMessageId).not.toBe(store.chat[1].clientMessageId)
+  })
+
+  it('뮤트 중이면 전송하지 않는다(낙관 행도 안 올린다)', () => {
+    const store = useLiveStore()
+    store.chat = []
+    store.muted = true
+
+    store.sendChat('안녕')
+
+    expect(store.chat).toHaveLength(0)
+  })
+
+  it('공백만 있으면 전송하지 않는다', () => {
+    const store = useLiveStore()
+    store.chat = []
+
+    store.sendChat('   ')
+
+    expect(store.chat).toHaveLength(0)
+  })
+})
