@@ -13,5 +13,10 @@ public interface MemberPersistence {
 
 	Optional<Member> findByIdForUpdate(Long memberId);
 
-	boolean existsByNicknameIgnoreCaseAndIdNot(String nickname, Long memberId);
+	boolean existsByNormalizedNicknameAndIdNot(
+		String normalizedNickname,
+		Long memberId
+	);
+
+	Member saveProfile(Member member);
 }

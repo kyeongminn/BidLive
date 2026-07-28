@@ -20,6 +20,13 @@ public final class NicknamePolicy {
 		return nickname == null ? null : nickname.strip();
 	}
 
+	public static String normalizedKey(String nickname) {
+		String normalizedNickname = normalize(nickname);
+		return normalizedNickname == null
+			? null
+			: normalizedNickname.toLowerCase(Locale.ROOT);
+	}
+
 	public static boolean isValidFormat(String nickname) {
 		if (nickname == null || nickname.isBlank()) {
 			return false;
