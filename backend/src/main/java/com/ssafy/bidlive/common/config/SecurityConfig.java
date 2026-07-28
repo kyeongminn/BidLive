@@ -44,7 +44,8 @@ public class SecurityConfig {
 			.csrf(csrf -> csrf
 				.ignoringRequestMatchers(
 					"/api/v1/auth/oauth2/token",
-					"/api/v1/auth/refresh"
+					"/api/v1/auth/refresh",
+					"/api/v1/auth/logout"
 				)
 			)
 			.formLogin(AbstractHttpConfigurer::disable)

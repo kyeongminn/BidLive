@@ -30,20 +30,7 @@ public class JwtRefreshTokenVerifier implements RefreshTokenVerifier {
 	@Override
 	public VerifiedRefreshToken verify(String refreshToken) {
 		try {
-			Claims claims = Jwts.parser()
-				.verifyWith(properties.signingKey())
-				.requireIssuer(properties.issuer())
-				.require(TOKEN_TYPE_CLAIM, REFRESH_TOKEN_TYPE)
-				.build()
-				.parseSignedClaims(refreshToken)
-				.getPayload();
-
-			Long memberId = Long.valueOf(claims.getSubject());
-			String tokenId = claims.getId();
-			if (tokenId == null || !TOKEN_ID_PATTERN.matcher(tokenId).matches()) {
-				throw new IllegalArgumentException("Refresh token ID is invalid");
-			}
-			return new VerifiedRefreshToken(memberId, tokenId);
+			return toVerifiedToken(parseClaims(refreshToken));
 		} catch (ExpiredJwtException exception) {
 			throw new RefreshTokenVerificationException(
 				RefreshTokenVerificationException.Reason.EXPIRED,
@@ -55,5 +42,53 @@ public class JwtRefreshTokenVerifier implements RefreshTokenVerifier {
 				exception
 			);
 		}
+	}
+
+	@Override
+	public VerifiedRefreshToken identify(String refreshToken) {
+		try {
+			return toVerifiedToken(parseClaims(refreshToken));
+		} catch (ExpiredJwtException exception) {
+			try {
+				return toVerifiedToken(exception.getClaims());
+			} catch (IllegalArgumentException claimsException) {
+				throw invalid(claimsException);
+			}
+		} catch (JwtException | IllegalArgumentException exception) {
+			throw invalid(exception);
+		}
+	}
+
+	private Claims parseClaims(String refreshToken) {
+		return Jwts.parser()
+			.verifyWith(properties.signingKey())
+			.requireIssuer(properties.issuer())
+			.require(TOKEN_TYPE_CLAIM, REFRESH_TOKEN_TYPE)
+			.build()
+			.parseSignedClaims(refreshToken)
+			.getPayload();
+	}
+
+	private VerifiedRefreshToken toVerifiedToken(Claims claims) {
+		if (!properties.issuer().equals(claims.getIssuer())) {
+			throw new IllegalArgumentException("Refresh token issuer is invalid");
+		}
+		if (!REFRESH_TOKEN_TYPE.equals(claims.get(TOKEN_TYPE_CLAIM, String.class))) {
+			throw new IllegalArgumentException("Refresh token type is invalid");
+		}
+
+		Long memberId = Long.valueOf(claims.getSubject());
+		String tokenId = claims.getId();
+		if (tokenId == null || !TOKEN_ID_PATTERN.matcher(tokenId).matches()) {
+			throw new IllegalArgumentException("Refresh token ID is invalid");
+		}
+		return new VerifiedRefreshToken(memberId, tokenId);
+	}
+
+	private RefreshTokenVerificationException invalid(Throwable cause) {
+		return new RefreshTokenVerificationException(
+			RefreshTokenVerificationException.Reason.INVALID,
+			cause
+		);
 	}
 }

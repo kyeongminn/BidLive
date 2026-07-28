@@ -13,4 +13,6 @@ public interface RefreshTokenSessionStore {
 		VerifiedRefreshToken replacementToken,
 		Duration replacementTtl
 	);
+
+	void delete(VerifiedRefreshToken token);
 }

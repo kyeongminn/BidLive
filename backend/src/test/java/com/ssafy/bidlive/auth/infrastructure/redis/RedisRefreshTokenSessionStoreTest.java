@@ -113,4 +113,15 @@ class RedisRefreshTokenSessionStoreTest {
 		assertThat(rotated).isFalse();
 		verifyNoInteractions(valueOperations);
 	}
+
+	@Test
+	void deletesSessionByStandardKeyEvenWhenSessionMayAlreadyBeAbsent() {
+		VerifiedRefreshToken token = new VerifiedRefreshToken(42L, "token-id");
+
+		store.delete(token);
+
+		verify(redisTemplate).delete(
+			"bidlive:auth:{42}:refresh-token:token-id"
+		);
+	}
 }
