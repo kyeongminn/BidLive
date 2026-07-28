@@ -354,11 +354,12 @@ function send() {
           <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
           <!-- content는 서버가 이미 마스킹해 보낸다(CHAT-03) — 그대로 렌더한다. -->
           <span class="text-dim">{{ m.text }}</span>
-          <!-- 가려진 필드가 있으면 중립 '검열됨' 힌트만 붙인다. 레드는 라이브·입찰 기능색이라 안 쓴다(규칙 1) -->
+          <!-- 가려진 필드가 있으면 중립 '검열됨' 힌트만 붙인다. 레드는 라이브·입찰 기능색이라 안 쓴다(규칙 1).
+             maskedFields는 content 외 다른 필드(닉네임 등)도 가릴 수 있어 문구는 특정 필드를 단정하지 않는다. -->
           <span
             v-if="isMasked(m)"
             class="bg-line/60 text-dim ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
-            title="약관 위반 표현이 가려졌어요"
+            title="약관에 따라 일부 내용이 가려졌어요"
             >검열됨</span
           >
           <!-- 전송 실패(S15P11A704-383·400) — 대기 큐 상한 초과로 폐기됨. 재입력 신호라 흐리게 안 하고
