@@ -8,7 +8,7 @@
 // 정본 대비 이탈은 `docs/superpowers/specs/2026-07-25-main-화면-design.md`에 근거를 남겼다.
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useRoomStore, type Room } from '@/stores/room'
+import { useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import { mockEndingSoon, mockHeroSlides } from '@/mocks/homeFeed'
 import HomeTicker from './HomeTicker.vue'
 import LiveHeroCarousel from './LiveHeroCarousel.vue'
@@ -28,8 +28,8 @@ onMounted(() => {
   if (!room.loaded) room.loadRooms()
 })
 
-function openRoom(target: Room) {
-  void router.push({ name: 'live', params: { id: String(target.id) } })
+function openRoom(target: AuctionRoomSummary) {
+  void router.push({ name: 'live', params: { id: String(target.auctionId) } })
 }
 </script>
 
@@ -79,7 +79,7 @@ function openRoom(target: Room) {
         </h2>
         <EndingSoonCard
           v-for="target in endingSoon"
-          :key="target.id"
+          :key="target.auctionId"
           :room="target"
           @select="openRoom"
         />

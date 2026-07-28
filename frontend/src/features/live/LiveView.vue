@@ -91,8 +91,8 @@ function goRoomList() {
 }
 
 // 방 정보 — 하한가(`auction_room.reserve_price`)는 입찰 검증의 1단계 기준값이다.
-const currentRoom = computed(() => room.rooms.find((r) => r.id === auctionId.value))
-const reservePrice = computed(() => currentRoom.value?.startPrice ?? 30_000)
+const currentRoom = computed(() => room.rooms.find((r) => r.auctionId === auctionId.value))
+const reservePrice = computed(() => currentRoom.value?.reservePrice ?? 30_000)
 const roomTitle = computed(
   () => currentRoom.value?.title ?? '기계식 키보드 커스텀 풀빌드 (게이트론 저소음 적축)',
 )

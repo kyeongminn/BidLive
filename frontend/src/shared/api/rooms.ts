@@ -423,27 +423,34 @@ export async function joinAuctionRoom(auctionId: Id): Promise<JoinAuctionRoomRes
 // 기존 화면 목 데이터(`src/mocks/rooms.ts`)를 명세 응답 모양으로 변환한다.
 // 실 연동 시 이 함수와 위쪽 `isMockApi()` 분기만 지우면 된다.
 
-const AUCTION_STATUS_BY_ROOM_STATE = {
+export const AUCTION_STATUS_BY_ROOM_STATE = {
   live: 'LIVE',
   waiting: 'WAITING',
   ended: 'ENDED',
 } as const
 
 function mockAuctionRoomSummaries(): AuctionRoomSummary[] {
-  return mockRooms.map((room) => ({
-    auctionId: room.id,
-    title: room.title,
-    thumbnailUrl: null,
-    categoryCode: categoryCodeByName(room.category),
-    sellerNickname: '판**',
-    reservePrice: room.startPrice,
-    bidCount: room.bidCount,
-    predictionParticipantCount: room.participantCount,
-    scheduledAt: room.startsAt === undefined ? null : toIsoDateTime(room.startsAt),
-    endAt: room.endsAt === undefined ? null : toIsoDateTime(room.endsAt),
-    soldPrice: room.soldPrice ?? null,
-    endedAt: room.endedAt === undefined ? null : toIsoDateTime(room.endedAt),
-    status: AUCTION_STATUS_BY_ROOM_STATE[room.state],
-    viewerCount: room.viewerCount,
-  }))
+  return mockRooms.map((room) => {
+    // 목 `Room.participantCount`는 상태에 따라 뜻이 다르다("live는 입찰 참여자, waiting은 대기 인원").
+    // 명세 응답에는 그 두 개념이 없고 `viewerCount`(접속 수)와 `predictionParticipantCount`뿐이라
+    // 여기서 갈라 넣는다 — 대기방 인원은 접속 수로, 예측 참여자는 라이브·종료에만.
+    const waiting = room.state === 'waiting'
+    return {
+      auctionId: room.id,
+      title: room.title,
+      thumbnailUrl: null,
+      categoryCode: categoryCodeByName(room.category),
+      sellerNickname: '판**',
+      reservePrice: room.startPrice,
+      bidCount: room.bidCount,
+      // 대기방은 아직 베팅을 못 받는다 (입찰·예측 모두 시작 후에 열린다)
+      predictionParticipantCount: waiting ? 0 : room.participantCount,
+      scheduledAt: room.startsAt === undefined ? null : toIsoDateTime(room.startsAt),
+      endAt: room.endsAt === undefined ? null : toIsoDateTime(room.endsAt),
+      soldPrice: room.soldPrice ?? null,
+      endedAt: room.endedAt === undefined ? null : toIsoDateTime(room.endedAt),
+      status: AUCTION_STATUS_BY_ROOM_STATE[room.state],
+      viewerCount: waiting ? room.participantCount : room.viewerCount,
+    }
+  })
 }

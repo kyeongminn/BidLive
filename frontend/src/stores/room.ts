@@ -1,8 +1,30 @@
 import { defineStore } from 'pinia'
-import { mockRooms, type Room, type RoomState } from '@/mocks/rooms'
-import { categoryNameByCode } from '@/mocks/categories'
+import type { RoomState } from '@/mocks/rooms'
+import {
+  AUCTION_STATUS_BY_ROOM_STATE,
+  ROOM_STATE_BY_AUCTION_STATUS,
+  getAuctionRooms,
+  type AuctionRoomSummary,
+} from '@/shared/api/rooms'
+import { toApiError } from '@/shared/api/errors'
+import { toIsoDateTime } from '@/shared/api/types'
 
-export type { Room, RoomState }
+export type { RoomState }
+export type { AuctionRoomSummary }
+
+/**
+ * 화면이 쓰는 방 상태는 소문자다(`?state=live` 딥링크가 정본이라 바꿀 수 없다).
+ * 서버는 대문자 `AuctionStatus`를 주므로 경계에서만 옮긴다.
+ */
+export const roomStateOf = (room: AuctionRoomSummary): RoomState =>
+  ROOM_STATE_BY_AUCTION_STATUS[room.status]
+
+/** 카운트다운·정렬용 epoch ms. 서버는 ISO를 주고 시각 계산은 절대 시각으로만 한다 (BID-05) */
+export function endAtMs(room: AuctionRoomSummary): number | undefined {
+  if (room.endAt === null) return undefined
+  const ms = Date.parse(room.endAt)
+  return Number.isNaN(ms) ? undefined : ms
+}
 
 /** product.condition_status — nullable + CHECK IN ('NEW','LIKE_NEW','USED','DAMAGED') */
 export type ConditionStatus = 'NEW' | 'LIKE_NEW' | 'USED' | 'DAMAGED'
@@ -57,28 +79,47 @@ export interface CreateRoomResult {
   startType: StartType
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0')
-
-// 예약 방 카드에 붙일 시작 예정 라벨 (서버는 시각을 주고 포맷은 FE가 한다 — docs/04 §4.1)
-function scheduledLabel(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
-}
+/** 목록 전체를 받을 때 따라갈 최대 페이지 수 (8건 × 12 = 96방). 런어웨이 방지용 상한이다 */
+const MAX_ROOM_PAGES = 12
 
 // 오너: FE1 (ROOM-01~07)
 export const useRoomStore = defineStore('room', {
   state: () => ({
-    rooms: [] as Room[],
+    rooms: [] as AuctionRoomSummary[],
     loaded: false,
+    loadError: null as string | null,
     creating: false,
   }),
   actions: {
-    // ROOM-02 방 목록 조회
-    loadRooms() {
-      // TODO: http.ts 경유 실API로 교체 (GET /rooms) — shared/api/http.ts의 axios 인스턴스만 사용
-      this.rooms = mockRooms
-      this.loaded = true
+    /**
+     * ROOM-02 방 목록 조회 (`GET /auction-rooms`).
+     *
+     * 필터 없이 **전부** 받아 화면에서 상태·카테고리로 거른다. 탭 라벨이 `진행중 4 · 대기 3 · 종료 2`처럼
+     * 상태별 개수를 보여주는데(와이어프레임 `livelist`), 서버가 총계를 주지 않아 세려면 다 갖고 있어야 한다.
+     *
+     * 그래서 커서를 끝까지 따라간다 — 응답이 **기본 8건 페이지**라 한 번만 부르면 9번째 방부터 잘린다.
+     * (실제로 종료 탭 카운트가 2→1로 줄어드는 걸로 드러났다.)
+     *
+     * ⚠️ 방이 늘면 이 방식은 무너진다. 무한 스크롤 + 서버 총계로 가는 게 맞고,
+     *    그건 목록 화면 전체 재설계라 별건이다 → S15P11A704-396.
+     */
+    async loadRooms() {
+      this.loadError = null
+      try {
+        const all: AuctionRoomSummary[] = []
+        let cursor: string | undefined
+        // 서버가 hasNext를 잘못 주는 경우에도 무한 루프에 빠지지 않게 상한을 둔다
+        for (let page = 0; page < MAX_ROOM_PAGES; page += 1) {
+          const result = await getAuctionRooms(cursor === undefined ? {} : { cursor })
+          all.push(...result.items)
+          if (!result.hasNext || result.nextCursor === null) break
+          cursor = result.nextCursor
+        }
+        this.rooms = all
+        this.loaded = true
+      } catch (error) {
+        this.loadError = toApiError(error).message
+      }
     },
 
     // ROOM-01 방 개설 (상품 등록 + 경매 조건)
@@ -88,25 +129,31 @@ export const useRoomStore = defineStore('room', {
       try {
         await new Promise((resolve) => setTimeout(resolve, 400))
 
-        if (!this.loaded) this.loadRooms()
+        if (!this.loaded) await this.loadRooms()
 
-        const roomId = this.rooms.reduce((max, r) => Math.max(max, r.id), 0) + 1
+        const roomId = this.rooms.reduce((max, r) => Math.max(max, Number(r.auctionId)), 0) + 1
         const immediate = payload.room.startType === 'IMMEDIATE'
 
         // 목 응답: 서버가 만들어 줄 방을 목록 앞에 끼워 넣어 개설 직후 화면에서 보이게 한다.
-        // 진행 시간은 서버가 ends_at(절대 시각)으로 확정하며, 여기서는 목 값일 뿐이다 (BID-05).
-        const created: Room = {
-          id: roomId,
+        // 진행 시간은 서버가 endAt(절대 시각)으로 확정하며, 여기서는 목 값일 뿐이다 (BID-05).
+        const created: AuctionRoomSummary = {
+          auctionId: roomId,
           title: payload.product.title,
-          category: categoryNameByCode(payload.product.categoryCode),
-          state: immediate ? 'live' : 'waiting',
-          startPrice: payload.room.reservePrice,
+          thumbnailUrl: null,
+          categoryCode: payload.product.categoryCode,
+          sellerNickname: '나',
+          reservePrice: payload.room.reservePrice,
           bidCount: 0,
-          participantCount: 0,
+          predictionParticipantCount: 0,
+          scheduledAt: payload.room.scheduledAt,
+          endAt: immediate
+            ? toIsoDateTime(Date.now() + payload.room.durationMinutes * 60_000)
+            : null,
+          // 개설 직후에는 종료 결과가 없다
+          soldPrice: null,
+          endedAt: null,
+          status: AUCTION_STATUS_BY_ROOM_STATE[immediate ? 'live' : 'waiting'],
           viewerCount: 0,
-          ...(immediate
-            ? { endsAt: Date.now() + payload.room.durationMinutes * 60_000 }
-            : { startsAtLabel: scheduledLabel(payload.room.scheduledAt ?? '') }),
         }
         this.rooms = [created, ...this.rooms]
 
