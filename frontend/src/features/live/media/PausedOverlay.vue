@@ -8,13 +8,20 @@
 // 스테이지는 다크라 on-dark 토큰만 쓴다. 일시정지는 경고 성격이라 레드(규칙 1의 라이브·입찰 기능색)를 쓰지 않고
 // 중립 톤으로 표시한다(LiveStage 경고 오버레이와 같은 결).
 //
-// 유예 시간(graceEndAt) 카운트다운은 스토어에 해당 필드가 없어(state 시그니처 추가는 FE1 합의 대상, 규칙 4)
-// 이번 범위에선 제외한다 — 후속에서 서버 권위 타이머(endsAt+serverOffset 방식, 규칙 5)로 붙인다.
+// 유예 시간(graceEndAt) 카운트다운 (S15P11A704-410) — 서버 권위 타이머(useCountdown, endsAt+serverOffset 방식, 규칙 5)로
+// 남은 유예를 표시한다. graceEndAt(AUCTION_PAUSED, ⚠️ BE '예정'·계약 확정은 411)·serverOffset 미수신이면 null → 폴백 문구.
 import { computed } from 'vue'
 import { useLiveStore } from '@/stores/live'
+import { useCountdown } from '@/shared/lib/useCountdown'
 
 const live = useLiveStore()
 const paused = computed(() => live.auctionStatus === 'PAUSED')
+
+const { remainingMs, display } = useCountdown(() => live.pausedGraceEndAt, {
+  serverOffset: () => live.serverOffset,
+})
+const counting = computed(() => remainingMs.value !== null && remainingMs.value > 0)
+const expired = computed(() => remainingMs.value === 0) // 유예 마감 도달(재개 못 함 → 곧 종료)
 </script>
 
 <template>
@@ -44,7 +51,18 @@ const paused = computed(() => live.auctionStatus === 'PAUSED')
       <path d="M12 17h.01" />
     </svg>
     <p class="text-[15px] font-semibold">판매자 연결이 끊겼어요</p>
-    <p class="text-on-dark-dim text-[13px] leading-relaxed">
+    <!-- 유예 카운트다운(S15P11A704-410) — graceEndAt·serverOffset이 있으면 남은 유예를 서버 권위로 표시,
+         만료면 종료 안내, 미수신이면 폴백 문구 -->
+    <template v-if="counting">
+      <p class="text-on-dark-dim text-[13px] leading-relaxed">
+        유예 시간 안에 다시 연결되면 경매가 이어져요
+      </p>
+      <p class="text-[13px] font-semibold tabular-nums">남은 유예 {{ display }}</p>
+    </template>
+    <p v-else-if="expired" class="text-on-dark-dim text-[13px] leading-relaxed">
+      유예 시간이 끝나 곧 종료 처리돼요
+    </p>
+    <p v-else class="text-on-dark-dim text-[13px] leading-relaxed">
       유예 시간 안에 다시 연결되면 경매가 이어져요 — 잠시 기다려 주세요
     </p>
   </div>
