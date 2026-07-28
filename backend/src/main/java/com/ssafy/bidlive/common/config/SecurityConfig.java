@@ -47,6 +47,10 @@ public class SecurityConfig {
 					"/api/v1/auth/oauth2/token"
 				).permitAll()
 				.requestMatchers(HttpMethod.GET, "/api/v1/terms").authenticated()
+				.requestMatchers(
+					HttpMethod.POST,
+					"/api/v1/members/me/terms-agreements"
+				).authenticated()
 				.requestMatchers(HttpMethod.POST, "/api/v1/auctions/*/bids").authenticated()
 				.anyRequest().permitAll()
 			)
@@ -56,6 +60,7 @@ public class SecurityConfig {
 					"/api/v1/auth/oauth2/token",
 					"/api/v1/auth/refresh",
 					"/api/v1/auth/logout",
+					"/api/v1/members/me/terms-agreements",
 					"/api/v1/auctions/*/bids"
 				)
 			)

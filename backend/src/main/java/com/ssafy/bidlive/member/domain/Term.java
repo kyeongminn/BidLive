@@ -154,4 +154,9 @@ public class Term {
 	public Instant getExpiresAt() {
 		return expiresAt;
 	}
+
+	public boolean isActiveAt(Instant instant) {
+		return !effectiveAt.isAfter(instant)
+			&& (expiresAt == null || expiresAt.isAfter(instant));
+	}
 }
