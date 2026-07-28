@@ -20,6 +20,27 @@ function msg(key: string): ChatMessage {
   }
 }
 
+// 각 data-chat-row의 offsetTop을 형제 중 index*rowHeight로 동적 계산하는 프로토타입 스텁 — prepend로 행이
+// 재정렬돼도 측정이 맞다(과거 조회 앵커링 검증용). afterEach에서 원복한다.
+let restoreOffsets: (() => void) | null = null
+function stubDynamicRowOffsets(rowHeight: number) {
+  const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetTop')
+  Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (!this.hasAttribute?.('data-chat-row') || !this.parentElement) return 0
+      return (
+        Array.from(this.parentElement.querySelectorAll('[data-chat-row]')).indexOf(this) * rowHeight
+      )
+    },
+  })
+  restoreOffsets = () => {
+    if (desc) Object.defineProperty(HTMLElement.prototype, 'offsetTop', desc)
+    else delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetTop
+    restoreOffsets = null
+  }
+}
+
 // overflow-anchor 지원 여부 강제 — ChatPanel이 setup에서 CSS.supports를 읽으므로 mount 전에 stub한다.
 function setAnchorSupport(supported: boolean) {
   vi.stubGlobal('CSS', { supports: () => supported })
@@ -77,6 +98,7 @@ async function mountAndTrim(supported: boolean, scrollTop: number) {
 
 beforeEach(() => setActivePinia(createPinia()))
 afterEach(() => {
+  restoreOffsets?.()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -117,5 +139,50 @@ describe('ChatPanel — 앞단 트림 스크롤 보정 (S15P11A704-392)', () => 
     // 1000 - 990 - 300 < 40 → 바닥 근처. 보정(-20)이 아니라 scrollToBottom(=scrollHeight).
     const geo = await mountAndTrim(false, 990)
     expect(geo.scrollTop).toBe(1000)
+  })
+})
+
+describe('ChatPanel — 과거 조회 (S15P11A704-379)', () => {
+  it('상단 근처로 스크롤하면 loadOlderChat을 호출한다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('a')]
+    const spy = vi.spyOn(live, 'loadOlderChat').mockResolvedValue()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    // jsdom scrollTop 기본 0 ≤ 80 + hasMore 기본 true → 트리거
+    await wrapper.get('.overflow-y-auto').trigger('scroll')
+
+    expect(spy).toHaveBeenCalled()
+  })
+
+  it('과거 메시지를 앞에 붙이면 그 높이만큼 scrollTop을 늘려 읽던 위치를 고정한다(미지원 경로)', async () => {
+    setAnchorSupport(false)
+    stubDynamicRowOffsets(20)
+    const live = useLiveStore()
+    live.chat = [msg('a'), msg('b'), msg('c')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    // 위로 읽는 중: 1000 - 200 - 300 = 500 ≥ 40 → 바닥 아님
+    const listEl = wrapper.get('.overflow-y-auto').element as HTMLElement
+    const st = { v: 200 }
+    Object.defineProperty(listEl, 'scrollTop', {
+      get: () => st.v,
+      set: (x: number) => {
+        st.v = x
+      },
+      configurable: true,
+    })
+    Object.defineProperty(listEl, 'scrollHeight', { get: () => 1000, configurable: true })
+    Object.defineProperty(listEl, 'clientHeight', { get: () => 300, configurable: true })
+
+    // 과거 2건 prepend
+    live.chat = [msg('o1'), msg('o2'), msg('a'), msg('b'), msg('c')]
+    await flushPromises()
+
+    // 앞에 붙은 2행 높이(40)만큼 scrollTop 증가 → 읽던 위치 고정
+    expect(st.v).toBe(240)
   })
 })
