@@ -13,6 +13,7 @@
 import { http, API_BASE_URL } from '@/shared/api/http'
 import { clearAccessToken, setAccessToken } from '@/shared/api/authToken'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
+import type { MemberRole, MemberStatus } from '@/shared/api/members'
 import type { Id } from '@/shared/api/types'
 
 export const AUTH_PATH = {
@@ -23,13 +24,25 @@ export const AUTH_PATH = {
 /** 카카오 인증 진입점. `/api/v1` 하위가 **아니라** 서버 루트 경로다 */
 export const KAKAO_LOGIN_START_PATH = '/oauth2/authorization/kakao'
 
-/** 로그인 코드 교환 응답에 실려 오는 회원 요약 */
+/**
+ * 로그인 코드 교환 응답에 실려 오는 회원 요약.
+ *
+ * `status`·`role`은 **명세에는 없고 서버 구현에는 있다**(`OAuthTokenExchangeResponse.MemberSummary`).
+ * 「프로필 조회」가 아직 구현되지 않은 지금, 이 두 값의 유일한 출처다.
+ */
 export interface AuthMemberSummary {
   memberId: Id
   /** 신규 회원은 닉네임이 없다 (`member.nickname` nullable) */
   nickname: string | null
   /** 닉네임 미설정 등으로 온보딩이 필요한지 — 서버가 계산해 준다(별도 컬럼 아님) */
   onboardingRequired: boolean
+  /**
+   * 회원 상태. **`WITHDRAWN`은 오지 않는다** — 탈퇴 회원은 교환 단계에서
+   * 403 `MEMBER_NOT_AVAILABLE`로 막히므로 이 응답 자체가 없다.
+   * `SUSPENDED`는 로그인이 되므로 화면이 제한 기능을 잠가야 한다.
+   */
+  status: MemberStatus
+  role: MemberRole
 }
 
 export interface TokenResponse {
@@ -70,7 +83,13 @@ export async function exchangeLoginCode(loginCode: string): Promise<ExchangeLogi
       tokenType: 'Bearer',
       accessToken: `mock-access-token.${loginCode}`,
       expiresIn: 1800,
-      member: { memberId: 25, nickname: null, onboardingRequired: true },
+      member: {
+        memberId: 25,
+        nickname: null,
+        onboardingRequired: true,
+        status: 'ACTIVE',
+        role: 'USER',
+      },
     }
     setAccessToken(result.accessToken)
     return result

@@ -26,6 +26,15 @@ const router = createRouter({
       meta: { chrome: false },
     },
     {
+      // MEM-01 카카오 인증 복귀 지점. **경로가 백엔드 설정과 맞아야 한다** —
+      // `app.oauth2.frontend-callback-uri`(기본 `http://localhost:5173/oauth/callback`)로
+      // 서버가 리다이렉트하는 자리다. 여기 없으면 로그인이 돌아올 곳을 잃는다.
+      path: '/oauth/callback',
+      name: 'oauth-callback',
+      component: () => import('@/features/auth/OAuthCallbackView.vue'),
+      meta: { chrome: false },
+    },
+    {
       // MEM 온보딩 — 닉네임(nullable)·필수 약관 동의를 받는 게이트.
       // 약관이 개정되면 로그인한 회원도 다시 여기로 온다 (docs/04 §5.1).
       path: '/onboarding',
@@ -116,11 +125,15 @@ router.beforeEach((to) => {
   if (to.path === '/onboarding' && !auth.isLoggedIn) {
     return { path: '/login', query: { redirect: to.query.redirect ?? '/' } }
   }
+  // `/oauth/callback`도 예외다. 게이트가 여기서 튕기면 **화면이 뜨기 전에** 나가므로
+  // 일회용 로그인 코드를 교환하지 못한 채 태워 버린다(재시도하면 409 LOGIN_CODE_ALREADY_USED).
+  // 온보딩 판정은 콜백이 세션을 만든 뒤 그 화면이 직접 한다.
   if (
     auth.needsOnboarding &&
     to.path !== '/onboarding' &&
     to.path !== '/login' &&
-    to.path !== '/signup'
+    to.path !== '/signup' &&
+    to.path !== '/oauth/callback'
   ) {
     return { path: '/onboarding', query: { redirect: to.fullPath } }
   }
