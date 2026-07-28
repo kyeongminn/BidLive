@@ -345,17 +345,21 @@ describe('ChatPanel — 과거 보관 상한 (S15P11A704-406)', () => {
 })
 
 describe('ChatPanel — Enter 전송 · IME 조합 가드 (S15P11A704-420)', () => {
-  function enterOn(wrapper: VueWrapper, opts: KeyboardEventInit = {}) {
+  function enterOn(wrapper: VueWrapper, opts: KeyboardEventInit = {}): KeyboardEvent {
     // Vue의 @keydown.enter.exact 리스너를 실제 KeyboardEvent로 친다 — isComposing은 생성자 옵션으로만
     // 설정 가능해(trigger 옵션 병합으로는 read-only라 안 먹음) native dispatch로 검증한다.
-    wrapper
-      .get('textarea')
-      .element.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...opts }),
-      )
+    // 이벤트를 반환해 defaultPrevented(= preventDefault 호출 여부)까지 단정한다.
+    const evt = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      ...opts,
+    })
+    wrapper.get('textarea').element.dispatchEvent(evt)
+    return evt
   }
 
-  it('조합이 아닌 Enter는 메시지를 전송한다', async () => {
+  it('조합이 아닌 Enter는 전송하고 기본 동작(줄바꿈)을 막는다', async () => {
     setAnchorSupport(false)
     const live = useLiveStore()
     const send = vi.spyOn(live, 'sendChat').mockImplementation(() => {})
@@ -363,13 +367,14 @@ describe('ChatPanel — Enter 전송 · IME 조합 가드 (S15P11A704-420)', () 
     await flushPromises()
 
     await wrapper.get('textarea').setValue('안녕하세요')
-    enterOn(wrapper)
+    const evt = enterOn(wrapper)
     await flushPromises()
 
     expect(send).toHaveBeenCalledWith('안녕하세요', false)
+    expect(evt.defaultPrevented).toBe(true) // 줄바꿈 방지 — .prevent 제거 후 핸들러가 직접 막는다
   })
 
-  it('IME 조합 중 Enter(isComposing)는 전송하지 않는다 — 미완성 문장 방지', async () => {
+  it('IME 조합 중 Enter(isComposing)는 전송하지 않고 기본 동작(조합 확정)을 막지 않는다', async () => {
     setAnchorSupport(false)
     const live = useLiveStore()
     const send = vi.spyOn(live, 'sendChat').mockImplementation(() => {})
@@ -377,9 +382,10 @@ describe('ChatPanel — Enter 전송 · IME 조합 가드 (S15P11A704-420)', () 
     await flushPromises()
 
     await wrapper.get('textarea').setValue('안녕하세')
-    enterOn(wrapper, { isComposing: true })
+    const evt = enterOn(wrapper, { isComposing: true })
     await flushPromises()
 
-    expect(send).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled() // 미완성 문장 전송 방지
+    expect(evt.defaultPrevented).toBe(false) // 조합 확정을 막지 않는다(이 수정의 절반)
   })
 })
