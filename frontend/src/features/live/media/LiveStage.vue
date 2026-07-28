@@ -16,7 +16,13 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 // 값(OpenVidu)은 connect()에서 동적 import한다 — SDK가 ~200KB라 목 모드 번들에 딸려 들어가지 않게(208과 같은 패턴).
 // 타입만 정적 import(런타임 코드 아님).
-import type { OpenVidu, Session, StreamEvent, SessionDisconnectedEvent } from 'openvidu-browser'
+import type {
+  OpenVidu,
+  Session,
+  StreamEvent,
+  SessionDisconnectedEvent,
+  Subscriber,
+} from 'openvidu-browser'
 import { isMockApi } from '@/shared/api/mock'
 import { issueSubscriberToken } from './api'
 
@@ -29,10 +35,30 @@ const videoRef = ref<HTMLVideoElement | null>(null)
 // SDK 객체는 반응형이 아니다(스트림 핸들·소켓을 품고 있어 reactive로 감싸면 안 된다)
 let ov: OpenVidu | null = null
 let session: Session | null = null
+// 구독 중인 판매자 스트림 — 저대역폭 토글이 영상 트랙만 켜고 끌 수 있게 참조를 보관한다(S15P11A704-378).
+let subscriber: Subscriber | null = null
 // 스트림 수신 여부 — 재연결 복귀 지점 판정 + 남길 프레임 유무로 오버레이/배지를 가른다(반응형, 리뷰 5)
 const hasStream = ref(false)
 // 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
 let disposed = false
+
+// LIVE-04 저대역폭 대응 — 수동 1단계(S15P11A704-378). 영상 트랙만 내려(subscribeToVideo(false)) 대역폭을 확보하고
+// 오디오는 유지한다. 자동 감지(networkQualityLevelChanged)는 OpenVidu CE 미지원(S15P11A704-359)이라 우선 수동 토글로 시작한다.
+const videoEnabled = ref(true)
+// 토글은 볼 게 있을 때만 노출한다 — 실 라이브(프레임 유지 재연결 포함) 또는 목 데모(플레이스홀더 전환).
+const canToggle = computed(
+  () =>
+    status.value === 'live' ||
+    status.value === 'mock' ||
+    (status.value === 'reconnecting' && hasStream.value),
+)
+const showAudioOnly = computed(() => !videoEnabled.value && canToggle.value)
+
+function toggleVideo(): void {
+  videoEnabled.value = !videoEnabled.value
+  // 실 모드는 구독 트랙을 즉시 켜고 끈다. 목 모드는 subscriber가 null이라 시각 상태(플레이스홀더)만 바뀐다.
+  subscriber?.subscribeToVideo(videoEnabled.value)
+}
 
 const overlayText = computed(() => {
   switch (status.value) {
@@ -55,6 +81,7 @@ const overlayText = computed(() => {
 async function connect(): Promise<void> {
   session?.disconnect() // 재시도 시 직전 세션(실패 세션의 핸들러 포함)을 정리한다(리뷰 1)
   session = null
+  subscriber = null
   hasStream.value = false
   status.value = 'connecting'
   try {
@@ -67,14 +94,17 @@ async function connect(): Promise<void> {
 
     session.on('streamCreated', (event) => {
       // 판매자 스트림 수신 → 내가 제어하는 <video>에 붙인다(스타일·object-fit 통제 위해 addVideoElement 방식)
-      const subscriber = session!.subscribe((event as StreamEvent).stream, undefined)
+      subscriber = session!.subscribe((event as StreamEvent).stream, undefined)
       if (videoRef.value) subscriber.addVideoElement(videoRef.value)
+      // 껐던 상태(재연결 재구독 등)면 새 구독에도 오디오만 유지한다(S15P11A704-378)
+      subscriber.subscribeToVideo(videoEnabled.value)
       hasStream.value = true
       status.value = 'live'
     })
     session.on('streamDestroyed', (event) => {
       // 내 회선 끊김으로 인한 소멸은 재연결 경로다 — 상태·hasStream을 유지한다(reconnecting을 덮지 않게, 리뷰 4)
       if ((event as StreamEvent).reason === 'networkDisconnect') return
+      subscriber = null
       hasStream.value = false
       status.value = 'no-publisher'
     })
@@ -134,15 +164,17 @@ onUnmounted(() => {
   disposed = true
   session?.disconnect()
   session = null
+  subscriber = null
   ov = null
 })
 </script>
 
 <template>
   <div class="relative h-full w-full overflow-hidden">
-    <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5) -->
+    <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5).
+         저대역폭 토글로 영상을 끄면(videoEnabled=false) 숨기고 아래 오디오-온리 오버레이가 대신 뜬다(S15P11A704-378) -->
     <video
-      v-show="status === 'live' || (status === 'reconnecting' && hasStream)"
+      v-show="videoEnabled && (status === 'live' || (status === 'reconnecting' && hasStream))"
       ref="videoRef"
       class="h-full w-full object-cover"
       autoplay
@@ -153,7 +185,7 @@ onUnmounted(() => {
     <!-- 타이머 칩(LiveLayout top-4, z-[6], FE1 소유)과 겹치지 않게 그 아래로 내린다(리뷰 1) -->
     <!-- 빨강은 팔레트상 '라이브·입찰' 기능색이라 경고엔 안 쓴다 — 중립 경고 아이콘 사용(리뷰 6) -->
     <div
-      v-if="status === 'reconnecting' && hasStream"
+      v-if="status === 'reconnecting' && hasStream && videoEnabled"
       class="text-on-dark bg-ink/80 absolute top-16 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
       role="status"
     >
@@ -175,9 +207,10 @@ onUnmounted(() => {
       <span class="truncate">네트워크가 불안정해요 — 재연결 중…</span>
     </div>
 
-    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5) -->
+    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5).
+         영상 끔(showAudioOnly) 상태면 아래 오디오-온리 오버레이가 대신 담당하므로 비운다 -->
     <div
-      v-if="status !== 'live' && !(status === 'reconnecting' && hasStream)"
+      v-if="!showAudioOnly && status !== 'live' && !(status === 'reconnecting' && hasStream)"
       class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
       role="status"
     >
@@ -203,5 +236,41 @@ onUnmounted(() => {
         다시 시도
       </button>
     </div>
+
+    <!-- 오디오-온리 상태 (S15P11A704-378) — 저대역폭 토글로 영상을 껐을 때. 소리는 계속 나온다.
+         레드는 라이브·입찰 기능색이라 안 쓰고 중립 on-dark 톤(규칙 1) -->
+    <div
+      v-if="showAudioOnly"
+      class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
+      role="status"
+    >
+      <svg
+        class="h-9 w-9 opacity-70"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+        <path
+          d="M21 19a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3zM3 19a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3z"
+        />
+      </svg>
+      <p class="text-[13px]">오디오만 재생 중이에요 — 소리는 계속 들려요</p>
+    </div>
+
+    <!-- 저대역폭 토글 (S15P11A704-378, LIVE-04) — 볼 게 있을 때만. 영상만 끄고 오디오는 유지한다. -->
+    <button
+      v-if="canToggle"
+      type="button"
+      class="text-on-dark bg-ink/70 hover:bg-ink/85 absolute top-4 right-4 z-[5] flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
+      :aria-pressed="!videoEnabled"
+      @click="toggleVideo"
+    >
+      {{ videoEnabled ? '영상 끄기 · 소리만' : '영상 켜기' }}
+    </button>
   </div>
 </template>
