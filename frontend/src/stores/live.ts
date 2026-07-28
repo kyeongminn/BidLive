@@ -24,12 +24,12 @@ export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecti
 
 /**
  * 고정 공지 (CHAT-02). 갱신 주체인 NOTICE_* 이벤트(socket/types.ts `NoticeData`)의 필드형에 맞춘다 —
- * messageId는 Id(number)|null, content는 string|null.
- * (realtimeState.ts의 동명 타입은 messageId가 string이라 형이 달라 재사용하지 않는다 — 스냅샷 복원 시
- *  핸들러가 변환한다, S15P11A704-202.)
+ * messageId는 ULID 문자열|null(S15P11A704-416), content는 string|null.
+ * (messageId를 채팅 ChatMessage.id·스냅샷 realtimeState.PinnedNotice와 같은 string으로 통일해,
+ *  「고정공지↔원본 메시지 매칭」이 타입 수준에서 성립하고 소켓/스냅샷 경로 간 변환이 필요 없다.)
  */
 export interface PinnedNotice {
-  messageId: number | null
+  messageId: string | null
   content: string | null
 }
 
@@ -38,8 +38,8 @@ export interface PinnedNotice {
  * 발신자는 탈퇴 회원이면 null이라 렌더러가 반드시 null을 처리한다.
  */
 export interface ChatMessage {
-  /** chat_message PK (messageId) */
-  id: number
+  /** chat_message PK — 서버 확정은 ULID 문자열(messageId), 낙관 미확정 행은 임시키 `opt-N`(S15P11A704-416) */
+  id: string
   /** 발신자 닉네임 — 탈퇴 회원이면 null */
   nickname: string | null
   text: string
@@ -133,8 +133,8 @@ export interface ModerationWarning {
   reason: string
   /** 사용자에게 표시할 문구(MODERATION_WARNING.message, S15P11A704-414). 없으면 ChatPanel이 폴백 문구로 대체 */
   message: string
-  /** 경고 대상 메시지 id — 지금은 표시에 안 쓰지만, 나중에 "해당 메시지 강조" 등을 위해 함께 담아 둔다. */
-  messageId: number | null
+  /** 경고 대상 메시지 id (ULID 문자열, S15P11A704-416) — 지금은 표시에 안 쓰지만 향후 "해당 메시지 강조" 등을 위해 담아 둔다. */
+  messageId: string | null
 }
 
 /**
@@ -153,12 +153,12 @@ let stopMockFeed: (() => void) | null = null
 // 목 모드 전용 — 내 입찰을 집계에 즉시 반영하는 진입점(bumpMyBid). 실 모드는 서버 BID_ACCEPTED가 담당해 null.
 let bumpMockBid: (() => void) | null = null
 
-// 낙관적 렌더용 임시 id — 서버 messageId(양수)와 겹치지 않게 음수로 발급한다.
+// 낙관적 렌더용 임시 id — 서버 messageId(ULID 문자열)와 겹치지 않게 `opt-` 프리픽스 문자열로 발급한다(S15P11A704-416).
 // 서버 브로드캐스트 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값으로 교체(승격)한다.
 let optimisticIdSeq = 0
-function nextOptimisticId(): number {
-  optimisticIdSeq -= 1
-  return optimisticIdSeq
+function nextOptimisticId(): string {
+  optimisticIdSeq += 1
+  return `opt-${optimisticIdSeq}`
 }
 
 export const useLiveStore = defineStore('live', {
@@ -322,7 +322,7 @@ export const useLiveStore = defineStore('live', {
     /**
      * CHAT-01·06 채팅 전송. 닉네임은 auth 스토어에서 연동하고, 멱등키(clientMessageId)를 붙인다.
      *
-     * 낙관적 반영: 보낸 즉시 내 메시지를 목록에 넣는다(임시 음수 id). 서버가 브로드캐스트로 되돌려주는
+     * 낙관적 반영: 보낸 즉시 내 메시지를 목록에 넣는다(임시키 `opt-N`). 서버가 브로드캐스트로 되돌려주는
      * 에코는 같은 clientMessageId라 핸들러(handlers.ts handleChatMessage)가 걸러 중복 렌더를 막는다 —
      * 이것이 멱등의 핵심이다. 재전송(네트워크 실패) 시에도 같은 키를 재사용하면 서버가 중복 저장을 막는다.
      * 실제 전송(/app/auctions/{id}/chat SEND)은 STOMP 클라이언트 티켓에서 이 payload를 그대로 쏜다.
@@ -404,7 +404,9 @@ export const useLiveStore = defineStore('live', {
 
     /**
      * 채팅 과거 조회 (CHAT, S15P11A704-379) — 현재 가진 가장 오래된 확정 메시지 이전 한 페이지를 REST로 불러와 앞에 붙인다.
-     * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(양수) — 낙관 행(음수 임시 id)은 건너뛴다.
+     * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(ULID 문자열).
+     * 확정 판별은 `!id.startsWith('opt-')` — 서버 id(ULID)를 받은 행(라이브·older)만 커서 후보다. 낙관 임시키(`opt-N`)는 건너뛴다(S15P11A704-416).
+     * (pending 대신 id로 보는 이유: 목 모드는 낙관 행이 pending:false라 pending 기준이면 임시키가 커서로 새어든다.)
      * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어). 실패는 조용히 두고 재스크롤 시 재시도한다(hasMore 유지).
      * ⚠️ 실 엔드포인트는 가정 계약(S15P11A704-401 BE 확정 대기) — history.ts fetchChatHistory가 목/가정실 분기를 흡수한다.
      */
@@ -412,7 +414,7 @@ export const useLiveStore = defineStore('live', {
       if (this.chatLoadingOlder || !this.chatHasMore) return
       // 보관 중인 older가 상한이면 더 안 불러온다 — 무한 누적 방어(S15P11A704-406). 화면 안내와 같은 getter를 읽는다.
       if (this.atOlderChatCap) return
-      const oldest = this.chat.find((m) => m.id > 0)
+      const oldest = this.chat.find((m) => !m.id.startsWith('opt-'))
       if (!oldest) return // 확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없다
       this.chatLoadingOlder = true
       try {

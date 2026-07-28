@@ -158,7 +158,7 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
 // 과거 조회 REST(features/chat/history.ts, S15P11A704-379)도 같은 정규화를 쓴다 — 이력·소켓 응답 shape가 같다는 가정.
 export function toChatMessage(data: ChatMessageData): ChatMessage {
   return {
-    id: Number(data.messageId),
+    id: data.messageId,
     nickname: data.nickname,
     text: data.content,
     isQuestion: data.isQuestion,
@@ -181,22 +181,22 @@ function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
       return
     }
   }
+  // messageId(ULID)로 서버 중복 이벤트를 거른다 (명세 "클라이언트 처리 규칙", S15P11A704-416).
+  // 재접속·경계 겹침으로 남이 보낸 같은 메시지가 재브로드캐스트돼도 두 번 쌓이지 않는다.
+  // (낙관 행 id는 `opt-N`이라 서버 ULID와 겹치지 않아, 위 clientMessageId 교체 경로를 침범하지 않는다.)
+  if (store.chat.some((m) => m.id === data.messageId)) return
   // 상한 적용은 capChat — 낙관 행(pending/failed)은 밀려나지 않게 예외 처리한다(S15P11A704-399).
   store.chat = capChat([...store.chat, toChatMessage(data)])
 }
 // 검열은 서버가 발신 시점에 끝내 content를 이미 가린 채 브로드캐스트한다(CHAT-03, 최종 명세 S15P11A704-413).
 // 구 설계의 "나중 AI 판정을 메시지별로 갱신"(303) 문제는 폐기 — 발신 후 상태가 바뀌지 않으므로 messageId 기반
 // 제자리 교체가 필요 없다. 개인 대상 경고·뮤트만 별도 채널(/user/queue/moderation, dispatchModeration)로 온다.
-// 참고: 지금은 clientMessageId로만 중복을 거르므로, BE가 같은 메시지를 재브로드캐스트하면 messageId 중복이
-//       쌓일 수 있다 — 필요해지면 messageId dedup을 추가한다(ULID 정합 S15P11A704-416과 함께).
 
 /** NOTICE_* — 고정 공지 등록·교체·해제 (CHAT-02). content가 비면 해제로 본다 */
 function handleNotice(store: LiveStore, data: NoticeData): void {
-  // content가 있으면 등록/교체, 없으면 해제. messageId는 소켓 BIGINT 직렬화 미확정 방어로
-  // toChatMessage·applySnapshot과 동일하게 Number() 코어싱한다(null 보존) — 소켓/스냅샷 경로 간
-  // 형 불일치("5"!==5)로 고정공지 id 매칭이 조용히 어긋나지 않게.
-  const messageId = data.messageId === null ? null : Number(data.messageId)
-  store.pinnedNotice = data.content ? { messageId, content: data.content } : null
+  // content가 있으면 등록/교체, 없으면 해제. messageId는 ULID 문자열이라 그대로 담는다 — 채팅 ChatMessage.id와
+  // 같은 string 공간이라 고정공지↔원본 메시지 매칭이 성립한다(S15P11A704-416, 구 Number() 코어싱 제거).
+  store.pinnedNotice = data.content ? { messageId: data.messageId, content: data.content } : null
 }
 
 /** 채팅 토픽 라우팅 — CHAT_MESSAGE 또는 NOTICE_* 프리픽스 */
@@ -300,8 +300,8 @@ export function dispatchModeration(store: LiveStore, event: RawEvent): void {
       reason: data.reason,
       // 최종 명세(414): message가 사용자 표시 문구다. 그대로 담고, 표시/폴백 분기는 ChatPanel이 한다.
       message: data.message,
-      // messageId는 지금 표시엔 안 쓰지만 버리지 않고 담는다(향후 대상 메시지 강조 등). 소켓 BIGINT 직렬화 방어로 Number 코어싱.
-      messageId: data.messageId === null ? null : Number(data.messageId),
+      // messageId(ULID 문자열, 416)는 지금 표시엔 안 쓰지만 버리지 않고 담는다(향후 대상 메시지 강조 등).
+      messageId: data.messageId,
     }
     return
   }
@@ -331,9 +331,9 @@ export function applySnapshot(store: LiveStore, snapshot: RealtimeState): void {
   store.myBid = snapshot.myBidAmount
   // 배타 잠금(규칙 7) 복원 근거 — S15P11A704-201에서 store.myParticipationType으로 이관됨
   store.myParticipationType = snapshot.myParticipationType
-  // 스냅샷 PinnedNotice.messageId는 string, 스토어(소켓 기준)는 number|null이라 변환한다(201 리뷰 — 형 불일치)
+  // 스냅샷·소켓·스토어 모두 messageId가 ULID 문자열이라 변환 없이 그대로 복원한다(S15P11A704-416, 구 Number() 제거)
   store.pinnedNotice = snapshot.pinnedNotice
-    ? { messageId: Number(snapshot.pinnedNotice.messageId), content: snapshot.pinnedNotice.content }
+    ? { messageId: snapshot.pinnedNotice.messageId, content: snapshot.pinnedNotice.content }
     : null
   store.muted = snapshot.amIMuted
   // mutedUntil 정합 — muted와 어긋나지 않게 함께 복원한다(S15P11A704-301).

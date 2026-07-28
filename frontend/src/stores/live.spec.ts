@@ -11,7 +11,7 @@ vi.mock('@/features/chat/history', () => ({ fetchChatHistory: fetchMock }))
 // 렌더 상태보다 늦게 올 수 있어(행이 이미 CHAT_KEEP 밖으로 밀려남) '없으면 무시'가 핵심이다.
 function chatRow(over: Partial<ChatMessage>): ChatMessage {
   return {
-    id: -1,
+    id: 'opt-t',
     nickname: '나',
     text: '안녕하세요',
     isQuestion: false,
@@ -148,7 +148,7 @@ describe('capChat', () => {
 })
 
 const serverRow = (id: number): ChatMessage =>
-  chatRow({ id, clientMessageId: null, pending: false })
+  chatRow({ id: String(id), clientMessageId: null, pending: false })
 
 describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
   beforeEach(() => {
@@ -164,8 +164,8 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
 
     await store.loadOlderChat()
 
-    expect(fetchMock).toHaveBeenCalledWith(1, 100) // roomId, 가장 오래된 확정 id
-    expect(store.chat.map((m) => m.id)).toEqual([98, 99, 100, 101]) // 앞에 prepend
+    expect(fetchMock).toHaveBeenCalledWith(1, '100') // roomId, 가장 오래된 확정 id(ULID 문자열)
+    expect(store.chat.map((m) => m.id)).toEqual(['98', '99', '100', '101']) // 앞에 prepend
     expect(store.chatHasMore).toBe(false)
     expect(store.chatLoadingOlder).toBe(false)
   })
@@ -178,7 +178,7 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
 
     await store.loadOlderChat()
 
-    expect(store.chat.map((m) => m.id)).toEqual([99, 100, 101]) // 100 중복 제외
+    expect(store.chat.map((m) => m.id)).toEqual(['99', '100', '101']) // 100 중복 제외
   })
 
   it('로딩 중이면 무동작(중복 요청 방지)', async () => {
@@ -206,7 +206,7 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
   it('확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없어 무동작', async () => {
     const store = useLiveStore()
     store.joinRoom(1)
-    store.chat = [pendingRow('x')] // 음수 임시 id
+    store.chat = [pendingRow('x')] // 임시키 opt-N(pending) — 확정 커서 후보 아님
 
     await store.loadOlderChat()
 

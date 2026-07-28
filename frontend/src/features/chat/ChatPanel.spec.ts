@@ -8,7 +8,7 @@ import ChatPanel from './ChatPanel.vue'
 const olderRowsAtCap = (): ChatMessage[] =>
   Array.from({ length: CHAT_OLDER_MAX }, (_, i) => ({
     ...msg('x'),
-    id: 1000 + i,
+    id: `srv-${1000 + i}`,
     clientMessageId: null,
     older: true,
   }))
@@ -18,7 +18,7 @@ const olderRowsAtCap = (): ChatMessage[] =>
 
 function msg(key: string): ChatMessage {
   return {
-    id: -1,
+    id: `opt-${key}`,
     nickname: '나',
     text: key,
     isQuestion: false,
@@ -295,7 +295,7 @@ describe('ChatPanel — 개인 검열 경고 토스트 (S15P11A704-414)', () => 
       id: 1,
       reason: 'OFF_PLATFORM_TRADE',
       message: '외부 거래 유도는 제한됩니다.',
-      messageId: 1,
+      messageId: 'srv-1',
     }
     await flushPromises()
 
