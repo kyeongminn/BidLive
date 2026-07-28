@@ -10,6 +10,8 @@ public record BidProcessingResult(
 	Long previousBidAmount,
 	Long currentBidAmount,
 	Long additionalHoldAmount,
+	Long totalHeldAmount,
+	Long availableBalance,
 	OffsetDateTime submittedAt,
 	Long bidCount,
 	Long participantCount,
@@ -29,6 +31,8 @@ public record BidProcessingResult(
 		long previousBidAmount,
 		long currentBidAmount,
 		long additionalHoldAmount,
+		long totalHeldAmount,
+		long availableBalance,
 		OffsetDateTime submittedAt,
 		long bidCount,
 		long participantCount
@@ -38,6 +42,8 @@ public record BidProcessingResult(
 			previousBidAmount,
 			currentBidAmount,
 			additionalHoldAmount,
+			totalHeldAmount,
+			availableBalance,
 			submittedAt,
 			bidCount,
 			participantCount,
@@ -46,6 +52,17 @@ public record BidProcessingResult(
 	}
 
 	public static BidProcessingResult rejected(BidFailureCode failureCode) {
-		return new BidProcessingResult(false, null, null, null, null, null, null, failureCode);
+		return new BidProcessingResult(
+			false,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			failureCode
+		);
 	}
 }

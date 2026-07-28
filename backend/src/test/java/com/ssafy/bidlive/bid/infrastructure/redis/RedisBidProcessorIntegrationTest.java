@@ -91,6 +91,15 @@ class RedisBidProcessorIntegrationTest {
 	}
 
 	@Test
+	void rejectsMissingAuction() {
+		setAvailableBalance(25L, 100_000L);
+
+		BidProcessingResult result = processor.process(command(25L, 70_000L, "missing", BASE_TIME));
+
+		assertThat(result.failureCode()).isEqualTo(BidFailureCode.AUCTION_NOT_FOUND);
+	}
+
+	@Test
 	void acceptsFirstAndHigherBidWhileHoldingOnlyTheDifference() {
 		initializeAuction("LIVE", BASE_TIME.plusMinutes(10), 50_000L, 999L);
 		setAvailableBalance(25L, 100_000L);
@@ -105,6 +114,8 @@ class RedisBidProcessorIntegrationTest {
 		assertThat(higher.previousBidAmount()).isEqualTo(70_000L);
 		assertThat(higher.currentBidAmount()).isEqualTo(82_000L);
 		assertThat(higher.additionalHoldAmount()).isEqualTo(12_000L);
+		assertThat(higher.totalHeldAmount()).isEqualTo(82_000L);
+		assertThat(higher.availableBalance()).isEqualTo(18_000L);
 		assertThat(higher.submittedAt()).isEqualTo(BASE_TIME.plusSeconds(1));
 		assertThat(higher.bidCount()).isEqualTo(2L);
 		assertThat(higher.participantCount()).isEqualTo(1L);
