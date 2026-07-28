@@ -59,5 +59,7 @@ export function appendedRowCount(
     n += 1
     i -= 1
   }
+  // 전부 새 키면(prev가 비지 않았는데) 전면 교체다 — 새 메시지로 세면 미읽음이 튄다(removedRowIndices와 대칭 가드, 리뷰 A).
+  if (n === nextKeys.length) return 0
   return n
 }

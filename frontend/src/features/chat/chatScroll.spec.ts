@@ -84,4 +84,8 @@ describe('appendedRowCount', () => {
   it('prev가 비면(초기 로드) 0 — 새 메시지로 안 센다', () => {
     expect(appendedRowCount([], ['a', 'b'])).toBe(0)
   })
+
+  it('전면 교체(prev 비지 않았는데 전부 새 키)는 0 — 미읽음이 튀지 않게(removedRowIndices와 대칭)', () => {
+    expect(appendedRowCount(['a', 'b'], ['x', 'y'])).toBe(0)
+  })
 })
