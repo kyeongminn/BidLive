@@ -23,7 +23,6 @@ import { asRevealScenario, startMockRevealFeed } from '@/mocks/resultReveal'
 import { isMockApi } from '@/shared/api/mock'
 import LiveStage from '@/features/live/media/LiveStage.vue'
 import VibeOverlay from '@/features/live/media/VibeOverlay.vue'
-import PausedOverlay from '@/features/live/media/PausedOverlay.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
 import LiveLayout from './LiveLayout.vue'
 
@@ -178,9 +177,6 @@ function onBack() {
       <LiveStage :room-id="auctionId" />
       <!-- FE2 — BID-04 Vibe 오버레이. 스테이지 위로 "지금 벌어지는 일" 칩이 떠오른다(S15P11A704-357) -->
       <VibeOverlay />
-      <!-- FE2 — BID-05 일시정지 오버레이. 판매자 연결 끊김(auctionStatus='PAUSED') 시 스테이지를 덮는다(S15P11A704-377).
-           ⚠️ FE1 확인 요청: #video 슬롯에 형제로 추가(VibeOverlay와 동일 패턴) -->
-      <PausedOverlay />
     </template>
 
     <!-- FE1 — 입찰↔예측 토글 + dock -->

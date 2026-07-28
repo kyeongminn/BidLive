@@ -21,8 +21,6 @@ import type {
   AuctionSettledData,
   AuctionNoSaleData,
   AuctionCanceledData,
-  AuctionPausedData,
-  AuctionResumedData,
   ChatMessageData,
   NoticeData,
   ViewerCountData,
@@ -102,20 +100,6 @@ function handleAuctionCanceled(store: LiveStore, _data: AuctionCanceledData): vo
   store.auctionStatus = 'CANCELED'
 }
 
-/** 판매자 연결 끊김 일시정지 (BID-05, 상태: 예정) */
-function handleAuctionPaused(store: LiveStore, data: AuctionPausedData): void {
-  store.auctionStatus = 'PAUSED'
-  // 유예 마감 시각 — PausedOverlay가 서버 권위 카운트다운으로 쓴다(S15P11A704-410). 없으면 null(폴백 문구).
-  store.pausedGraceEndAt = toEpochMs(data.graceEndAt)
-}
-
-/** 유예 내 재접속 (BID-05, 상태: 예정) — 변경된 마감 동기화 */
-function handleAuctionResumed(store: LiveStore, data: AuctionResumedData): void {
-  store.auctionStatus = 'LIVE'
-  store.endsAt = toEpochMs(data.endAt)
-  store.pausedGraceEndAt = null // 재개 — 유예 종료(S15P11A704-410)
-}
-
 /**
  * 메인 토픽 이벤트 라우팅. 명세에 없는 타입(BID-10 SETTLING 등)은 무시·로깅한다(§6-8).
  * PREDICTION_SETTLED는 정산 완료 "신호"라 스토어 상태를 바꾸지 않는다 — 분포는 PRED-02 REST 조회.
@@ -138,10 +122,6 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
       return handleAuctionNoSale(store, event.data as AuctionNoSaleData)
     case 'AUCTION_CANCELED':
       return handleAuctionCanceled(store, event.data as AuctionCanceledData)
-    case 'AUCTION_PAUSED':
-      return handleAuctionPaused(store, event.data as AuctionPausedData)
-    case 'AUCTION_RESUMED':
-      return handleAuctionResumed(store, event.data as AuctionResumedData)
     case 'PREDICTION_SETTLED':
       return // 신호만 — 상태 변경 없음
     default:

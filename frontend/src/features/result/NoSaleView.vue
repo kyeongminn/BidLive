@@ -46,7 +46,7 @@ const REASON_COPY: Record<
     badge: '유찰',
     badgeClass: 'bg-faint',
     head: '판매자 이탈로 종료됐어요',
-    detail: '판매자 연결이 끊겨 유예 시간 안에 돌아오지 않았어요',
+    detail: '판매자 연결이 끊겨 경매가 종료됐어요',
   },
   FORCED: {
     badge: '강제 종료',
