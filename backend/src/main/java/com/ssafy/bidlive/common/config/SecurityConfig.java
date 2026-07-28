@@ -52,18 +52,7 @@ public class SecurityConfig {
 			)
 			.cors(Customizer.withDefaults())
 			.csrf(csrf -> csrf
-				.ignoringRequestMatchers(
-					"/api/v1/auth/oauth2/token",
-					"/api/v1/auth/refresh",
-					"/api/v1/auth/logout",
-					"/api/v1/auctions/*/bids"
-				)
-			)
-			.exceptionHandling(exception -> exception
-				.defaultAuthenticationEntryPointFor(
-					new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
-					PathPatternRequestMatcher.withDefaults().matcher("/api/**")
-				)
+				.ignoringRequestMatchers("/api/v1/auth/oauth2/token")
 			)
 			.formLogin(AbstractHttpConfigurer::disable)
 			.httpBasic(AbstractHttpConfigurer::disable)

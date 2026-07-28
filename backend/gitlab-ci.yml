@@ -1,0 +1,19 @@
+stages:
+  - deploy
+
+deploy-prod:
+  stage: deploy
+  image: ubuntu:24.04
+  only:
+    - master
+    - dev
+  before_script:
+    - apt-get update -y
+    - apt-get install -y openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$EC2_SSH_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+  script:
+    - ssh "$EC2_USER@$EC2_HOST" "cd /home/ubuntu/S15P11A704 && ./deploy.sh"
