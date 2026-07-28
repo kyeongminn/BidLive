@@ -12,7 +12,7 @@
 | Notion 도메인 | 예측 |
 | Method | `GET` |
 | Path / Destination | `/api/v1/predictions/leaderboards/daily` |
-| 상태 | 작성 중 |
+| 상태 | 확정 |
 | 인증 | 필요 |
 | 공개 범위 | User |
 | 담당자 | 김택림 |

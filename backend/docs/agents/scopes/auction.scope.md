@@ -23,12 +23,12 @@
 
 | 기능 ID | Method | Path / Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
-| `AI-03` | `GET` | `/api/v1/auction-rooms/{auctionId}/catch-up-summary` | 작성 중 | [중간 입장 요약 조회](../../api/auction/ai-03-get-auction-rooms-by-auctionid-catch-up-summary-2ae776eb.md) |
-| `BID-03` | `POST` | `/api/v1/auctions/{auctionId}/extensions` | 작성 중 | [판매자 방송 연장](../../api/auction/bid-03-post-auctions-by-auctionid-extensions-408776eb.md) |
-| `BID-05` | `WS` | `/topic/auctions/{auctionId}` | 작성 중 | [서버 타이머 동기화](../../api/auction/bid-05-ws-topic-auctions-by-auctionid-4ef776eb.md) |
-| `BID-07` | `INTERNAL` | 내부 처리 | 작성 중 | [비크리 엔진](../../api/auction/bid-07-internal-internal-c29776eb.md) |
-| `DEAL-06, DEAL-08` | `GET` | `/api/v1/auction-rooms/{auctionId}/result` | 작성 중 | [경매 결과 조회](../../api/auction/deal-06-deal-08-get-auction-rooms-by-auctionid-result-800776eb.md) |
-| `DEAL-09` | `POST` | `/api/v1/admin/auctions/{auctionId}/force-end` | 검토 중 | [운영 강제 종료](../../api/auction/deal-09-post-admin-auctions-by-auctionid-force-end-0c1776eb.md) |
+| `AI-03` | `GET` | `/api/v1/auction-rooms/{auctionId}/catch-up-summary` | 확정 | [중간 입장 요약 조회](../../api/auction/ai-03-get-auction-rooms-by-auctionid-catch-up-summary-2ae776eb.md) |
+| `BID-03` | `POST` | `/api/v1/auctions/{auctionId}/extensions` | 확정 | [판매자 방송 연장](../../api/auction/bid-03-post-auctions-by-auctionid-extensions-408776eb.md) |
+| `BID-05` | `WS` | `/topic/auctions/{auctionId}` | 확정 | [서버 타이머 동기화](../../api/auction/bid-05-ws-topic-auctions-by-auctionid-4ef776eb.md) |
+| `BID-07` | `INTERNAL` | 내부 처리 | 확정 | [비크리 엔진](../../api/auction/bid-07-internal-internal-c29776eb.md) |
+| `DEAL-06, DEAL-08` | `GET` | `/api/v1/auction-rooms/{auctionId}/result` | 확정 | [경매 결과 조회](../../api/auction/deal-06-deal-08-get-auction-rooms-by-auctionid-result-800776eb.md) |
+| `DEAL-09` | `POST` | `/api/v1/admin/auctions/{auctionId}/force-end` | 확정 | [운영 강제 종료](../../api/auction/deal-09-post-admin-auctions-by-auctionid-force-end-0c1776eb.md) |
 | `ROOM-01` | `POST` | `/api/v1/auction-rooms` | 확정 | [경매방 생성](../../api/auction/room-01-post-auction-rooms-177776eb.md) |
 | `ROOM-02` | `GET` | `/api/v1/auction-rooms` | 확정 | [경매방 목록 조회](../../api/auction/room-02-get-auction-rooms-98a776eb.md) |
 | `ROOM-02` | `GET` | `/api/v1/auctions/categories` | 확정 | [경매방 카테고리 목록 조회](../../api/auction/room-02-get-auctions-categories-a23776eb.md) |
@@ -44,15 +44,15 @@
 
 | 연관 기능 ID | Event Type | Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
-| `BID-07, DEAL-09` | `AUCTION_CANCELED` | `/topic/auctions/{auctionId}` | 예정 | [이벤트 명세](../../api/auction/events/auction-canceled.md) |
-| `BID-07` | `AUCTION_ENDED` | `/topic/auctions/{auctionId}` | 작성 중 | [이벤트 명세](../../api/auction/events/auction-ended.md) |
-| `BID-03` | `AUCTION_EXTENDED` | `/topic/auctions/{auctionId}` | 작성 중 | [이벤트 명세](../../api/auction/events/auction-extended.md) |
-| `BID-07` | `AUCTION_NO_SALE` | `/topic/auctions/{auctionId}` | 작성 중 | [이벤트 명세](../../api/auction/events/auction-no-sale.md) |
-| `BID-05` | `AUCTION_PAUSED` | `/topic/auctions/{auctionId}` | 예정 | [이벤트 명세](../../api/auction/events/auction-paused.md) |
-| `BID-05` | `AUCTION_RESUMED` | `/topic/auctions/{auctionId}` | 예정 | [이벤트 명세](../../api/auction/events/auction-resumed.md) |
-| `BID-07` | `AUCTION_SETTLED` | `/topic/auctions/{auctionId}` | 작성 중 | [이벤트 명세](../../api/auction/events/auction-settled.md) |
-| `ROOM-05` | `AUCTION_STARTED` | `/topic/auctions/{auctionId}` | 작성 중 | [이벤트 명세](../../api/auction/events/auction-started.md) |
-| `BID-05` | `TIME_SYNC` | `/topic/auctions/{auctionId}` | 작성 중 | [이벤트 명세](../../api/auction/events/time-sync.md) |
+| `BID-07, DEAL-09` | `AUCTION_CANCELED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-canceled.md) |
+| `BID-07` | `AUCTION_ENDED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-ended.md) |
+| `BID-03` | `AUCTION_EXTENDED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-extended.md) |
+| `BID-07` | `AUCTION_NO_SALE` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-no-sale.md) |
+| `BID-05` | `AUCTION_PAUSED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-paused.md) |
+| `BID-05` | `AUCTION_RESUMED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-resumed.md) |
+| `BID-07` | `AUCTION_SETTLED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-settled.md) |
+| `ROOM-05` | `AUCTION_STARTED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/auction-started.md) |
+| `BID-05` | `TIME_SYNC` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/auction/events/time-sync.md) |
 
 소유 목록에 있어도 상태가 `확정`이 아닌 계약은 확정된 것으로 가정해 구현하지 않는다.
 

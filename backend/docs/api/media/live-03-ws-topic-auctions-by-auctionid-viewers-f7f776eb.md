@@ -12,7 +12,7 @@
 | Notion 도메인 | 방송 |
 | Method | `WS` |
 | Path / Destination | `/topic/auctions/{auctionId}/viewers` |
-| 상태 | 미지정 |
+| 상태 | 확정 |
 | 인증 | 불필요 |
 | 공개 범위 | 미지정 |
 | 담당자 | 김경민 |

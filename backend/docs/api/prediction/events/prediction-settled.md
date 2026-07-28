@@ -12,7 +12,7 @@
 | 연관 기능 ID | `PRED-03` |
 | Destination | `/topic/auctions/{auctionId}` |
 | 수신 대상 | 경매방 전체 |
-| 상태 | 작성 중 |
+| 상태 | 확정 |
 | 우선순위 | Medium |
 | 발생 시점 | 예측 베팅 정산 배치가 완료되었을 때 |
 | data 필드 | winningBucket, totalPool |
