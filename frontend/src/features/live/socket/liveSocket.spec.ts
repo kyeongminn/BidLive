@@ -200,7 +200,8 @@ describe('runReplay — 재조회 후에도 불연속이면 pending 전부 도�
 })
 
 describe('runReplay — await 사이 방 전환 가드 (리뷰 c)', () => {
-  it('스냅샷 조회 도중 방이 바뀌면 옛 세션은 새 방 스토어를 오염시키지 않고 폐기된다', async () => {
+  // 지연 fetch를 fireReceipt로 시작만 시켜두고 resolve는 테스트가 쥔다. 방 전환/미전환만 다르게 태워 가드를 격리한다.
+  const startPendingReplay = () => {
     let resolveFetch: (() => void) | undefined
     mockFetch.mockImplementationOnce(
       () =>
@@ -212,16 +213,51 @@ describe('runReplay — await 사이 방 전환 가드 (리뷰 c)', () => {
     const first = clients[0]
     first.emit(MAIN, versionedEvent('E', 11))
     first.fireReceipt(RECEIPT)
+    return () => resolveFetch?.()
+  }
+
+  it('대조군 — 방 전환이 없으면 뒤늦게 resolve된 스냅샷이 정상 반영된다', async () => {
+    const resolveFetch = startPendingReplay()
+    await flush() // fetch 대기 중
+
+    resolveFetch() // 전환 없이 그대로 resolve
+    await flush()
+
+    // 같은 흐름인데 전환만 없다 — applySnapshot이 실제로 호출된다(아래 가드 테스트의 not.toHaveBeenCalled이 유의미함을 보증)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    expect(mockApply).toHaveBeenCalledTimes(1)
+  })
+
+  it('스냅샷 조회 도중 방이 바뀌면 옛 세션은 새 방 스토어를 오염시키지 않고 폐기된다', async () => {
+    const resolveFetch = startPendingReplay()
     await flush() // 1회차가 fetch를 기다리는 중
 
     // 방 전환 — 새 연결이 active를 교체한다(이전 세션 deactivate)
     connectLiveSocket(fakeStore(), 99)
-    resolveFetch?.() // 옛 세션의 fetch가 뒤늦게 resolve
+    resolveFetch() // 옛 세션의 fetch가 뒤늦게 resolve
     await flush()
 
+    // 앵커: fetch는 실제로 일어났고(거기까지 진행) → 그 뒤에 가드가 막았다("진행 자체가 안 됨"과 구분).
+    expect(mockFetch).toHaveBeenCalledTimes(1)
     // 옛 세션은 active.client가 자기가 아니라 early return → apply/dispatch 없음. 새 세션은 receipt 미발화라 미시작.
     expect(mockApply).not.toHaveBeenCalled()
     expect(mockDispatch).not.toHaveBeenCalled()
+  })
+})
+
+describe('runReplay — 재생 완료 후 실시간 전환(출구)', () => {
+  it('재생이 끝나면(buffering=false) 이후 도착 이벤트는 버퍼를 거치지 않고 즉시 dispatch된다', async () => {
+    mockFetch.mockResolvedValueOnce(snap(10))
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    client.fireReceipt(RECEIPT) // 버퍼 없음 — 재생은 즉시 끝나고 buffering=false로 전환
+    await flush()
+    expect(mockDispatch).not.toHaveBeenCalled() // 재생할 버퍼가 없었음
+
+    // 재생 완료 후 도착한 실시간 이벤트 — 동기적으로 바로 dispatch된다(버퍼 경유 아님)
+    client.emit(MAIN, versionedEvent('LIVE', 99))
+    expect(dispatchedTypes()).toEqual(['LIVE'])
   })
 })
 
