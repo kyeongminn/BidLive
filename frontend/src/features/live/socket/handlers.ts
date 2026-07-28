@@ -154,25 +154,24 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
 // 채팅 토픽  /topic/auctions/{auctionId}/chat
 // ─────────────────────────────────────────────────────────────
 
-/** CHAT_MESSAGE.data → 스토어 ChatMessage. 발신자 null(탈퇴)·검열 상태를 그대로 넘긴다 */
+/** CHAT_MESSAGE.data → 스토어 ChatMessage. 발신자 null(탈퇴)·서버가 가린 필드 목록을 그대로 넘긴다 */
 // 과거 조회 REST(features/chat/history.ts, S15P11A704-379)도 같은 정규화를 쓴다 — 이력·소켓 응답 shape가 같다는 가정.
 export function toChatMessage(data: ChatMessageData): ChatMessage {
   return {
     id: Number(data.messageId),
-    nickname: data.senderNickname,
+    nickname: data.nickname,
     text: data.content,
     isQuestion: data.isQuestion,
     clientMessageId: data.clientMessageId,
-    moderationStatus: data.moderationStatus,
-    isDeleted: data.isDeleted,
+    maskedFields: data.maskedFields,
     createdAt: data.createdAt,
   }
 }
 
 function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
   // 내가 보낸 낙관 행의 에코는 버리지 않고 서버 값으로 교체(update-in-place)한다 —
-  // 서버 messageId·createdAt·moderationStatus로 승격해야 고정공지(NOTICE_*)·질문 큐 messageId 매칭,
-  // 재접속 병합 정렬, 검열 상태(AI-05) 반영이 성립한다(에코를 폐기하면 이 셋이 영영 소실됨).
+  // 서버 messageId·createdAt·maskedFields로 승격해야 고정공지(NOTICE_*)·질문 큐 messageId 매칭,
+  // 재접속 병합 정렬, 서버 마스킹된 content 반영이 성립한다(에코를 폐기하면 이 셋이 영영 소실됨).
   if (data.clientMessageId) {
     const idx = store.chat.findIndex((m) => m.clientMessageId === data.clientMessageId)
     if (idx !== -1) {
@@ -185,15 +184,11 @@ function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
   // 상한 적용은 capChat — 낙관 행(pending/failed)은 밀려나지 않게 예외 처리한다(S15P11A704-399).
   store.chat = capChat([...store.chat, toChatMessage(data)])
 }
-// ⚠️ moderationStatus 갱신 한계 (S15P11A704-303 리뷰): 위 승격은 **내 메시지의 에코**(clientMessageId 매칭)에만
-// 일어난다. 남이 보낸 메시지는 최초 브로드캐스트에 실린 값이 화면상 최종값이라, 나중에 AI가 FLAGGED/BLOCKED로
-// 판정해도 반영할 경로가 없다(메시지별 상태 갱신 이벤트도, messageId 기반 제자리 교체도 없다). 이 MR의 FLAGGED
-// 표시는 그래서 "브로드캐스트 시점에 이미 FLAGGED거나, 내 메시지"인 경우에만 뜬다.
-// 해소는 BE 계약에 달렸다(be-question):
-//   (a) 메시지별 상태 갱신 이벤트를 준다 → messageId로 제자리 교체하는 핸들러를 추가한다.
-//   (b) 판정 완료 후에만 브로드캐스트한다(=PENDING이 남에게 안 보임) → 현재 코드로 충분.
+// 검열은 서버가 발신 시점에 끝내 content를 이미 가린 채 브로드캐스트한다(CHAT-03, 최종 명세 S15P11A704-413).
+// 구 설계의 "나중 AI 판정을 메시지별로 갱신"(303) 문제는 폐기 — 발신 후 상태가 바뀌지 않으므로 messageId 기반
+// 제자리 교체가 필요 없다. 개인 대상 경고·뮤트만 별도 채널(/user/queue/moderation, dispatchModeration)로 온다.
 // 참고: 지금은 clientMessageId로만 중복을 거르므로, BE가 같은 메시지를 재브로드캐스트하면 messageId 중복이
-//       쌓일 수 있다 — (a)로 가면 messageId dedup도 함께 넣는다.
+//       쌓일 수 있다 — 필요해지면 messageId dedup을 추가한다(ULID 정합 S15P11A704-416과 함께).
 
 /** NOTICE_* — 고정 공지 등록·교체·해제 (CHAT-02). content가 비면 해제로 본다 */
 function handleNotice(store: LiveStore, data: NoticeData): void {

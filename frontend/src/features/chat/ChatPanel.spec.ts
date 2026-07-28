@@ -23,8 +23,7 @@ function msg(key: string): ChatMessage {
     text: key,
     isQuestion: false,
     clientMessageId: key, // key로 식별
-    moderationStatus: null,
-    isDeleted: false,
+    maskedFields: [],
     createdAt: '2026-01-01T00:00:00.000Z',
   }
 }
@@ -258,6 +257,30 @@ describe('ChatPanel — 전송 실패 행 조치 (S15P11A704-400)', () => {
 
     expect(live.chat.map((m) => m.clientMessageId)).toEqual(['a', 'b']) // 실제 제거됨
     expect(st.v).toBe(100) // 지운 행(20px) 보정 안 함 → scrollTop 그대로
+  })
+})
+
+describe('ChatPanel — 검열 표시 (S15P11A704-413)', () => {
+  it('maskedFields가 있으면 서버가 가린 content를 그대로 렌더하고 중립 「검열됨」 힌트를 붙인다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), text: '이런 **', maskedFields: ['content'] }]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('이런 **') // 서버본 그대로 노출(FE 재가공 없음)
+    expect(wrapper.text()).toContain('검열됨')
+  })
+
+  it('maskedFields가 비면 검열 힌트를 붙이지 않는다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), text: '평범한 인사', maskedFields: [] }]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('평범한 인사')
+    expect(wrapper.text()).not.toContain('검열됨')
   })
 })
 

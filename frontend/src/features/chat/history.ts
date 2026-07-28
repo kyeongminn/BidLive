@@ -54,8 +54,7 @@ function mockOlderPage(beforeMessageId: number, size: number): ChatHistoryPage {
       text: `지난 대화 메시지 #${id}`,
       isQuestion: false,
       clientMessageId: null,
-      moderationStatus: null,
-      isDeleted: false,
+      maskedFields: [],
       // id에서 파생한 결정적 시각(실 데이터는 서버값). 오래될수록 과거.
       createdAt: new Date(1_700_000_000_000 + id).toISOString(),
     })

@@ -47,10 +47,11 @@ export interface ChatMessage {
   isQuestion: boolean
   /** 멱등 처리용 — 내가 보낸 메시지가 브로드캐스트로 돌아온 것을 걸러낸다 */
   clientMessageId: string | null
-  /** 검열 상태 — 가림 처리 조건(AI-05) */
-  moderationStatus: string | null
-  /** 삭제(검열/판매자) 여부 — docs/04 §3.7 is_deleted */
-  isDeleted: boolean
+  /**
+   * 서버가 발신 시점에 가린 필드 목록 (CHAT-03, S15P11A704-413). content는 이미 서버가 마스킹해 보내므로
+   * 화면은 content를 그대로 렌더하고, 비어있지 않으면 「검열됨」 힌트만 붙인다. (구 moderationStatus/isDeleted 폐기)
+   */
+  maskedFields?: string[]
   /** 수신 시각 (ISO 8601) — 타임스탬프 표시·재접속 병합 정렬 기준 */
   createdAt: string
   /**
@@ -345,8 +346,8 @@ export const useLiveStore = defineStore('live', {
           text: payload.content,
           isQuestion: payload.isQuestion,
           clientMessageId: payload.clientMessageId,
-          moderationStatus: null,
-          isDeleted: false,
+          // 낙관 행은 아직 서버 마스킹 전 — 비움. 서버 에코가 오면 maskedFields 포함해 통째 교체된다.
+          maskedFields: [],
           createdAt: new Date().toISOString(),
           // 실 전송(chatPublish 주입됨)이면 에코 승격 전까지 대기 표시. 목 모드(null)는 에코가 없어 대기로 안 둔다.
           pending: chatPublish !== null,
