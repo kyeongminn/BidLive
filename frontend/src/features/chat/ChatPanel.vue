@@ -125,13 +125,15 @@ function tailKey(arr: ChatMessage[]): string | number | null {
 }
 
 // 앞단 트림된 픽셀 높이를 옛 DOM에서 잰다(S15P11A704-392) — 잘린 첫 생존 항목의 offsetTop 차이 = 트림 영역 높이.
-// jsdom 등 레이아웃이 없으면 0이라 보정이 no-op이 된다(무해).
+// 메시지 행만 [data-chat-row]로 집는다 — el.children 순서에 기대지 않아, 나중에 날짜 구분선·시스템 행이
+// 끼어도 엉뚱한 높이를 재지 않는다(리뷰 3). jsdom 등 레이아웃이 없으면 offsetTop이 0이라 보정이 no-op(무해).
 function measureTrimmedPx(el: HTMLElement, removed: number): number {
   if (removed <= 0) return 0
-  const firstChild = el.children[0] as HTMLElement | undefined
-  const firstSurvivor = el.children[removed] as HTMLElement | undefined
-  if (!firstChild || !firstSurvivor) return 0
-  return firstSurvivor.offsetTop - firstChild.offsetTop
+  const rows = el.querySelectorAll<HTMLElement>('[data-chat-row]')
+  const firstRow = rows[0]
+  const firstSurvivor = rows[removed]
+  if (!firstRow || !firstSurvivor) return 0
+  return firstSurvivor.offsetTop - firstRow.offsetTop
 }
 
 watch(messages, async (next, prev) => {
@@ -263,6 +265,7 @@ function send() {
         <div
           v-for="m in messages"
           :key="m.clientMessageId ?? m.id"
+          data-chat-row
           class="text-[13px] leading-relaxed"
           :class="[
             highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
