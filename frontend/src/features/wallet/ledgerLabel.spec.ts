@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LedgerEntry } from '@/mocks/wallet'
+import type { PointLedgerEntry as LedgerEntry } from '@/shared/api/wallets'
 import {
   holdDirectionLabel,
   isHoldTransfer,
@@ -16,14 +16,14 @@ import {
 
 function entry(overrides: Partial<LedgerEntry>): LedgerEntry {
   return {
-    id: 1,
+    ledgerId: 1,
     walletType: 'TRADE',
     transactionType: 'CHARGE',
     availableChange: 0,
     heldChange: 0,
     availableBalanceAfter: 0,
     heldBalanceAfter: 0,
-    createdAt: 0,
+    createdAt: '2026-07-28T00:00:00+09:00',
     description: '',
     referenceType: 'PAYMENT',
     referenceId: null,

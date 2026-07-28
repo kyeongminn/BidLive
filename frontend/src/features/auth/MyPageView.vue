@@ -111,8 +111,9 @@ async function loadTodos() {
 
 onMounted(async () => {
   normalizeTabQuery()
-  // 지갑 목 재로드 가드 — 충전 화면에서 돌아왔을 때 잔액이 초기화되지 않게 (S15P11A704-333)
-  if (!wallet.loaded) wallet.loadWallet()
+  // 매번 새로 받는다 — 마이페이지는 충전·출금하고 돌아오는 자리다.
+  // 중복 조회는 스토어의 single-flight가 막는다 (S15P11A704-333에서 `loaded` 가드 제거).
+  void wallet.loadWallet()
   try {
     summary.value = (await getMyProfile()).activitySummary
   } catch (error) {

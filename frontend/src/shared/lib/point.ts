@@ -23,8 +23,17 @@ export function formatSignedPoint(value: number, walletType: WalletType = 'TRADE
   return `${sign}${formatPoint(value, walletType)}`
 }
 
-/** 원장 시각 라벨 — 오늘/어제는 시각까지, 그 이전은 날짜로 */
-export function formatLedgerTime(epochMs: number, now: number = Date.now()): string {
+/**
+ * 원장 시각 라벨 — 오늘/어제는 시각까지, 그 이전은 날짜로.
+ *
+ * 서버는 ISO 8601 문자열을 주고(`PointLedgerEntry.createdAt`) 목은 epoch ms로 작성한다.
+ * 어느 쪽이든 받는다 — 호출부마다 파싱을 흩뿌리면 한 곳만 빠뜨렸을 때 `Invalid Date`가 조용히 렌더된다.
+ *
+ * 날짜만 필요한 자리(방 카드의 "어제 낙찰")는 `shared/lib/relativeTime.ts`가 담당한다.
+ */
+export function formatLedgerTime(value: string | number, now: number = Date.now()): string {
+  const epochMs = typeof value === 'number' ? value : Date.parse(value)
+  if (Number.isNaN(epochMs)) return ''
   const date = new Date(epochMs)
   const startOfToday = new Date(now)
   startOfToday.setHours(0, 0, 0, 0)

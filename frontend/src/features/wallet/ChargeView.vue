@@ -34,6 +34,8 @@ const rawAmount = ref('50,000')
 const provider = ref('KAKAO')
 const submitting = ref(false)
 const doneMessage = ref('')
+/** 제출이 거절된 사유. 서버 검증·중복 요청(409)이 여기로 온다 (출금 화면과 같은 처리) */
+const submitError = ref('')
 
 const available = computed(() => wallet.tradeWallet.availableBalance)
 const held = computed(() => wallet.tradeWallet.heldBalance)
@@ -45,11 +47,10 @@ const paymentAmount = computed(() => amount.value)
 
 // 모달일 때는 지갑 화면이 이미 불러온 잔액을 props로 받았다. 라우트로 독립했으니 직접 불러온다 —
 // 헤더 지갑 칩처럼 지갑 화면을 거치지 않고 들어오면 잔액이 0으로 보인다.
-// ⚠️ `loadWallet()`은 목 데이터를 통째로 다시 깐다. 이미 불러왔으면 부르지 않는다 —
-//    그러지 않으면 이 화면에서 충전한 결과가 복귀 직후 초기값으로 되돌아간다.
-//    **실 API 전환 시 이 가드는 반대로 해가 된다(서버 잔액을 못 받는다) — 제거는 S15P11A704-333.**
+// 매번 새로 받는다 — 서버 잔액이 정본이고, 충전 응답도 갱신된 잔액을 준다.
+// (예전 `!loaded` 가드는 목 데이터가 초기화되는 것을 막으려던 것이었다 — S15P11A704-333에서 제거)
 onMounted(() => {
-  if (!wallet.loaded) wallet.loadWallet()
+  void wallet.loadWallet()
 })
 
 function onInput(event: Event) {
@@ -62,10 +63,18 @@ function pickPreset(value: number) {
   rawAmount.value = formatAmount(value)
 }
 
-function submit() {
+async function submit() {
   if (amount.value <= 0 || submitting.value) return
   submitting.value = true
-  wallet.chargeTradePoint(amount.value)
+  submitError.value = ''
+  // 실패 사유를 버리지 않는다 — 서버 검증·중복 요청(409)이 전부 이 분기로 온다
+  const failure = await wallet.chargeTradePoint(amount.value)
+  if (failure) {
+    submitError.value = failure
+    doneMessage.value = ''
+    submitting.value = false
+    return
+  }
   wallet.setActiveWalletType('TRADE')
   // 결과를 잠깐 보여주고 돌아간다 — 복귀 화면으로 토스트 상태를 넘기지 않기 위해서다.
   doneMessage.value = `${formatPoint(amount.value)} 충전 완료 · 테스트 결제`
@@ -173,6 +182,8 @@ function submit() {
           언제든 출금할 수 있어요.
         </p>
       </div>
+
+      <p v-if="submitError" class="text-red mt-4 text-[13px]" role="alert">{{ submitError }}</p>
 
       <p v-if="doneMessage" class="text-success mt-4 text-[13px] font-semibold" role="status">
         {{ doneMessage }}

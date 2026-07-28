@@ -78,10 +78,10 @@ const inputError = computed(() => {
 /** 화면에 띄울 오류 한 줄. 입력이 이미 틀렸으면 그쪽을 먼저 보여준다 */
 const error = computed(() => inputError.value || submitError.value)
 
-// 충전 화면과 같은 이유로 직접 부른다. 이미 불러왔으면 부르지 않는다 —
-// 실 API 전환 시 이 가드는 반대로 해가 된다 — 제거는 S15P11A704-333.
+// 충전 화면과 같은 이유로 직접 부른다. 매번 새로 받는다 —
+// 출금 상한이 가용 잔액이라 굳은 값으로 판정하면 안 된다 (S15P11A704-333에서 `loaded` 가드 제거).
 onMounted(() => {
-  if (!wallet.loaded) wallet.loadWallet()
+  void wallet.loadWallet()
   void loadAccount()
 })
 
@@ -149,17 +149,18 @@ async function saveAccount() {
   }
 }
 
-function submit() {
+async function submit() {
   if (amount.value <= 0 || inputError.value || submitting.value || !hasAccount.value) return
+  submitting.value = true
   submitError.value = ''
-  // 실패 사유를 버리지 않는다 — 실 API(319)가 붙으면 서버 검증·잔액 경합이 전부 이 분기로 온다
-  const failure = wallet.withdrawTradePoint(amount.value)
+  // 실패 사유를 버리지 않는다 — 서버 검증·잔액 경합·중복 요청(409)이 전부 이 분기로 온다
+  const failure = await wallet.withdrawTradePoint(amount.value)
   if (failure) {
     submitError.value = failure
     doneMessage.value = ''
+    submitting.value = false
     return
   }
-  submitting.value = true
   wallet.setActiveWalletType('TRADE')
   doneMessage.value = `${formatPoint(amount.value)} 출금 신청 완료 · 테스트 송금`
   scheduleReturn(900)

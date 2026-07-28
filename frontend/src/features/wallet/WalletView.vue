@@ -8,7 +8,7 @@
 // - 원장은 `trade_point_ledger`/`betting_point_ledger` 두 테이블로 분리 → 병합하지 않고 탭으로 나눈다.
 // - 홀드 행은 두 델타의 합이 0이라 "증감 0"으로 보인다 → 금액 대신 "보류/해제" 라벨과 이동 방향으로 렌더.
 // - 원장은 append-only다 → 수정·삭제 UI를 두지 않는다.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWalletStore } from '@/stores/wallet'
 import type { LedgerEntry, WalletType } from '@/stores/wallet'
@@ -28,9 +28,9 @@ const router = useRouter()
 const wallet = useWalletStore()
 
 onMounted(() => {
-  // 충전 화면(`/wallet/charge`)에서 돌아올 때 다시 부르면 목 데이터가 초기화돼 충전분이 사라진다.
-  // 실 API 전환 시에는 이 가드를 걷어내야 한다 — S15P11A704-333
-  if (!wallet.loaded) wallet.loadWallet()
+  // 매번 새로 받는다. 충전·출금하고 돌아오는 동선이라 잔액이 굳어 있으면 안 된다 —
+  // 중복 조회는 스토어의 single-flight가 막는다 (S15P11A704-333에서 `loaded` 가드를 걷어냈다).
+  void wallet.loadWallet()
 })
 
 const WALLET_TABS: { type: WalletType; label: string }[] = [
@@ -70,19 +70,10 @@ watch(
   { immediate: true },
 )
 
-const LEDGER_PAGE = 8
-const shown = ref(LEDGER_PAGE)
-
-// 지갑을 바꾸면 원장도 처음부터 다시 (두 테이블이 분리돼 있어 페이지 커서를 공유하지 않는다)
-watch(
-  () => wallet.activeWalletType,
-  () => {
-    shown.value = LEDGER_PAGE
-  },
-)
-
-const visibleLedger = computed(() => wallet.activeLedger.slice(0, shown.value))
-const hasMore = computed(() => shown.value < wallet.activeLedger.length)
+// 원장은 서버 커서 페이지다(기본 20). 예전에는 전체를 받아 `slice`로 흉내 냈는데,
+// 이제 "더 보기"가 실제로 다음 페이지를 받아 온다.
+const visibleLedger = computed(() => wallet.activeLedger)
+const hasMore = computed(() => wallet.activeLedgerHasNext)
 
 const ledgerSub = computed(() =>
   wallet.activeWalletType === 'TRADE'
@@ -263,7 +254,7 @@ function goWithdraw() {
         <ul v-if="visibleLedger.length > 0" class="border-line bg-surface mt-4 rounded-2xl border">
           <li
             v-for="entry in visibleLedger"
-            :key="entry.id"
+            :key="entry.ledgerId"
             class="border-line flex items-center gap-3 border-b px-4 py-3.5 last:border-b-0"
           >
             <span
@@ -301,10 +292,11 @@ function goWithdraw() {
           <button
             v-if="hasMore"
             type="button"
-            class="border-line text-dim hover:bg-cream bg-surface rounded-full border px-5 py-2.5 text-[13px] font-medium transition"
-            @click="shown += LEDGER_PAGE"
+            class="border-line text-dim hover:bg-cream bg-surface rounded-full border px-5 py-2.5 text-[13px] font-medium transition disabled:cursor-not-allowed disabled:opacity-45"
+            :disabled="wallet.activeLedgerLoading"
+            @click="wallet.loadMoreLedger()"
           >
-            더 보기
+            {{ wallet.activeLedgerLoading ? '불러오는 중…' : '더 보기' }}
           </button>
           <p v-else class="text-faint text-[12.5px]">더 이상 내역이 없어요</p>
         </div>
