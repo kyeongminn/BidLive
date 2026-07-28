@@ -23,6 +23,13 @@ const room = useRoomStore()
 const heroSlides = computed(() => mockHeroSlides(room.rooms))
 const endingSoon = computed(() => mockEndingSoon(room.rooms, 4))
 
+/**
+ * 아직 진행 중 방을 못 받은 상태. 목록 화면과 스토어를 공유하므로
+ * `/rooms?state=ended`에서 넘어오면 **비어 있는 채로 잠깐 그려진다** — 그때 두 블록이
+ * 통째로 사라져 레이아웃이 튄다. 빈 목록과 "아직 안 왔다"를 구분해서 안내한다.
+ */
+const pending = computed(() => room.loading && room.rooms.length === 0)
+
 onMounted(() => {
   // 홈이 쓰는 건 **진행 중 방뿐**이다(히어로·마감 임박 둘 다). 서버에 그렇게 묻는다 —
   // 예전엔 전체를 받아 화면에서 걸렀는데, 목록이 커서 페이지가 되면서 그 방식이 깨졌다.
@@ -72,19 +79,28 @@ function openRoom(target: AuctionRoomSummary) {
         </RouterLink>
       </div>
 
-      <LiveHeroCarousel :slides="heroSlides" />
+      <div
+        v-if="pending"
+        class="border-line bg-surface text-faint flex min-h-75 items-center justify-center rounded-2xl border text-[13px]"
+      >
+        라이브를 불러오는 중이에요
+      </div>
+      <LiveHeroCarousel v-else :slides="heroSlides" />
 
       <section class="mt-4 flex min-h-0 flex-col gap-2.5 lg:mt-0" aria-label="마감 임박">
         <h2 class="text-ink flex items-center gap-2 text-[14px] font-bold tracking-[-0.01em]">
           <span class="bg-red h-1.5 w-1.5 rounded-full" aria-hidden="true" />
           마감 임박
         </h2>
-        <EndingSoonCard
-          v-for="target in endingSoon"
-          :key="target.auctionId"
-          :room="target"
-          @select="openRoom"
-        />
+        <p v-if="pending" class="text-faint text-[12.5px]">불러오는 중이에요</p>
+        <template v-else>
+          <EndingSoonCard
+            v-for="target in endingSoon"
+            :key="target.auctionId"
+            :room="target"
+            @select="openRoom"
+          />
+        </template>
       </section>
     </div>
   </main>

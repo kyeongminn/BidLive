@@ -109,6 +109,10 @@ export interface RoomListQuery {
   keyword?: string
 }
 
+/** 같은 목록을 가리키는 조건인가 — "지금 목록을 비울지" 판단에 쓴다 */
+const isSameQuery = (a: RoomListQuery, b: RoomListQuery): boolean =>
+  a.status === b.status && a.categoryId === b.categoryId && a.keyword === b.keyword
+
 // 오너: FE1 (ROOM-01~07)
 export const useRoomStore = defineStore('room', {
   state: () => ({
@@ -150,6 +154,15 @@ export const useRoomStore = defineStore('room', {
      */
     async loadRooms(query: RoomListQuery = {}): Promise<void> {
       const token = (requestSeq += 1)
+      // **조건이 바뀌면 지금 목록을 먼저 비운다.** 응답이 올 때까지 두면 종료 탭을 눌러도
+      // 진행중 카드가 그대로 보인다 — 사용자에겐 "탭이 안 먹었다"가 아니라 **잘못된 탭 내용**이다.
+      // 같은 조건을 다시 받는 경우(홈 재진입 등)는 비우지 않는다. 멀쩡한 화면을 깜빡이게 할 뿐이다.
+      if (!isSameQuery(this.activeQuery, query)) {
+        this.rooms = []
+        this.nextCursor = null
+        this.hasNext = false
+        this.loaded = false
+      }
       this.activeQuery = { ...query }
       this.loading = true
       this.loadError = null

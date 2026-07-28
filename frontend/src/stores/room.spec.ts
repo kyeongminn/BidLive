@@ -75,6 +75,45 @@ describe('useRoomStore.loadRooms', () => {
     expect(endedAt).toEqual([...endedAt].sort((a, b) => b - a))
   })
 
+  describe('질의 전환', () => {
+    it('조건이 바뀌면 응답을 기다리는 동안 이전 목록을 그리지 않는다', async () => {
+      // 안 비우면 종료 탭을 눌러도 진행중 카드가 그대로 보인다 —
+      // 사용자에겐 "탭이 안 먹었다"가 아니라 **잘못된 탭 내용**이다
+      const store = useRoomStore()
+      await store.loadRooms({ status: 'LIVE' })
+      expect(store.rooms.length).toBeGreaterThan(0)
+
+      const pending = store.loadRooms({ status: 'ENDED' })
+      expect(store.rooms).toHaveLength(0)
+      expect(store.loading).toBe(true)
+
+      await pending
+      expect(store.rooms.every((r) => r.status === 'ENDED')).toBe(true)
+    })
+
+    it('같은 조건을 다시 받을 때는 비우지 않는다 — 멀쩡한 화면을 깜빡이게 할 뿐이다', async () => {
+      // 홈은 마운트마다 `status=LIVE`를 다시 건다. 매번 비우면 히어로가 깜빡인다
+      const store = useRoomStore()
+      await store.loadRooms({ status: 'LIVE' })
+      const before = store.rooms.length
+
+      const pending = store.loadRooms({ status: 'LIVE' })
+      expect(store.rooms).toHaveLength(before)
+
+      await pending
+    })
+
+    it('카테고리만 바뀌어도 비운다', async () => {
+      const store = useRoomStore()
+      await store.loadRooms({ status: 'ENDED' })
+
+      const pending = store.loadRooms({ status: 'ENDED', categoryId: 6 })
+      expect(store.rooms).toHaveLength(0)
+
+      await pending
+    })
+  })
+
   describe('요청 경합', () => {
     it('늦게 도착한 이전 탭 결과가 지금 탭을 덮지 않는다', async () => {
       // 탭을 빠르게 바꾸면 실제로 생긴다. 덮이면 "종료를 눌렀는데 진행중이 보인다"
