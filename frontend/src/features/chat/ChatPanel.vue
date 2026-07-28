@@ -89,15 +89,12 @@ onUnmounted(() => {
   if (warningTimer !== null) clearTimeout(warningTimer)
 })
 
-// 검열 상태 표시 정책 (AI-05, 확정 S15P11A704-303). 값 목록: shared/api/types ModerationStatus
-// (PENDING | PASSED | FLAGGED | BLOCKED).
-//  - BLOCKED : 확정 차단 → 내용을 가린다("검열로 가려진 메시지예요").
-//  - FLAGGED : AI가 의심했으나 미확정 → 내용은 그대로 보이되 '검토 중' 표식만 붙인다.
-//              (오탐인 정상 메시지를 가리지 않으면서 검열 신호는 surface — BLOCKED처럼 가리지 않는다.)
-//  - PENDING/PASSED/null : 정상 노출. PENDING은 아직 판정 전이며, 서버 판정이 나면 에코로
-//              moderationStatus가 승격돼(handlers.handleChatMessage) FLAGGED/BLOCKED 표시로 바뀐다.
-const isBlocked = (m: ChatMessage) => m.moderationStatus === 'BLOCKED'
-const isFlagged = (m: ChatMessage) => m.moderationStatus === 'FLAGGED'
+// 검열 표시 정책 (CHAT-03, 최종 명세 정합 S15P11A704-413).
+// 구 per-message moderationStatus(FLAGGED/BLOCKED) 모델은 폐기됐다. 최종 명세는:
+//  - 서버가 발신 시점에 마스킹을 끝내 content를 이미 가린 채로 보낸다 → 화면은 content를 그대로 렌더한다.
+//  - maskedFields가 어느 필드를 가렸는지 알려줄 뿐이라, 비어있지 않으면 '검열됨' 힌트만 덧붙인다(내용 자체는 서버본 그대로).
+//  - 개인 대상 판정(경고·뮤트)은 이 이벤트가 아니라 /user/queue/moderation으로 온다(dispatchModeration).
+const isMasked = (m: ChatMessage) => (m.maskedFields?.length ?? 0) > 0
 
 const listEl = ref<HTMLElement | null>(null)
 function scrollToBottom() {
@@ -349,49 +346,47 @@ function send() {
             m.pending ? 'opacity-60' : '',
           ]"
         >
-          <span v-if="isBlocked(m)" class="text-faint italic">검열로 가려진 메시지예요</span>
-          <template v-else>
-            <!-- FLAGGED(미확정 검열) — 내용은 보이되 중립 '검토 중' 표식. 레드는 라이브·입찰 기능색이라 안 쓴다(규칙 1) -->
-            <span
-              v-if="isFlagged(m)"
-              class="bg-line/60 text-dim mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
-              title="AI가 검토 중인 메시지예요"
-              >검토 중</span
+          <span
+            v-if="m.isQuestion"
+            class="bg-slate-tint text-slate-tint-text mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+            >질문</span
+          >
+          <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
+          <!-- content는 서버가 이미 마스킹해 보낸다(CHAT-03) — 그대로 렌더한다. -->
+          <span class="text-dim">{{ m.text }}</span>
+          <!-- 가려진 필드가 있으면 중립 '검열됨' 힌트만 붙인다. 레드는 라이브·입찰 기능색이라 안 쓴다(규칙 1).
+             maskedFields는 content 외 다른 필드(닉네임 등)도 가릴 수 있어 문구는 특정 필드를 단정하지 않는다. -->
+          <span
+            v-if="isMasked(m)"
+            class="bg-line/60 text-dim ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+            title="약관에 따라 일부 내용이 가려졌어요"
+            >검열됨</span
+          >
+          <!-- 전송 실패(S15P11A704-383·400) — 대기 큐 상한 초과로 폐기됨. 재입력 신호라 흐리게 안 하고
+             중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1). 재시도(같은 clientMessageId, 멱등)·닫기 경로 -->
+          <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[10px]">
+            <span class="text-dim font-medium" role="status">· 전송 실패</span>
+            <button
+              type="button"
+              class="text-ink disabled:text-faint font-semibold underline underline-offset-2 hover:no-underline disabled:no-underline"
+              :disabled="locked"
+              @click="retryFailed(m)"
             >
-            <span
-              v-if="m.isQuestion"
-              class="bg-slate-tint text-slate-tint-text mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-              >질문</span
+              다시 시도
+            </button>
+            <button
+              type="button"
+              class="text-faint hover:text-dim"
+              aria-label="실패한 메시지 닫기"
+              @click="dismissFailed(m)"
             >
-            <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
-            <span class="text-dim">{{ m.text }}</span>
-            <!-- 전송 실패(S15P11A704-383) — 대기 큐 상한 초과로 폐기됨(재시도 안 됨). 재입력 신호라 흐리게 안 하고
-               중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1) -->
-            <!-- 전송 실패(S15P11A704-383·400) — 재시도(같은 clientMessageId, 멱등)·닫기 경로. 레드=기능색이라 배제, 중립 톤 -->
-            <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[10px]">
-              <span class="text-dim font-medium" role="status">· 전송 실패</span>
-              <button
-                type="button"
-                class="text-ink disabled:text-faint font-semibold underline underline-offset-2 hover:no-underline disabled:no-underline"
-                :disabled="locked"
-                @click="retryFailed(m)"
-              >
-                다시 시도
-              </button>
-              <button
-                type="button"
-                class="text-faint hover:text-dim"
-                aria-label="실패한 메시지 닫기"
-                @click="dismissFailed(m)"
-              >
-                닫기
-              </button>
-            </span>
-            <!-- 전송 대기(S15P11A704-376) — 에코 승격 전. 중립색만. 에코 오면 pending 해제돼 사라진다 -->
-            <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
-              >전송 중…</span
-            >
-          </template>
+              닫기
+            </button>
+          </span>
+          <!-- 전송 대기(S15P11A704-376) — 에코 승격 전. 중립색만. 에코 오면 pending 해제돼 사라진다 -->
+          <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
+            >전송 중…</span
+          >
         </div>
       </div>
 

@@ -115,18 +115,17 @@ export function startMockLiveFeed(
   // 채팅 — 순서대로 흘린다(발신자·질문 칩 구분은 핸들러/ChatPanel이 처리)
   timers.push(
     setInterval(() => {
-      const [senderNickname, content, isQuestion] = CHAT_LINES[msgIndex++ % CHAT_LINES.length]
+      const [nickname, content, isQuestion] = CHAT_LINES[msgIndex++ % CHAT_LINES.length]
       dispatchChatTopic(store, {
         type: 'CHAT_MESSAGE',
         data: {
           messageId: Date.now(),
-          senderMemberId: null,
-          senderNickname,
+          memberId: null,
+          nickname,
           content,
           isQuestion,
           clientMessageId: null,
-          moderationStatus: null,
-          isDeleted: false,
+          maskedFields: [],
           createdAt: iso(),
         },
       })
