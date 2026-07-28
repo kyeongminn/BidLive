@@ -8,6 +8,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -19,6 +20,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import org.hibernate.annotations.Check;
 
+/** 회원이 보유한 거래 또는 베팅 포인트 잔액을 관리한다. */
 @Entity
 @Table(
 	name = "wallet",
@@ -35,8 +37,16 @@ public class Wallet {
 	@Column(name = "wallet_id")
 	private Long id;
 
+	@Column(name = "member_id", nullable = false)
+	private Long memberId;
+
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "member_id", nullable = false)
+	@JoinColumn(
+		name = "member_id",
+		insertable = false,
+		updatable = false,
+		foreignKey = @ForeignKey(name = "fk_wallet_member")
+	)
 	private Member member;
 
 	@Enumerated(EnumType.STRING)
@@ -58,13 +68,13 @@ public class Wallet {
 	protected Wallet() {
 	}
 
-	private Wallet(Member member, WalletType walletType) {
-		this.member = member;
+	private Wallet(Long memberId, WalletType walletType) {
+		this.memberId = memberId;
 		this.walletType = walletType;
 	}
 
-	public static Wallet empty(Member member, WalletType walletType) {
-		return new Wallet(member, walletType);
+	public static Wallet empty(Long memberId, WalletType walletType) {
+		return new Wallet(memberId, walletType);
 	}
 
 	@PrePersist
@@ -77,6 +87,10 @@ public class Wallet {
 	@PreUpdate
 	void onUpdate() {
 		updatedAt = Instant.now();
+	}
+
+	public Long getMemberId() {
+		return memberId;
 	}
 
 	public WalletType getWalletType() {
