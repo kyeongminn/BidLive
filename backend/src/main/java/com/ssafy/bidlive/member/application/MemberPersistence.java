@@ -10,4 +10,6 @@ public interface MemberPersistence {
 	Member save(Member member);
 
 	Optional<Member> findById(Long memberId);
+
+	Optional<Member> findByIdForUpdate(Long memberId);
 }

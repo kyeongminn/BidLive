@@ -99,4 +99,16 @@ public class MemberTermAgreement {
 	public boolean isAgreed() {
 		return agreed;
 	}
+
+	public Instant getAgreedAt() {
+		return agreedAt;
+	}
+
+	public void changeDecision(boolean agreed, Instant agreedAt) {
+		if (this.agreed == agreed) {
+			return;
+		}
+		this.agreed = agreed;
+		this.agreedAt = agreedAt;
+	}
 }

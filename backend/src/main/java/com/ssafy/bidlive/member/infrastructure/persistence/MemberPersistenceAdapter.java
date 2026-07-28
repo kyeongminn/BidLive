@@ -25,4 +25,9 @@ public class MemberPersistenceAdapter implements MemberPersistence {
 	public Optional<Member> findById(Long memberId) {
 		return repository.findById(memberId);
 	}
+
+	@Override
+	public Optional<Member> findByIdForUpdate(Long memberId) {
+		return repository.findByIdForUpdate(memberId);
+	}
 }
