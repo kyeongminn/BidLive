@@ -240,6 +240,19 @@ function send() {
   draft.value = ''
   asQuestion.value = false
 }
+
+/**
+ * Enter 전송 키 핸들러 (S15P11A704-420). 한글 IME 조합 중 마지막 글자를 확정하려고 누르는 Enter는
+ * `isComposing`(구형 브라우저 폴백 keyCode 229)으로 걸러 전송하지 않는다 — 조합이 덜 끝난 미완성 문장이
+ * 전송되거나 같은 메시지가 두 번 나가는 것을 막는다. 조합이 아닐 때만 기본 줄바꿈을 막고 전송한다.
+ * (template의 `.exact`가 Shift+Enter 등 수식어 조합은 이미 제외 → 줄바꿈으로 남는다. `.prevent`는
+ *  핸들러 실행 전 무조건 preventDefault라 조합 확정까지 막으므로 쓰지 않고 여기서 조건부로 막는다.)
+ */
+function onEnterKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
+  e.preventDefault()
+  send()
+}
 </script>
 
 <template>
@@ -425,7 +438,7 @@ function send() {
             placeholder="메시지 입력…"
             aria-label="채팅 메시지"
             class="border-line text-ink focus:border-terra focus:ring-terra-tint bg-surface max-h-24 min-h-[38px] flex-1 resize-none rounded-[10px] border px-3 py-2 text-[13px] outline-none focus:ring-2"
-            @keydown.enter.exact.prevent="send"
+            @keydown.enter.exact="onEnterKey"
           />
           <button
             type="button"
