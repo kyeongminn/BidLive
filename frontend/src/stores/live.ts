@@ -24,12 +24,12 @@ export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'reconnecti
 
 /**
  * 고정 공지 (CHAT-02). 갱신 주체인 NOTICE_* 이벤트(socket/types.ts `NoticeData`)의 필드형에 맞춘다 —
- * messageId는 Id(number)|null, content는 string|null.
- * (realtimeState.ts의 동명 타입은 messageId가 string이라 형이 달라 재사용하지 않는다 — 스냅샷 복원 시
- *  핸들러가 변환한다, S15P11A704-202.)
+ * messageId는 ULID 문자열|null(S15P11A704-416), content는 string|null.
+ * (messageId를 채팅 ChatMessage.id·스냅샷 realtimeState.PinnedNotice와 같은 string으로 통일해,
+ *  「고정공지↔원본 메시지 매칭」이 타입 수준에서 성립하고 소켓/스냅샷 경로 간 변환이 필요 없다.)
  */
 export interface PinnedNotice {
-  messageId: number | null
+  messageId: string | null
   content: string | null
 }
 
@@ -405,7 +405,8 @@ export const useLiveStore = defineStore('live', {
     /**
      * 채팅 과거 조회 (CHAT, S15P11A704-379) — 현재 가진 가장 오래된 확정 메시지 이전 한 페이지를 REST로 불러와 앞에 붙인다.
      * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(ULID 문자열).
-     * 확정 판별은 `!pending && !failed` — 서버 id를 받은 행(라이브·older)만 커서 후보다. 낙관 행(임시키 `opt-N`)은 건너뛴다(S15P11A704-416).
+     * 확정 판별은 `!id.startsWith('opt-')` — 서버 id(ULID)를 받은 행(라이브·older)만 커서 후보다. 낙관 임시키(`opt-N`)는 건너뛴다(S15P11A704-416).
+     * (pending 대신 id로 보는 이유: 목 모드는 낙관 행이 pending:false라 pending 기준이면 임시키가 커서로 새어든다.)
      * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어). 실패는 조용히 두고 재스크롤 시 재시도한다(hasMore 유지).
      * ⚠️ 실 엔드포인트는 가정 계약(S15P11A704-401 BE 확정 대기) — history.ts fetchChatHistory가 목/가정실 분기를 흡수한다.
      */
@@ -413,7 +414,7 @@ export const useLiveStore = defineStore('live', {
       if (this.chatLoadingOlder || !this.chatHasMore) return
       // 보관 중인 older가 상한이면 더 안 불러온다 — 무한 누적 방어(S15P11A704-406). 화면 안내와 같은 getter를 읽는다.
       if (this.atOlderChatCap) return
-      const oldest = this.chat.find((m) => !m.pending && !m.failed)
+      const oldest = this.chat.find((m) => !m.id.startsWith('opt-'))
       if (!oldest) return // 확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없다
       this.chatLoadingOlder = true
       try {

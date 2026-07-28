@@ -186,7 +186,8 @@ export type ChatMessageEvent = SocketEvent<'CHAT_MESSAGE', ChatMessageData>
  * 정확한 하위 타입명·필드가 미확정이라 프리픽스 매칭으로 처리한다(핸들러에서 startsWith).
  */
 export interface NoticeData {
-  messageId: Id | null
+  /** 공지 원본 메시지 PK — ULID 문자열(채팅 messageId와 같은 공간, S15P11A704-416). 해제 이벤트 등에선 null */
+  messageId: string | null
   content: string | null
 }
 // 판별자를 살리려 템플릿 리터럴을 쓴다 — TType이 `string`이면 유니온에서 좁혀지지 않아

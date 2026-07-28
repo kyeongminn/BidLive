@@ -81,6 +81,27 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
   })
 })
 
+describe('handleNotice — pinnedNotice messageId ULID 보존 (S15P11A704-416)', () => {
+  it('NOTICE_PINNED의 messageId(ULID)를 Number 코어싱 없이 문자열 그대로 담는다', () => {
+    const store = useLiveStore()
+    dispatchChatTopic(store, {
+      type: 'NOTICE_PINNED',
+      data: { messageId: 'srv-notice-1', content: '공지 내용' },
+    })
+    expect(store.pinnedNotice).toEqual({ messageId: 'srv-notice-1', content: '공지 내용' })
+  })
+
+  it('content가 비면 해제(null)로 본다', () => {
+    const store = useLiveStore()
+    store.pinnedNotice = { messageId: 'srv-notice-1', content: '공지' }
+    dispatchChatTopic(store, {
+      type: 'NOTICE_UNPINNED',
+      data: { messageId: 'srv-notice-1', content: null },
+    })
+    expect(store.pinnedNotice).toBeNull()
+  })
+})
+
 describe('dispatchQuestionTopic', () => {
   it('QUESTION_ADDED — 큐에 추가하고 questionId를 String으로 정규화한다', () => {
     const store = useLiveStore()
@@ -146,6 +167,15 @@ describe('applySnapshot', () => {
     applySnapshot(store, snapshot({ extendCount: 1 }))
     expect(store.extensionCount).toBe(1)
     expect(store.remainingExtensions).toBe(2) // 3 - 1
+  })
+
+  it('pinnedNotice.messageId(ULID)를 Number 변환 없이 그대로 복원한다(S15P11A704-416)', () => {
+    const store = useLiveStore()
+    applySnapshot(
+      store,
+      snapshot({ pinnedNotice: { messageId: 'srv-notice-9', content: '재접속 공지' } }),
+    )
+    expect(store.pinnedNotice).toEqual({ messageId: 'srv-notice-9', content: '재접속 공지' })
   })
 
   it('extendCount가 상한을 넘어도 남은 횟수는 0으로 클램프한다', () => {
