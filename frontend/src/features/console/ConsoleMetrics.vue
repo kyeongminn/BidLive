@@ -7,6 +7,11 @@ defineProps<{
   bidCount: number | null
   participantCount: number | null
   viewerCount: number | null
+  /**
+   * 대기방 알림 신청자 수 (방 상세 `notificationCount`).
+   * 판매자·관리자에게만 오는 값이라 그 외에는 서버가 null을 준다 — 그때는 —로 둔다.
+   */
+  notificationCount: number | null
   /** useCountdown의 display — 'MM:SS' 또는 서버 기준이 없으면 '--:--' */
   remainingDisplay: string
   remainingUrgent: boolean
@@ -54,8 +59,12 @@ const fmt = (value: number | null, unit: string) => (value === null ? '—' : `$
       </div>
       <div class="bg-cream border-line rounded-xl border px-3.5 py-3">
         <div class="text-faint text-[11px]">알림 신청</div>
-        <!-- 대응 API가 명세 전체에 없다. 그럴싸한 목 숫자를 넣으면 틀려도 화면이 멀쩡해 보인다 → BE 확인 대상 -->
-        <div class="text-faint mt-1 text-[19px] font-bold tabular-nums">—</div>
+        <div
+          class="mt-1 text-[19px] font-bold tabular-nums"
+          :class="notificationCount === null ? 'text-faint' : 'text-ink'"
+        >
+          {{ fmt(notificationCount, '명') }}
+        </div>
       </div>
       <div class="bg-cream border-line rounded-xl border px-3.5 py-3">
         <div class="text-faint text-[11px]">시작까지</div>

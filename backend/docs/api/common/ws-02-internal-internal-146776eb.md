@@ -12,7 +12,7 @@
 | Notion 도메인 | 공통 |
 | Method | `INTERNAL` |
 | Path / Destination | 내부 처리 |
-| 상태 | 미지정 |
+| 상태 | 확정 |
 | 인증 | 불필요 |
 | 공개 범위 | Internal |
 | 담당자 | 김경민 |

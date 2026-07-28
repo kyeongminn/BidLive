@@ -1,6 +1,10 @@
 // DEAL 거래 할 일 목 데이터 — 「내 거래 할 일 조회」 응답 예시 모양 그대로다.
 // 세 액션(배송지 입력 · 발송 확인 · 수령 확인)을 한 번씩 밟게 골랐고,
 // `updatedAt` 오름차순(오래 묵은 것 먼저)이라는 서버 정렬 규칙도 목에서 지킨다.
+//
+// ⚠️ 이 배열은 **가변**이다(S15P11A704-337). 목 모드에서 전이 API를 부르면 그 건을 여기서 지운다 —
+//    실 서버라면 다음 조회에서 상대 차례로 넘어가 내 할 일에서 빠지는데, 목에 그 주체가 없어서다.
+//    안 지우면 「발송했어요」를 눌러도 목록이 그대로라 눌린 건지 알 수 없다.
 
 import type { DealTodo } from '@/shared/api/deals'
 
@@ -59,3 +63,12 @@ export const mockDealTodos: DealTodo[] = [
     autoConfirmAt: null,
   },
 ]
+
+/**
+ * 목 전이 반영 — 내 차례를 끝낸 건은 내 할 일에서 빠진다.
+ * 와이어프레임 `FLOW`도 같다: 전이 후 `by`가 상대로 넘어가 `todo` 필터에서 사라진다.
+ */
+export function removeMockDealTodo(dealId: number): void {
+  const index = mockDealTodos.findIndex((todo) => todo.dealId === dealId)
+  if (index !== -1) mockDealTodos.splice(index, 1)
+}

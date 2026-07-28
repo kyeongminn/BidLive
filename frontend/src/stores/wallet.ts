@@ -97,12 +97,14 @@ export const useWalletStore = defineStore('wallet', {
         id: Date.now(),
         walletType: 'TRADE',
         transactionType: 'CHARGE',
-        availableDelta: amount,
-        heldDelta: 0,
+        availableChange: amount,
+        heldChange: 0,
         availableBalanceAfter: wallet.availableBalance,
         heldBalanceAfter: wallet.heldBalance,
         createdAt: Date.now(),
         description: '포인트 충전 · 테스트 결제',
+        referenceType: 'PAYMENT',
+        referenceId: null,
       })
     },
 
@@ -121,13 +123,16 @@ export const useWalletStore = defineStore('wallet', {
       this.tradeLedger.unshift({
         id: Date.now(),
         walletType: 'TRADE',
-        transactionType: 'WITHDRAW',
-        availableDelta: -amount,
-        heldDelta: 0,
+        // 화면상 "출금"이지만 명세 유형은 REFUND다 (「거래 포인트 환불」이 대응 API)
+        transactionType: 'REFUND',
+        availableChange: -amount,
+        heldChange: 0,
         availableBalanceAfter: wallet.availableBalance,
         heldBalanceAfter: wallet.heldBalance,
         createdAt: Date.now(),
         description: '등록 계좌로 출금 · 테스트 송금',
+        referenceType: 'PAYMENT',
+        referenceId: null,
       })
       return null
     },

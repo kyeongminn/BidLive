@@ -12,7 +12,7 @@
 | Notion 도메인 | 경매 |
 | Method | `GET` |
 | Path / Destination | `/api/v1/auction-rooms/{auctionId}/result` |
-| 상태 | 작성 중 |
+| 상태 | 확정 |
 | 인증 | 불필요 |
 | 공개 범위 | Public |
 | 담당자 | 신희원 |

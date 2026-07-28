@@ -4,7 +4,7 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 지금까지는 서버가 없어 **흐름·타입·빌드 기준으로만** 확인했다 — 아래는 그 미검증 지점을 실행 가능한 체크리스트로 정리한 것이다.
 
 - 실행 조건: `VITE_API_MOCK=false` + 실 API/미디어/WS 서버 기동.
-- ⚠️ **§2·§4는 추가 선행 필요** — 콘솔(`ConsoleView`)은 구현 완료(70~72, !39 머지)이나 그 안에 `PublisherPreview` **슬롯이 아직 없다**(**S15P11A704-343** — import해 ④ 영역에 배치하는 배선만 남음). 서버가 준비돼도 이 배선 전엔 §2·§4의 8개 항목을 실행할 수 없다(프리뷰 블록이 화면에 안 꽂혀 있고, `useAuctionSnapshot` 트리거도 `PublisherPreview` setup에서만 돌기 때문).
+- ℹ️ **§2 선행은 해소됐다** — 콘솔 배선(S15P11A704-343, !65 — `BroadcastSlot.vue`가 `PublisherPreview`를 마운트)과 실 송출(S15P11A704-363 — `session.publish`)이 머지됐다. 서버만 준비되면 §2를 그대로 실행할 수 있다. **§4(낙찰 스냅샷)는 서버 캡처로 확정돼 FE 검증 항목이 없어졌다(S15P11A704-369)** — §4 참조.
 - 각 항목: **[ ] 확인** / 기대 동작 / 관련 파일·티켓. `⚠️ FE 가정`은 실측으로 확정하거나 BE와 맞춰야 하는 계약이다.
 - 어긋나면 이 파일에 결과를 적고 개별 티켓으로 분리한다.
 
@@ -20,16 +20,15 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 - [ ] 방 전환(`roomId` 변경) 시 이전 세션 정리 후 재연결(세션 누수 없음).
 - ⚠️ FE 가정: **미디어 토큰 응답 형태** — 현재 `{ token }`만 사용(209). BE가 세션 URL 등 추가 필드를 주면 `LiveMediaToken` 조정.
 
-## 2. 미디어 — 판매자 송출 프리뷰 (LIVE-01·02, S15P11A704-211)
+## 2. 미디어 — 판매자 송출 프리뷰·실 송출 (LIVE-01·02, S15P11A704-211·363)
 
-`features/live/media/PublisherPreview.vue`
-
-> ⛔ **선행: S15P11A704-343** — `PublisherPreview`가 콘솔(FE1)에 슬롯되기 전엔 아래 전부(프리뷰 표시·장치 토글·트랙 해제 포함) 실행 불가. 서버 준비만으로는 안 됨.
+`features/live/media/PublisherPreview.vue`, `features/console/BroadcastSlot.vue`
 
 - [ ] 콘솔에서 로컬 카메라 프리뷰 표시(`getUserMedia`), 카메라/마이크 토글 동작.
 - [ ] 권한 거부 → 플레이스홀더 + 다시 시도, 허용 후 복구.
 - [ ] 언마운트 시 트랙 해제(카메라 LED 꺼짐 — 장치 점유 안 남음).
-- [ ] `POST /rooms/{id}/live/publisher` 발급 토큰으로 실제 방송(session.publish) 연동은 콘솔(FE1) 배선 후 검증. (프리뷰≠실송출)
+- [ ] 실 송출(S15P11A704-363): 방이 `LIVE`로 전환되고 프리뷰가 `ready`가 되면 `POST /rooms/{id}/live/publisher` 토큰으로 `session.connect` → `session.publish` 자동 실행 → 시청자(§1)에게 스트림이 보인다. 목 모드는 자체 스킵이므로 실 모드로만 검증.
+- [ ] 송출 실패 시 판매자에게 오류 표시 + 수동 재시도(`retryBroadcast`)로 복구(상태가 안 변해 watch가 재발화하지 않는 경로).
 
 ## 3. 미디어 — 네트워크 대응 (LIVE-04, S15P11A704-213)
 
@@ -41,17 +40,9 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 - ℹ️ 네트워크 **품질 배지는 없다** — OpenVidu를 CE로 확정(S15P11A704-339)해 PRO·ENTERPRISE 전용 `networkQualityLevelChanged` 경로를 제거했다(S15P11A704-359). 대역폭 대응은 WebRTC/SFU 자동 조절에 맡긴다. 이 절 검증 대상은 위 재연결 경로뿐이다.
 - [ ] 미디어 끊김이 상태 채널(입찰·타이머)에 영향 없음(채널 분리).
 
-## 4. 미디어 — 낙찰 스냅샷 트리거 (LIVE-06, S15P11A704-214)
+## 4. 미디어 — 낙찰 스냅샷 (LIVE-06)
 
-`features/live/media/snapshot.ts`, `PublisherPreview.vue`
-
-> ⛔ **선행: S15P11A704-343** — 트리거(`useAuctionSnapshot`)가 `PublisherPreview` setup에서만 호출되므로, 콘솔 배선 전엔 아래 전부 실행 불가.
-
-- [ ] 낙찰 확정(`auctionStatus` → `SETTLED`) 순간 판매자 송출 프레임 1회 캡처 → `POST /rooms/{id}/live/snapshot` 업로드.
-- [ ] 카메라 OFF 상태로 낙찰 → 캡처 건너뜀(검은 이미지 안 올라감).
-- [ ] 정산 후 콘솔 재진입(WAITING→스냅샷 SETTLED) → 캡처 안 함(낙찰의 순간만).
-- [ ] 같은 방 재마운트 → 중복 업로드 없음(방당 1회).
-- ⚠️ FE 가정: **업로드 본문 형태** — `multipart/form-data`(필드 `image`)로 전송 중. BE가 base64 JSON 등 확정 시 `uploadLiveSnapshot` 조정.
+- ℹ️ **FE 검증 항목 없음** — BE 명세(`POST /rooms/{roomId}/live/snapshot`, body `{ dealId }`)상 **서버가 OpenVidu에서 직접 프레임을 캡처·S3 저장**하는 내부 흐름이다(S15P11A704-369). 214의 FE 클라 canvas 캡처·multipart 업로드(`snapshot.ts`·`uploadLiveSnapshot`)는 명세와 반대라 제거됐다 — FE는 이 엔드포인트를 호출하지 않는다. 스냅샷 캡처·저장 검증은 BE(S15P11A704-196) 소관.
 
 ## 5. 소켓 — STOMP 연결 계층 (WS-01·02·04, S15P11A704-207)
 
@@ -105,7 +96,6 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 | 항목 | 티켓 |
 | --- | --- |
 | 미디어 토큰 응답 형태 | 209 |
-| 낙찰 스냅샷 업로드 본문(multipart vs base64) | 214 |
 | 이벤트 stateVersion 포함 여부 | 221 |
 | 스냅샷에 remainingExtensions·mutedUntil 포함 | 350 / 301 |
 | 채팅 FLAGGED 브로드캐스트·나중판정 전파 | 349 |

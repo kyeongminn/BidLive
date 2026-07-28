@@ -5,6 +5,8 @@
 // 진행 중에는 타인의 예측 정보나 분포를 서버가 반환하지 않으므로 분포 UI 자체가 성립하지 않는다.
 
 import { http } from '@/shared/api/http'
+import { AUCTIONS_PATH } from '@/shared/api/bids'
+import { isMockApi } from '@/shared/api/mock'
 import { extractApiErrorCode } from '@/shared/lib/apiError'
 import { mockSubmitPrediction } from '@/mocks/liveActions'
 
@@ -60,9 +62,6 @@ export function isBidAlreadyJoined(error: unknown): boolean {
   return extractApiErrorCode(error) === 'BIDDER_CANNOT_PREDICT'
 }
 
-// TODO: 백엔드 연동 시 제거 — 베이스 URL이 설정되기 전에는 목 응답으로 화면을 돌린다.
-const USE_MOCK = !import.meta.env.VITE_API_BASE_URL
-
 /**
  * 예측 베팅 제출.
  *
@@ -74,12 +73,14 @@ export async function submitPrediction(
   auctionId: number,
   payload: PredictionPayload,
 ): Promise<PredictionResult> {
-  if (USE_MOCK) {
+  if (isMockApi()) {
     return mockSubmitPrediction(auctionId, payload.predictedPrice, payload.stakeAmount)
   }
 
+  // 경로는 baseURL(`/api/v1`) 기준 상대경로다(shared/api 규약, `/v1` 프리픽스 없음) —
+  // 이전의 `/v1/auctions/...`는 최종 URL이 `/api/v1/v1/...`가 되던 버그였다(목 모드에선 이 줄에 안 와서 안 드러남).
   const { data } = await http.post<PredictionResult>(
-    `/v1/auctions/${auctionId}/predictions`,
+    `${AUCTIONS_PATH}/${auctionId}/predictions`,
     payload,
   )
   return data

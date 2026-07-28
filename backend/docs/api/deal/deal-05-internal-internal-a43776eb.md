@@ -12,7 +12,7 @@
 | Notion 도메인 | 경매 |
 | Method | `INTERNAL` |
 | Path / Destination | 내부 처리 |
-| 상태 | 검토 중 |
+| 상태 | 확정 |
 | 인증 | 불필요 |
 | 공개 범위 | Internal |
 | 담당자 | 신희원 |

@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { kakaoLoginStartUrl } from '@/shared/api/auth'
 import { isMockApi } from '@/shared/api/mock'
 import { useAuthStore } from '@/stores/auth'
+import { rememberLoginRedirect } from './loginRedirect'
 
 export function useKakaoAuth() {
   const route = useRoute()
@@ -59,6 +60,9 @@ export function useKakaoAuth() {
 
     if (!isMockApi()) {
       auth.authPending = true
+      // 문서를 통째로 떠나므로 라우터 상태가 남지 않는다. 돌아올 때 쓸 목적지를 세션에 맡긴다 —
+      // 콜백 URL은 서버가 만들고 `code`만 실려 있어서 쿼리로는 못 넘긴다 (S15P11A704-389).
+      rememberLoginRedirect(redirectTo.value)
       window.location.assign(kakaoLoginStartUrl())
       return
     }

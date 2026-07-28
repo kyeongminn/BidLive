@@ -10,7 +10,8 @@ export interface ProductCategory {
   name: string
 }
 
-// TODO: 실 API 전환 시 GET /product-categories 응답으로 교체 (shared/api/http.ts 경유)
+// TODO: 실 API 전환 시 「경매방 카테고리 목록 조회」(`GET /auctions/categories`, ROOM-02 확정) 응답으로 교체.
+//       명세가 "프론트의 하드코딩된 카테고리 목록 대신 이 API 결과를 사용한다"고 명시했으므로 이 배열은 걷어낸다.
 export const mockCategories: ProductCategory[] = [
   { code: 'ELECTRONICS', name: '전자기기' },
   { code: 'HOBBY', name: '취미·수집' },
@@ -22,3 +23,11 @@ export const mockCategories: ProductCategory[] = [
 
 export const categoryNameByCode = (code: string): string =>
   mockCategories.find((c) => c.code === code)?.name ?? code
+
+/**
+ * 표시명 → 코드. 목 방 목록(`mocks/rooms.ts`)이 한글 name을 들고 있어서,
+ * 명세가 응답으로 주는 `categoryCode`를 목에서 재현하려면 이 역방향이 필요하다.
+ * 실 API 전환 시 서버가 코드를 직접 주므로 함께 삭제한다.
+ */
+export const categoryCodeByName = (name: string): string =>
+  mockCategories.find((c) => c.name === name)?.code ?? name

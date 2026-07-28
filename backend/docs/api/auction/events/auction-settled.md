@@ -12,7 +12,7 @@
 | 연관 기능 ID | `BID-07` |
 | Destination | `/topic/auctions/{auctionId}` |
 | 수신 대상 | 경매방 전체 |
-| 상태 | 작성 중 |
+| 상태 | 확정 |
 | 우선순위 | High |
 | 발생 시점 | 비크리 낙찰과 포인트 정산이 완료되었을 때 |
 | data 필드 | winner, highestBidAmount, secondHighestBidAmount, finalPrice, resultType |

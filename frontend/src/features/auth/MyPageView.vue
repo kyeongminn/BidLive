@@ -9,7 +9,7 @@
 // 다음 슬라이스에서 채운다.
 //
 // 잔액은 `stores/wallet.ts`(목)를 그대로 읽는다 — 충전·출금·원장 화면과 같은 소스여야 숫자가 어긋나지 않는다.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getDealTodos, type DealTodo } from '@/shared/api/deals'
 import { toApiError } from '@/shared/api/errors'
@@ -18,6 +18,8 @@ import { formatPoint } from '@/shared/lib/point'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore, type WalletType } from '@/stores/wallet'
 import { curOf } from '@/features/wallet/ledgerQuery'
+import ShippingAddressModal from '@/features/deal/ShippingAddressModal.vue'
+import { useDealAction } from '@/features/deal/useDealAction'
 import LeaderboardPanel from './LeaderboardPanel.vue'
 import MyAuctionsPanel from './MyAuctionsPanel.vue'
 import MyTodosPanel from './MyTodosPanel.vue'
@@ -94,6 +96,19 @@ const todoCount = ref<number | null>(null)
 const todosPending = ref(true)
 const todosError = ref<string | null>(null)
 
+async function loadTodos() {
+  todosError.value = null
+  try {
+    const response = await getDealTodos()
+    todos.value = response.items
+    todoCount.value = response.totalCount
+  } catch (error) {
+    todosError.value = toApiError(error).message
+  } finally {
+    todosPending.value = false
+  }
+}
+
 onMounted(async () => {
   normalizeTabQuery()
   // 지갑 목 재로드 가드 — 충전 화면에서 돌아왔을 때 잔액이 초기화되지 않게 (S15P11A704-333)
@@ -104,15 +119,27 @@ onMounted(async () => {
     profileError.value = toApiError(error).message
   }
 
-  try {
-    const response = await getDealTodos()
-    todos.value = response.items
-    todoCount.value = response.totalCount
-  } catch (error) {
-    todosError.value = toApiError(error).message
-  } finally {
-    todosPending.value = false
-  }
+  await loadTodos()
+})
+
+// ── DEAL-05 거래 액션 ──
+//
+// 세 패널 자리(지금 할 일 · 낙찰 · 개최)가 같은 액션을 쓰므로 composable도 모달도 **하나만** 둔다.
+// 패널마다 두면 모달이 셋이 되고, 어느 게 열렸는지에 따라 동작이 갈리는 상태가 생긴다.
+const auctionsPanel = useTemplateRef('auctionsPanel')
+
+const {
+  addressTarget,
+  confirmingDealId,
+  pendingDealId,
+  error: dealActionError,
+  errorDealId: dealActionErrorId,
+  act,
+  closeAddress,
+  submitAddress,
+} = useDealAction(async () => {
+  // 전이가 끝나면 그 건은 내 할 일에서 빠지고 경매 목록의 상태 라벨도 바뀐다 — 둘 다 다시 받는다
+  await Promise.all([loadTodos(), auctionsPanel.value?.refresh() ?? Promise.resolve()])
 })
 
 /**
@@ -316,7 +343,14 @@ function logout() {
           role="tabpanel"
           aria-labelledby="mypage-tab-deals"
         >
-          <MyAuctionsPanel />
+          <MyAuctionsPanel
+            ref="auctionsPanel"
+            :confirming-deal-id="confirmingDealId"
+            :pending-deal-id="pendingDealId"
+            :action-error="dealActionError"
+            :error-deal-id="dealActionErrorId"
+            @action="act"
+          />
         </section>
 
         <!-- 지금 할 일 탭 -->
@@ -326,7 +360,16 @@ function logout() {
           role="tabpanel"
           aria-labelledby="mypage-tab-todo"
         >
-          <MyTodosPanel :items="todos" :pending="todosPending" :load-error="todosError" />
+          <MyTodosPanel
+            :items="todos"
+            :pending="todosPending"
+            :load-error="todosError"
+            :confirming-deal-id="confirmingDealId"
+            :pending-deal-id="pendingDealId"
+            :action-error="dealActionError"
+            :error-deal-id="dealActionErrorId"
+            @action="act"
+          />
         </section>
 
         <!-- 리더보드 탭 -->
@@ -335,5 +378,16 @@ function logout() {
         </section>
       </div>
     </div>
+
+    <!-- DEAL-05 배송지 — 세 자리가 공유하는 단일 모달. 결과 화면 진입은 S15P11A704-268 -->
+    <ShippingAddressModal
+      v-if="addressTarget"
+      :product-title="addressTarget.productTitle"
+      :final-price="addressTarget.finalPrice"
+      :pending="pendingDealId !== null"
+      :submit-error="dealActionError"
+      @close="closeAddress"
+      @submit="submitAddress"
+    />
   </main>
 </template>

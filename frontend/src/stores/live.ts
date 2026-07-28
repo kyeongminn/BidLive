@@ -53,6 +53,29 @@ export interface ChatMessage {
   isDeleted: boolean
   /** 수신 시각 (ISO 8601) — 타임스탬프 표시·재접속 병합 정렬 기준 */
   createdAt: string
+  /**
+   * 전송 대기 — 낙관 추가 후 서버 에코(승격)가 오기 전까지 true (S15P11A704-376).
+   * 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값(pending 없음)으로 통째 교체해 자연히 해제된다.
+   * 재연결 중 큐잉·상한 폐기·영구 미연결이면 계속 true로 남아 「전송 중」 표시가 유지된다(미전송 가시화).
+   * 목 모드(전송 대상 서버 없음)는 에코가 없어 처음부터 false로 둔다 — 영구 「전송 중」을 피한다.
+   */
+  pending?: boolean
+  /**
+   * 전송 실패 — 재연결 대기 큐 상한 초과로 payload가 확정 폐기됐다(S15P11A704-383).
+   * 다시 시도되지 않으므로 pending을 해제하고 이 값을 세워, 「전송 중…」 대신 「전송 실패」로 표시한다(재입력 신호).
+   */
+  failed?: boolean
+}
+
+/**
+ * 질문 큐 항목 (CHAT-06). QuestionQueue.vue(FE1 콘솔)가 쓰는 필드만 담는다 —
+ * REST(QuestionQueueItem: memberId·createdAt 포함)와 소켓(QUESTION_ADDED: senderNickname)의 공통 부분집합.
+ */
+export interface QuestionItem {
+  /** ULID 문자열. 소켓 이벤트는 questionId가 Id(number)로 와서 핸들러가 String()으로 정규화한다(형 불일치 방어). */
+  questionId: string
+  nickname: string
+  content: string
 }
 
 /** 채팅 버퍼 상한 — 오래된 메시지는 버린다(과거 조회는 REST). sendChat·핸들러(handlers.ts)가 공유한다. */
@@ -148,6 +171,10 @@ export const useLiveStore = defineStore('live', {
     mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
     // AI-05 MODERATION_WARNING — 개인 검열 경고. null=경고 없음. 갱신 주체는 handlers.dispatchModeration (S15P11A704-356).
     moderationWarning: null as ModerationWarning | null,
+
+    // ── 질문 큐 (CHAT-06, S15P11A704-364) ──
+    // 콘솔이 REST로 시드하고 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다(handlers.dispatchQuestionTopic).
+    questions: [] as QuestionItem[],
   }),
   actions: {
     /**
@@ -185,6 +212,8 @@ export const useLiveStore = defineStore('live', {
         const socket = await import('@/features/live/socket/liveSocket')
         socket.connectLiveSocket(this, roomId)
         chatPublish = socket.publishChat
+        // 재연결 대기 큐 폐기 통지 — 폐기된 낙관 행을 '전송 실패'로 표시한다(S15P11A704-383).
+        socket.setChatDroppedHandler((id) => this.markChatFailed(id))
       }
     },
 
@@ -204,6 +233,7 @@ export const useLiveStore = defineStore('live', {
       const socket = await import('@/features/live/socket/liveSocket')
       socket.connectLiveSocket(this, roomId)
       chatPublish = socket.publishChat
+      socket.setChatDroppedHandler((id) => this.markChatFailed(id))
     },
 
     /**
@@ -224,6 +254,7 @@ export const useLiveStore = defineStore('live', {
         stopMockFeed = null
       } else {
         const socket = await import('@/features/live/socket/liveSocket')
+        socket.setChatDroppedHandler(null)
         socket.disconnectLiveSocket()
       }
       this.connectionStatus = 'closed'
@@ -261,10 +292,25 @@ export const useLiveStore = defineStore('live', {
           moderationStatus: null,
           isDeleted: false,
           createdAt: new Date().toISOString(),
+          // 실 전송(chatPublish 주입됨)이면 에코 승격 전까지 대기 표시. 목 모드(null)는 에코가 없어 대기로 안 둔다.
+          pending: chatPublish !== null,
         },
       ].slice(-CHAT_KEEP)
       // 실 STOMP 연결 중이면 SEND(연결 시 주입됨). 미연결(목 모드)이면 무동작 — 위 낙관 반영만 남는다.
       chatPublish?.(payload)
+    },
+
+    /**
+     * 전송 실패 표시 (S15P11A704-383). 재연결 대기 큐 상한 초과로 폐기된 낙관 행을 clientMessageId로 찾아
+     * pending을 해제하고 failed를 세운다 — 「전송 중…」이 무한히 남지 않고 「전송 실패」로 바뀌어 재입력을 알린다.
+     * 이미 상한(CHAT_KEEP) 밖으로 밀려 없으면 조용히 무시한다.
+     */
+    markChatFailed(clientMessageId: string): void {
+      const idx = this.chat.findIndex((m) => m.clientMessageId === clientMessageId)
+      if (idx === -1) return
+      const next = [...this.chat]
+      next[idx] = { ...next[idx], pending: false, failed: true }
+      this.chat = next
     },
   },
 })

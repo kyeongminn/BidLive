@@ -15,7 +15,11 @@ import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { useRoomStore } from '@/stores/room'
 import { MY_BID_LABEL } from '@/shared/api/bids'
 import { isSoldResult, type ResultViewerRole, type SoldAuctionResult } from '@/shared/api/results'
-import type { PredictionBandResult } from '@/shared/api/predictions'
+import type {
+  PredictionBand,
+  PredictionBandResult,
+  PredictionRewardMultiplier,
+} from '@/shared/api/predictions'
 import MyPredictionCard from './MyPredictionCard.vue'
 import PredictionBandChart from './PredictionBandChart.vue'
 import ResultBidLedger from './ResultBidLedger.vue'
@@ -38,8 +42,17 @@ const errorText = ref('')
 const bands = ref<PredictionBandResult[]>([])
 const bandsLoading = ref(false)
 const bandsError = ref('')
-/** 결과 응답의 `myPredictionSettlement`에서 뽑은 표시용 값 */
-const myPrediction = ref<{ predictedPrice: number; stakeAmount: number } | null>(null)
+/**
+ * 결과 응답의 `myPredictionSettlement`에서 뽑은 표시용 값.
+ * 밴드·배수·지급액은 **서버 정산 결과**라 카드가 다시 계산하지 않고 그대로 넘긴다.
+ */
+const myPrediction = ref<{
+  predictedPrice: number
+  stakeAmount: number
+  errorBand: PredictionBand | null
+  multiplier: PredictionRewardMultiplier | null
+  payoutAmount: number | null
+} | null>(null)
 
 // ── 역할 분기 ──
 
@@ -175,7 +188,13 @@ async function load() {
     myPrediction.value =
       mine === null || mine === undefined || mine.predictedPrice === undefined
         ? null
-        : { predictedPrice: mine.predictedPrice, stakeAmount: mine.stakeAmount }
+        : {
+            predictedPrice: mine.predictedPrice,
+            stakeAmount: mine.stakeAmount,
+            errorBand: mine.errorBand ?? null,
+            multiplier: mine.multiplier ?? null,
+            payoutAmount: mine.payoutAmount ?? null,
+          }
   } catch (error) {
     if (isResultNotReady(error)) notReady.value = true
     else errorText.value = '결과를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
@@ -378,6 +397,9 @@ function goShipping() {
               :predicted-price="myPrediction.predictedPrice"
               :stake-amount="myPrediction.stakeAmount"
               :final-price="finalPrice"
+              :server-band="myPrediction.errorBand"
+              :server-multiplier="myPrediction.multiplier"
+              :server-payout="myPrediction.payoutAmount"
             />
 
             <!-- 예측자인데 내 예측 값을 못 받았을 때 (조회 API 미확정) -->

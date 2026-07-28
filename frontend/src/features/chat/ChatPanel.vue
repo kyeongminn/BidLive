@@ -100,26 +100,71 @@ function scrollToBottom() {
   if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
 }
 
-// 바닥 근처(40px 이내)에서 읽고 있을 때만 새 메시지에 맞춰 내려간다 —
-// 위로 과거를 읽는 중엔 끌어내리지 않는다(라이브는 수 초 간격으로 들어와 읽기가 불가능해짐).
-watch(
-  () => messages.value.length,
-  async () => {
-    const el = listEl.value
-    if (!el) return
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-    await nextTick()
-    if (nearBottom) scrollToBottom()
-  },
-)
+// 바닥 근처(40px 이내) 판정 — 여기 있으면 새 메시지에 맞춰 내려가고, 위로 읽는 중이면 그대로 둔다
+// (라이브는 수 초 간격으로 들어와 자동 스크롤하면 읽기가 불가능해짐).
+function nearBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 40
+}
+
+// 위로 과거를 읽는 중 쌓인 새 메시지 수 — 하단 "새 메시지" pill로 안내한다(S15P11A704-375).
+const unreadCount = ref(0)
+const unreadLabel = computed(() => (unreadCount.value > 99 ? '99+' : String(unreadCount.value)))
+
+// 내가 보낸 직후엔 스크롤 위치와 무관하게 바닥으로 — 아래 watch가 이 프레임을 '바닥으로 간주'하게 한다.
+let pinNextToBottom = false
+
+// chat 배열은 매 갱신마다 **새 참조로 교체**된다(handlers·sendChat). 상한(CHAT_KEEP) 도달 후엔 length가
+// 고정돼 length 기준 watch는 새 메시지를 놓친다(VibeOverlay.vue:22-23와 같은 함정) — 참조 변화를 본다.
+function tailKey(arr: ChatMessage[]): string | number | null {
+  const last = arr[arr.length - 1]
+  return last ? (last.clientMessageId ?? last.id) : null
+}
+watch(messages, async (next, prev) => {
+  const el = listEl.value
+  if (!el) return
+  if (next.length === 0) {
+    unreadCount.value = 0 // $reset·방 전환
+    return
+  }
+  const pinned = pinNextToBottom
+  pinNextToBottom = false
+  const wasNearBottom = pinned || nearBottom(el)
+  // 새로 붙은 수: 상한 전엔 length 증가분, 상한 도달 후엔 꼬리가 바뀌면 1건으로 센다. 에코 승격은
+  // clientMessageId가 보존돼 꼬리 키가 그대로라 0 — 내 메시지 승격을 새 메시지로 오인하지 않는다.
+  const grew = next.length - prev.length
+  const appended = grew > 0 ? grew : tailKey(next) !== tailKey(prev) ? 1 : 0
+  await nextTick()
+  if (wasNearBottom) {
+    scrollToBottom()
+    unreadCount.value = 0
+  } else if (appended > 0) {
+    unreadCount.value += appended
+  }
+})
+
+// 사용자가 스크롤로 바닥에 되돌아오면 미읽음을 해제한다(pill 사라짐).
+function onScroll() {
+  const el = listEl.value
+  if (el && nearBottom(el)) unreadCount.value = 0
+}
+
+// "새 메시지" pill 클릭 — 최신으로 이동하고 미읽음 해제.
+function jumpToLatest() {
+  scrollToBottom()
+  unreadCount.value = 0
+}
 
 function send() {
   if (locked.value || !draft.value.trim()) return
+  // 내 메시지는 위치와 무관하게 바닥으로 보내고, 미읽음으로 오인하지 않게 한다(위 watch가 pinned로 처리).
+  // pinNextToBottom은 아래 sendChat이 반드시 chat을 교체해 watch가 돌 때 소비된다 — 안 돌면 다음 남의
+  // 메시지에서 잘못 소비되므로, 이 함수의 가드가 sendChat의 내부 가드(muted·빈 문자열)를 이미 덮어야 한다:
+  // locked = props.disabled || live.muted(muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
+  // 같은 tick이라 경합도 없다. ⚠️ sendChat에 가드가 더 붙으면 여기 조건도 함께 맞춰야 이 소비 보장이 유지된다.
+  pinNextToBottom = true
   live.sendChat(draft.value, asQuestion.value)
   draft.value = ''
   asQuestion.value = false
-  // 내가 보낸 직후는 스크롤 위치와 무관하게 항상 바닥으로
-  nextTick(scrollToBottom)
 }
 </script>
 
@@ -185,34 +230,76 @@ function send() {
     </div>
 
     <!-- 메시지 목록 -->
-    <div ref="listEl" class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
-      <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
-        아직 채팅이 없어요 — 먼저 인사를 건네보세요
-      </p>
+    <div class="relative flex min-h-0 flex-1 flex-col">
       <div
-        v-for="m in messages"
-        :key="m.clientMessageId ?? m.id"
-        class="text-[13px] leading-relaxed"
-        :class="highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : ''"
+        ref="listEl"
+        class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3"
+        @scroll="onScroll"
       >
-        <span v-if="isBlocked(m)" class="text-faint italic">검열로 가려진 메시지예요</span>
-        <template v-else>
-          <!-- FLAGGED(미확정 검열) — 내용은 보이되 중립 '검토 중' 표식. 레드는 라이브·입찰 기능색이라 안 쓴다(규칙 1) -->
-          <span
-            v-if="isFlagged(m)"
-            class="bg-line/60 text-dim mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
-            title="AI가 검토 중인 메시지예요"
-            >검토 중</span
-          >
-          <span
-            v-if="m.isQuestion"
-            class="bg-slate-tint text-slate-tint-text mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-            >질문</span
-          >
-          <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
-          <span class="text-dim">{{ m.text }}</span>
-        </template>
+        <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
+          아직 채팅이 없어요 — 먼저 인사를 건네보세요
+        </p>
+        <div
+          v-for="m in messages"
+          :key="m.clientMessageId ?? m.id"
+          class="text-[13px] leading-relaxed"
+          :class="[
+            highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
+            m.pending ? 'opacity-60' : '',
+          ]"
+        >
+          <span v-if="isBlocked(m)" class="text-faint italic">검열로 가려진 메시지예요</span>
+          <template v-else>
+            <!-- FLAGGED(미확정 검열) — 내용은 보이되 중립 '검토 중' 표식. 레드는 라이브·입찰 기능색이라 안 쓴다(규칙 1) -->
+            <span
+              v-if="isFlagged(m)"
+              class="bg-line/60 text-dim mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+              title="AI가 검토 중인 메시지예요"
+              >검토 중</span
+            >
+            <span
+              v-if="m.isQuestion"
+              class="bg-slate-tint text-slate-tint-text mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+              >질문</span
+            >
+            <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
+            <span class="text-dim">{{ m.text }}</span>
+            <!-- 전송 실패(S15P11A704-383) — 대기 큐 상한 초과로 폐기됨(재시도 안 됨). 재입력 신호라 흐리게 안 하고
+               중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1) -->
+            <span v-if="m.failed" class="text-dim ml-1.5 text-[10px] font-medium" role="status"
+              >· 전송 실패 · 다시 입력해 주세요</span
+            >
+            <!-- 전송 대기(S15P11A704-376) — 에코 승격 전. 중립색만. 에코 오면 pending 해제돼 사라진다 -->
+            <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
+              >전송 중…</span
+            >
+          </template>
+        </div>
       </div>
+
+      <!-- 위로 읽는 중 새 메시지 도착 안내(S15P11A704-375) — 클릭 시 최신으로 이동. 신호가 아니라 UI
+           어포던스라 레드(기능색, 규칙 1) 대신 중립(bg-ink, 전송 버튼과 동일 톤). 개수·동작은 aria-label로 안내 -->
+      <button
+        v-if="unreadCount > 0"
+        type="button"
+        class="bg-ink text-surface absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold shadow-lg transition-opacity hover:opacity-90 motion-reduce:transition-none"
+        :aria-label="`새 메시지 ${unreadLabel}개 — 최신으로 이동`"
+        @click="jumpToLatest"
+      >
+        <svg
+          class="h-3.5 w-3.5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+        새 메시지 {{ unreadLabel }}
+      </button>
     </div>
 
     <!-- 입력 -->

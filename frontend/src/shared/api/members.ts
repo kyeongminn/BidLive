@@ -10,8 +10,14 @@
 //
 // 약관 조회·동의는 `terms.ts`에 있다 (경로가 `/terms`와 `/members/me/terms-agreements`로 갈린다).
 //
-// ⚠️ 이 응답에는 `status`·`role`·`withdrawnAt`이 없다. `stores/auth.ts`의 `isSuspended`·`isWithdrawn`이
-//    그 값으로 입찰·베팅·채팅을 잠그는데 받을 데가 없어서 판정이 "항상 통과"가 된다 — S15P11A704-317.
+// 탈퇴 회원은 **상태 값이 아니라 오류로** 온다 — 403 `MEMBER_NOT_AVAILABLE`이라 이 응답 자체가 없다.
+// 온보딩 미완료도 마찬가지로 409 `ONBOARDING_NOT_COMPLETED`다.
+//
+// ⚠️ **`status`·`role`은 타입에만 있고 아직 아무도 읽지 않는다 (S15P11A704-389).**
+//    이 함수의 유일한 호출부(`MyPageView.vue`)가 `activitySummary`만 꺼내 쓰고, `stores/auth.ts`의
+//    `auth.user.status`는 여전히 목 로그인이 박는 'ACTIVE' 고정값이다. 즉 `isSuspended`는
+//    **실 API에서도 계속 false**이고 정지 회원 잠금이 조용히 풀려 있다 — 화면상 티가 안 난다.
+//    응답에 값이 생긴 것과 화면이 그 값으로 잠그는 것은 별개다. 배선은 인증 실연동과 함께 간다.
 
 import { http } from '@/shared/api/http'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
@@ -39,10 +45,25 @@ export interface MemberActivitySummary {
   predictionHitRate: number
 }
 
+/**
+ * 회원 상태. `WITHDRAWN`은 이 응답에 **오지 않는다** — 조회 자체가 403으로 거부된다.
+ * `SUSPENDED`는 프로필 조회는 되지만 입찰·베팅·채팅 등 제한 기능을 화면에서 잠가야 한다(명세 §회원 상태·권한 정책).
+ */
+export type MemberStatus = 'ACTIVE' | 'SUSPENDED'
+
+/** 회원 권한. Spring Security의 `ROLE_USER`/`ROLE_ADMIN` 표현과 구분된 값이다 */
+export type MemberRole = 'USER' | 'ADMIN'
+
 export interface MyProfileResponse {
   memberId: Id
   /** 마이페이지 진입 시점에는 온보딩이 끝나 있으므로 명세상 필수 값이다 */
   nickname: string
+  status: MemberStatus
+  /**
+   * `ADMIN`은 관리자 화면 **노출 판단**에만 쓴다.
+   * 실제 관리자 API 권한은 서버가 검증하므로 이 값으로 권한을 대신하지 않는다.
+   */
+  role: MemberRole
   activitySummary: MemberActivitySummary
 }
 
@@ -74,6 +95,8 @@ export async function getMyProfile(): Promise<MyProfileResponse> {
     return {
       memberId: 25,
       nickname: '준호',
+      status: 'ACTIVE',
+      role: 'USER',
       activitySummary: {
         salesCount: 3,
         purchaseCount: 7,

@@ -3,7 +3,7 @@
 // 대기(시작 전)와 라이브(진행 중)를 한 라우트가 겸한다. 종료는 결과(/result)·유찰(/nosale)이 받는다.
 //
 // 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
 import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
@@ -14,6 +14,8 @@ import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
+// 답변 완료로 큐에서 먼저 지운 질문을 소켓 핸들러에 알려, QUESTION_REMOVED 에코의 헛경고를 막는다(S15P11A704-364, FE2 제공).
+import { expectQuestionRemoval } from '@/features/live/socket/handlers'
 import { useRoomDelete } from '@/features/room/useRoomDelete'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
@@ -70,6 +72,9 @@ const { display: startsInDisplay } = useCountdown(scheduledAtMs, { serverOffset 
 // 대기 인원 — 소켓(LIVE-03)이 갱신하기 전에는 방 상세(REST)가 준 값이 초기값이다.
 const viewerCount = computed(() => live.viewerCount ?? room.value?.viewerCount ?? null)
 
+// 알림 신청 수 — 방 상세만 주는 값이고 갱신 이벤트는 없다. 판매자·관리자 외에는 서버가 null을 준다.
+const notificationCount = computed(() => room.value?.notificationCount ?? null)
+
 // ── 판매자 액션 (ROOM-06 시작 · BID-03 연장) ──
 
 /** `auction_room.extension_count BETWEEN 0 AND 3` */
@@ -79,13 +84,22 @@ const actionPending = ref(false)
 const actionError = ref<string | null>(null)
 
 /**
- * 판매자(호스트)가 아님.
- * 방 상세 응답에 판매자 식별자가 없어(`seller`는 마스킹 닉네임·평점뿐) 직접 비교할 수가 없다.
- * 대신 **진입 시 호출하는 질문 큐 조회가 호스트 전용**이라 그 `NOT_AUCTION_HOST`를 진입 판정으로 쓰고,
- * 판매자 전용 액션의 `NOT_AUCTION_SELLER`도 같은 상태로 모은다.
- * 우회 판정이므로 상세 응답에 `sellerId`/`isSeller` 추가는 BE 확인 대상이다 (S15P11A704-326).
+ * 판매자(호스트)가 아님 — 방 상세의 `isSeller`가 단일 판정 근거다 (S15P11A704-326에서 신설).
+ *
+ * 예전에는 질문 큐 조회가 호스트 전용이라는 **성질에 얹어** 403으로 우회 판정했다.
+ * 그 API의 권한 정책이 바뀌면 콘솔 가드가 조용히 풀리는 구조라 서버 플래그로 바꿨다.
+ * 상세를 못 불러온 동안(null)은 잠그지 않는다 — 로딩 중을 "판매자 아님"으로 단정하면
+ * 판매자에게 안내 카드가 깜빡인다. 서버는 어차피 액션마다 다시 검증한다.
  */
-const notSeller = ref(false)
+/**
+ * 서버가 판매자 전용 요청을 거절했다 — `isSeller`가 true인데도 403이 오는 경우.
+ * 정상이라면 안 생기지만, 생겼다면 화면 판정이 아니라 **서버가 맞다.**
+ */
+const sellerRejectedByServer = ref(false)
+
+const notSeller = computed(
+  () => sellerRejectedByServer.value || (room.value !== null && !room.value.isSeller),
+)
 
 /**
  * 연장 응답이 알려준 잔여 횟수. 스토어(FE2 소유)에 쓰지 않고 화면이 들고 있는다.
@@ -112,7 +126,7 @@ const canExtend = computed(
 function applyActionError(error: unknown) {
   const apiError = toApiError(error)
   if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_SELLER)) {
-    notSeller.value = true
+    sellerRejectedByServer.value = true
     return
   }
   actionError.value = apiError.message
@@ -195,15 +209,16 @@ const {
 
 // ── CHAT-06 질문 큐 ──
 //
-// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고,
-// 조회는 PENDING만 돌려준다. 실시간 추가·제거(WS 「질문 큐 수신」) 배선은 후속이다.
+// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고, 조회는 PENDING만 돌려준다.
+// REST로 시드한 뒤 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다 — 단일 소스는 live.questions(S15P11A704-364).
 
-const questionItems = ref<QuestionQueueItem[]>([])
 const questionError = ref<string | null>(null)
 /** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
 const resolvingQuestionIds = ref<string[]>([])
 
-/** 커서 페이지 상한 — 20건씩 5페이지(100건). 그보다 밀린 큐는 실시간 배선(328)에서 다룬다 */
+// 커서 페이지 상한 — 20건씩 5페이지(100건).
+// ⚠️ 소켓 배선(-328/-364)이 이 상한을 걷어주지는 **않는다** — /questions는 신규 QUESTION_ADDED만 나르므로,
+//    시드 시점에 이미 100건을 넘겨 밀려 있던 과거 질문은 그대로 잘린 채 남는다(S15P11A704-371).
 const MAX_QUESTION_PAGES = 5
 
 async function loadQuestions() {
@@ -217,12 +232,21 @@ async function loadQuestions() {
       if (!result.hasNext || result.nextCursor === null) break
       cursor = result.nextCursor
     }
-    questionItems.value = items
+    // 스토어를 시드한다(단일 소스). 소켓이 이미 추가한 항목이 있으면 dedupe해 유지 — 시드가 델타를 덮지 않게.
+    const seeded = items.map((i) => ({
+      questionId: i.questionId,
+      nickname: i.nickname,
+      content: i.content,
+    }))
+    const seededIds = new Set(seeded.map((q) => q.questionId))
+    const socketOnly = live.questions.filter((q) => !seededIds.has(q.questionId))
+    live.questions = [...seeded, ...socketOnly]
   } catch (error) {
     const apiError = toApiError(error)
-    // 호스트가 아니면 질문 큐부터 막힌다 — 콘솔 전체를 안내 화면으로 바꾼다
+    // 질문 큐는 호스트 전용이라 아니면 여기서 막힌다. 이제 진입 판정은 `isSeller`가 하고,
+    // 이건 서버가 화면 판정과 다르게 본 경우의 방어다.
     if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_HOST)) {
-      notSeller.value = true
+      sellerRejectedByServer.value = true
       return
     }
     questionError.value = apiError.message
@@ -238,12 +262,14 @@ async function markAnswered(questionId: string) {
   resolvingQuestionIds.value = [...resolvingQuestionIds.value, questionId]
   try {
     await resolveQuestion(auctionId.value, questionId)
-    questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+    expectQuestionRemoval(questionId) // 서버 QUESTION_REMOVED 에코가 "이미 없음" 헛경고를 울리지 않게(리뷰 nit)
+    live.questions = live.questions.filter((item) => item.questionId !== questionId)
   } catch (error) {
     const apiError = toApiError(error)
     // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
     if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) {
-      questionItems.value = questionItems.value.filter((item) => item.questionId !== questionId)
+      expectQuestionRemoval(questionId)
+      live.questions = live.questions.filter((item) => item.questionId !== questionId)
       return
     }
     questionError.value = apiError.message
@@ -251,6 +277,16 @@ async function markAnswered(questionId: string) {
     resolvingQuestionIds.value = resolvingQuestionIds.value.filter((id) => id !== questionId)
   }
 }
+
+// 재연결 시 질문 큐 재시드 — /questions 구독은 onConnect마다 다시 걸리지만 REST 시드는 마운트 1회뿐이라,
+// 끊긴 사이 놓친 QUESTION_ADDED/REMOVED 구간이 영영 빈다(메인 토픽의 스냅샷 재생 같은 장치가 질문 큐엔 없음, 리뷰 1).
+// 시드가 dedupe 병합이라 재실행이 안전하다. 'reconnecting'→'connected' 전이에만 걸어 첫 연결의 중복 로드를 피한다.
+watch(
+  () => live.connectionStatus,
+  (status, prev) => {
+    if (status === 'connected' && prev === 'reconnecting') void loadQuestions()
+  },
+)
 
 /** 마운트가 끝나기 전에 화면을 떠났는지. 그 경우 뒤늦게 붙은 연결을 되돌려야 한다 */
 let cancelled = false
@@ -285,7 +321,7 @@ onUnmounted(() => {
 
 <template>
   <main class="bg-cream min-h-screen px-6 py-8">
-    <!-- 판매자 아님 — 질문 큐 조회(호스트 전용)의 403으로 진입 시점에 판정한다 (S15P11A704-326) -->
+    <!-- 판매자 아님 — 방 상세의 `isSeller`가 판정한다 (S15P11A704-326) -->
     <div v-if="notSeller" class="mx-auto w-full max-w-[560px] py-20 text-center">
       <p class="text-ink text-lg font-bold">이 방의 판매자만 진행 콘솔을 쓸 수 있어요</p>
       <p class="text-dim mt-2 text-[13px]">구매자 화면에서 참여할 수 있습니다.</p>
@@ -331,6 +367,7 @@ onUnmounted(() => {
             :bid-count="live.bidCount"
             :participant-count="live.participantCount"
             :viewer-count="viewerCount"
+            :notification-count="notificationCount"
             :remaining-display="remainingDisplay"
             :remaining-urgent="remainingUrgent"
             :starts-in-display="startsInDisplay"
@@ -392,7 +429,7 @@ onUnmounted(() => {
           <p v-if="deleteError" class="text-red mt-2 text-[12px]" role="alert">{{ deleteError }}</p>
 
           <QuestionQueue
-            :items="questionItems"
+            :items="live.questions"
             :resolving-ids="resolvingQuestionIds"
             @answer="markAnswered"
           />

@@ -12,7 +12,7 @@
 | 연관 기능 ID | `BID-05` |
 | Destination | `/topic/auctions/{auctionId}` |
 | 수신 대상 | 경매방 전체 |
-| 상태 | 예정 |
+| 상태 | 확정 |
 | 우선순위 | Medium |
 | 발생 시점 | 판매자가 유예 시간 안에 재접속했을 때 |
 | data 필드 | resumedAt, endAt |

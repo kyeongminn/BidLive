@@ -21,6 +21,7 @@ import {
   dispatchAuctionTopic,
   dispatchChatTopic,
   dispatchModeration,
+  dispatchQuestionTopic,
   handleViewerCount,
 } from './handlers'
 
@@ -33,6 +34,53 @@ interface RawEvent {
 
 /** 한 번에 하나의 라이브 연결만 유지한다(방 전환 시 이전 연결을 끊고 새로 연다) */
 let active: { client: Client; roomId: number } | null = null
+
+/**
+ * 자동 재연결 중 보낸 채팅 SEND 대기 큐 (S15P11A704-373).
+ * 끊긴 사이 publishChat이 무동작으로 빠지면 낙관 메시지가 서버로 안 나간 유령이 되므로,
+ * 미연결이면 여기 쌓고 재연결(onConnect)에서 순서대로 flush한다. clientMessageId 멱등이라 재전송이
+ * 중복 저장/렌더를 만들지 않는다. 방 전환·퇴장(disconnectLiveSocket) 시 폐기해 이전 방 메시지가 새 방으로 새지 않게 한다.
+ */
+let chatQueue: ChatSendPayload[] = []
+
+/** 대기 큐 상한 — 장기 단절 중 무한 적재를 막는다. 초과 시 오래된 것부터 버리고 로깅한다(무시된 유실을 감춘 채로 두지 않음). */
+const MAX_CHAT_QUEUE = 50
+
+/**
+ * 큐 폐기 통지 콜백 (S15P11A704-383). 상한 초과로 payload가 확정 폐기될 때 그 clientMessageId를 스토어로 돌려준다
+ * (chatPublish 주입의 역방향). 스토어가 해당 낙관 행을 '전송 실패'로 표시해, 「전송 중…」이 무한히 남는 걸 막는다.
+ * connect가 주입하고 disconnect가 비운다.
+ */
+let onChatDropped: ((clientMessageId: string) => void) | null = null
+
+/** 스토어가 폐기 통지 콜백을 등록/해제한다(연결 시 주입, 해제 시 null) */
+export function setChatDroppedHandler(fn: ((clientMessageId: string) => void) | null): void {
+  onChatDropped = fn
+}
+
+function enqueueChat(payload: ChatSendPayload): void {
+  chatQueue.push(payload)
+  if (chatQueue.length > MAX_CHAT_QUEUE) {
+    const dropped = chatQueue.splice(0, chatQueue.length - MAX_CHAT_QUEUE)
+    console.warn(
+      `[live/socket] 재연결 대기 채팅 큐 상한(${MAX_CHAT_QUEUE}) 초과 — 오래된 ${dropped.length}건 폐기`,
+    )
+    // 폐기된 낙관 행을 '전송 실패'로 표시하도록 스토어에 통지한다 — 다시 시도되지 않으므로 '전송 중'으로 남기면 안 된다.
+    dropped.forEach((p) => onChatDropped?.(p.clientMessageId))
+  }
+}
+
+/** 재연결 시 대기 큐를 도착 순서대로 전송한다(onConnect에서 호출, 해당 세션의 client·roomId로) */
+function flushChatQueue(client: Client, roomId: number): void {
+  if (chatQueue.length === 0) return
+  const pending = chatQueue.splice(0)
+  pending.forEach((payload) => {
+    client.publish({
+      destination: `/app/auctions/${roomId}/chat`,
+      body: JSON.stringify(payload),
+    })
+  })
+}
 
 /**
  * RECEIPT 폴백 대기(ms). 브로커가 RECEIPT를 안 돌려주는 구성(예: Spring 내장 심플 브로커)에서
@@ -144,6 +192,11 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
       const e = parse(m)
       if (e?.type === 'VIEWER_COUNT') handleViewerCount(store, e.data as ViewerCountData)
     })
+    // 질문 큐(CHAT-06) — QUESTION_ADDED/REMOVED로 콘솔 큐 실시간 유지(S15P11A704-364). 추가/멱등이라 버퍼링 대상 아님.
+    client.subscribe(`${base}/questions`, (m) => {
+      const e = parse(m)
+      if (e) dispatchQuestionTopic(store, e)
+    })
     client.subscribe('/user/queue/moderation', (m) => {
       const e = parse(m)
       if (e) dispatchModeration(store, e)
@@ -152,6 +205,10 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
       const e = parse(m)
       if (e) handleWsError(e)
     })
+
+    // 재연결 중 쌓인 채팅 SEND를 flush한다(S15P11A704-373). /chat 구독 뒤라 우리 에코를 받아
+    // handleChatMessage가 clientMessageId로 낙관 행을 서버 행으로 교체한다(멱등).
+    flushChatQueue(client, roomId)
 
     // 버퍼를 도착 순서대로 흘려보내고 실시간 모드로 전환한다(스냅샷 실패 폴백 — 버퍼를 잃지 않는다).
     const flushRaw = (): void => {
@@ -231,16 +288,29 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
 /** 퇴장 — 연결을 끊고 정리한다(구독은 deactivate가 함께 정리) */
 export function disconnectLiveSocket(): void {
   if (!active) return
+  // 방 전환·퇴장 — 이전 방으로 갈 대기 채팅은 폐기한다(새 방에 누출 금지, S15P11A704-373).
+  // 이 폐기도 상한 초과와 똑같이 '다시 시도 안 됨'이라, 비우기 전에 실패 통지한다(S15P11A704-383 리뷰 1).
+  // 의도적 퇴장(store.disconnect)은 setChatDroppedHandler(null)을 먼저 부르고, 방 재입장(connect의 $reset)은
+  // chat이 비어 idx===-1로 무시되므로 — 통지가 실제로 실패 표시하는 건 대기방 재연결처럼 chat이 남는 경우뿐이다.
+  chatQueue.forEach((p) => onChatDropped?.(p.clientMessageId))
+  chatQueue = []
   void active.client.deactivate()
   active = null
 }
 
-/** 채팅 SEND (CHAT-01·06). 미연결(목 모드)이면 무동작 — 낙관 반영만 남는다 */
+/**
+ * 채팅 SEND (CHAT-01·06). 연결돼 있으면 즉시 전송, 자동 재연결 중이면 큐에 쌓아 재연결 시 flush한다(S15P11A704-373).
+ * active가 없으면(목 모드 등 전송 대상 서버 없음) 무동작 — 낙관 반영만 남는다.
+ */
 export function publishChat(payload: ChatSendPayload): void {
-  // 자동 재연결 중엔 active는 있지만 미연결이라 stompjs publish()가 throw한다 — connected까지 확인한다.
-  // (끊긴 사이 메시지 재전송 큐는 후속 범위) 낙관 반영은 store.sendChat이 이미 했으므로 여기선 무동작.
   const current = active
-  if (!current?.client.connected) return
+  if (!current) return
+  // 자동 재연결 중엔 active는 있지만 미연결이라 stompjs publish()가 throw한다 — connected일 때만 즉시 전송하고,
+  // 아니면 큐잉해 유실을 막는다(clientMessageId 멱등이라 재전송이 중복을 만들지 않음).
+  if (!current.client.connected) {
+    enqueueChat(payload)
+    return
+  }
   current.client.publish({
     destination: `/app/auctions/${current.roomId}/chat`,
     body: JSON.stringify(payload),
