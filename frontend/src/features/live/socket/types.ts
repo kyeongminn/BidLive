@@ -107,20 +107,9 @@ export interface AuctionCanceledData {
 }
 export type AuctionCanceledEvent = SocketEvent<'AUCTION_CANCELED', AuctionCanceledData>
 
-/** AUCTION_PAUSED (BID-05, 상태: 예정) — 판매자 연결 끊김 → 유예 시간 표시 */
-export interface AuctionPausedData {
-  pausedAt: IsoDateTime
-  graceEndAt: IsoDateTime
-  reason: string
-}
-export type AuctionPausedEvent = SocketEvent<'AUCTION_PAUSED', AuctionPausedData>
-
-/** AUCTION_RESUMED (BID-05, 상태: 예정) — 유예 내 재접속 → 변경된 마감 동기화 */
-export interface AuctionResumedData {
-  resumedAt: IsoDateTime
-  endAt: IsoDateTime
-}
-export type AuctionResumedEvent = SocketEvent<'AUCTION_RESUMED', AuctionResumedData>
+// AUCTION_PAUSED·AUCTION_RESUMED는 **정의하지 않는다** (S15P11A704-429).
+// 판매자 연결이 끊기면 유예 없이 30초 무응답 시 즉시 유찰이라 일시정지 상태 자체가 없다.
+// 유찰은 기존 AUCTION_ENDED/AUCTION_NO_SALE 경로로 온다.
 
 /**
  * PREDICTION_SETTLED (PRED-03) — 정산 완료 **신호만**. 개인 배당은 PRED-02 REST로 조회.
@@ -150,8 +139,6 @@ export type AuctionTopicEvent =
   | AuctionSettledEvent
   | AuctionNoSaleEvent
   | AuctionCanceledEvent
-  | AuctionPausedEvent
-  | AuctionResumedEvent
   | PredictionSettledEvent
 
 // ─────────────────────────────────────────────────────────────

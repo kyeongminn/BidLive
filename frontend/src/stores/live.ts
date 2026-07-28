@@ -184,9 +184,6 @@ export const useLiveStore = defineStore('live', {
     // (socket/types.ts) 스토어엔 보관하지 않는다 — 결과 화면(FE1)이 종료 후 REST 결과 조회
     // (DEAL-06 GET /auction-rooms/{id}/result)로 가져가 표시하고, 스토어는 상태 전이만 추적한다.
     endsAt: null as number | null, // 서버 권위 마감 시각 (epoch ms, BID-05)
-    // 일시정지 유예 마감 시각 (epoch ms, BID-05, S15P11A704-410). AUCTION_PAUSED.graceEndAt에서 세팅, RESUMED에서 null.
-    // PausedOverlay가 serverOffset 기준(useCountdown, 규칙 5)으로 남은 유예를 카운트다운한다. 미수신이면 null(폴백 문구).
-    pausedGraceEndAt: null as number | null,
     /**
      * 서버-클라이언트 시각 보정값 (ms). TIME_SYNC로만 갱신.
      * null = TIME_SYNC 미수신 — 이때 남은 시간을 계산하면 Date.now() 단독이 되어 규칙 5 위반이므로,
