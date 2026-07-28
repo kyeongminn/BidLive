@@ -66,12 +66,12 @@ const reason = computed<NoSaleReason>(() => result.value?.resultType ?? 'NO_BID'
 const copy = computed(() => REASON_COPY[reason.value] ?? REASON_COPY.NO_BID)
 const isForced = computed(() => reason.value === 'FORCED')
 
-const currentRoom = computed(() => room.rooms.find((entry) => entry.id === auctionId.value))
+const currentRoom = computed(() => room.rooms.find((entry) => entry.auctionId === auctionId.value))
 const roomTitle = computed(() => currentRoom.value?.title ?? '종료된 경매')
 
 /** 하한가는 유찰 응답에 없다 — 방 정보가 있을 때만 금액까지 붙인다 */
 const detailText = computed(() => {
-  const reserve = currentRoom.value?.startPrice
+  const reserve = currentRoom.value?.reservePrice
   if (reason.value === 'NO_BID' && reserve !== undefined) {
     return `하한가 ${formatPoint(reserve)} 이상 입찰이 한 건도 없었어요`
   }

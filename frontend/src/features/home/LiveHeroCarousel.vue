@@ -8,6 +8,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { HeroSlide } from '@/mocks/homeFeed'
+import { endAtMs } from '@/stores/room'
 import { formatPoint } from '@/shared/lib/point'
 import HeroTimerChip from './HeroTimerChip.vue'
 
@@ -59,7 +60,10 @@ let flashId: number | undefined
 const tickId = window.setInterval(() => {
   const current = props.slides[index.value]
   if (current === undefined) return
-  bidBump.value = { ...bidBump.value, [current.room.id]: (bidBump.value[current.room.id] ?? 0) + 1 }
+  bidBump.value = {
+    ...bidBump.value,
+    [current.room.auctionId]: (bidBump.value[current.room.auctionId] ?? 0) + 1,
+  }
   if (reducedMotion) return
   flashing.value = true
   // 틱 간격(3.2s)이 플래시(0.6s)보다 길어 겹칠 일은 없지만, 겹쳐도 앞 타이머가 살아남지 않게 지운다
@@ -74,11 +78,11 @@ onBeforeUnmount(() => {
 })
 
 function bidCountOf(slide: HeroSlide): number {
-  return slide.room.bidCount + (bidBump.value[slide.room.id] ?? 0)
+  return slide.room.bidCount + (bidBump.value[slide.room.auctionId] ?? 0)
 }
 
 function enter(slide: HeroSlide) {
-  void router.push({ name: 'live', params: { id: String(slide.room.id) } })
+  void router.push({ name: 'live', params: { id: String(slide.room.auctionId) } })
 }
 </script>
 
@@ -93,10 +97,10 @@ function enter(slide: HeroSlide) {
     <div class="heroTrack flex h-full" :style="trackStyle">
       <article
         v-for="slide in slides"
-        :key="slide.room.id"
+        :key="slide.room.auctionId"
         class="relative flex h-full w-full flex-none cursor-pointer flex-col justify-end overflow-hidden"
         :style="{
-          backgroundImage: `linear-gradient(180deg, rgb(14 14 14 / 0.08) 34%, rgb(14 14 14 / 0.82)), url('https://picsum.photos/seed/bidlive${slide.room.id}/1280/700'), linear-gradient(var(--color-stage), var(--color-stage))`,
+          backgroundImage: `linear-gradient(180deg, rgb(14 14 14 / 0.08) 34%, rgb(14 14 14 / 0.82)), url('https://picsum.photos/seed/bidlive${slide.room.auctionId}/1280/700'), linear-gradient(var(--color-stage), var(--color-stage))`,
         }"
         @click="enter(slide)"
       >
@@ -114,7 +118,7 @@ function enter(slide: HeroSlide) {
           </span>
         </div>
 
-        <HeroTimerChip :ends-at="slide.room.endsAt" />
+        <HeroTimerChip :ends-at="endAtMs(slide.room)" />
 
         <div class="relative z-[2] max-w-[74%] px-6 pb-10 text-white">
           <span
@@ -131,8 +135,8 @@ function enter(slide: HeroSlide) {
             입찰
             <b class="font-bold text-white" :class="flashing && 'bid-flash'">
               {{ bidCountOf(slide) }}건 </b
-            >&nbsp;· 참여 {{ slide.room.participantCount }}명 · 하한가
-            {{ formatPoint(slide.room.startPrice) }} · 판매자 {{ slide.sellerName }}
+            >&nbsp;· 예측 {{ slide.room.predictionParticipantCount }}명 · 하한가
+            {{ formatPoint(slide.room.reservePrice) }} · 판매자 {{ slide.sellerName }}
           </p>
         </div>
 
@@ -141,7 +145,7 @@ function enter(slide: HeroSlide) {
           바깥 `<article>`도 클릭을 받으므로 `.stop`으로 중복 내비게이션을 막는다.
         -->
         <RouterLink
-          :to="{ name: 'live', params: { id: String(slide.room.id) } }"
+          :to="{ name: 'live', params: { id: String(slide.room.auctionId) } }"
           class="bg-terra hover:bg-terra-d absolute right-5 bottom-5 z-[3] rounded-[12px] px-5 py-3 text-[14px] font-semibold text-white transition"
           @click.stop
         >
@@ -172,7 +176,7 @@ function enter(slide: HeroSlide) {
     <div class="absolute bottom-[18px] left-6 z-[5] flex gap-1.5">
       <button
         v-for="(slide, i) in slides"
-        :key="slide.room.id"
+        :key="slide.room.auctionId"
         type="button"
         class="h-[3px] rounded-sm transition-all duration-200"
         :class="i === index ? 'w-[34px] bg-white' : 'w-[22px] bg-white/35'"

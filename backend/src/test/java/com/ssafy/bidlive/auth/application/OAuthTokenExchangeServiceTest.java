@@ -8,6 +8,7 @@ import static com.ssafy.bidlive.auth.domain.OAuthTokenExchangeErrorCode.MEMBER_N
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+/** OAuth 로그인 코드 교환 결과와 Refresh Token 세션 등록 정책을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class OAuthTokenExchangeServiceTest {
 
@@ -39,6 +41,12 @@ class OAuthTokenExchangeServiceTest {
 	@Mock
 	private JwtTokenProvider jwtTokenProvider;
 
+	@Mock
+	private RefreshTokenVerifier refreshTokenVerifier;
+
+	@Mock
+	private RefreshTokenSessionStore refreshTokenSessionStore;
+
 	private OAuthTokenExchangeService service;
 
 	@BeforeEach
@@ -46,7 +54,9 @@ class OAuthTokenExchangeServiceTest {
 		service = new OAuthTokenExchangeService(
 			loginCodeService,
 			memberRepository,
-			jwtTokenProvider
+			jwtTokenProvider,
+			refreshTokenVerifier,
+			refreshTokenSessionStore
 		);
 	}
 
@@ -57,6 +67,8 @@ class OAuthTokenExchangeServiceTest {
 			.thenReturn(LoginCodeConsumeResult.consumed(25L));
 		when(memberRepository.findById(25L)).thenReturn(Optional.of(member));
 		when(jwtTokenProvider.issue(member)).thenReturn(tokens());
+		when(refreshTokenVerifier.verify("refresh-token"))
+			.thenReturn(new VerifiedRefreshToken(25L, "refresh-id"));
 
 		OAuthTokenExchangeService.OAuthTokenExchangeResult result =
 			service.exchange(LOGIN_CODE);
@@ -68,6 +80,10 @@ class OAuthTokenExchangeServiceTest {
 		assertThat(result.member().onboardingRequired()).isTrue();
 		assertThat(result.member().status()).isEqualTo(MemberStatus.SUSPENDED);
 		assertThat(result.member().role()).isEqualTo(MemberRole.USER);
+		verify(refreshTokenSessionStore).save(
+			new VerifiedRefreshToken(25L, "refresh-id"),
+			Duration.ofDays(14)
+		);
 	}
 
 	@Test
@@ -77,6 +93,8 @@ class OAuthTokenExchangeServiceTest {
 			.thenReturn(LoginCodeConsumeResult.consumed(25L));
 		when(memberRepository.findById(25L)).thenReturn(Optional.of(member));
 		when(jwtTokenProvider.issue(member)).thenReturn(tokens());
+		when(refreshTokenVerifier.verify("refresh-token"))
+			.thenReturn(new VerifiedRefreshToken(25L, "refresh-id"));
 
 		OAuthTokenExchangeService.OAuthTokenExchangeResult result =
 			service.exchange(LOGIN_CODE);
@@ -88,7 +106,13 @@ class OAuthTokenExchangeServiceTest {
 	@Test
 	void rejectsMalformedLoginCodeBeforeRedisLookup() {
 		assertErrorCode("not-a-login-code", INVALID_LOGIN_CODE);
-		verifyNoInteractions(loginCodeService, memberRepository, jwtTokenProvider);
+		verifyNoInteractions(
+			loginCodeService,
+			memberRepository,
+			jwtTokenProvider,
+			refreshTokenVerifier,
+			refreshTokenSessionStore
+		);
 	}
 
 	@Test

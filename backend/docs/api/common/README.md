@@ -6,11 +6,11 @@
 
 | 기능 ID | Method | Path / Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
-| `WS-01` | `WS` | `/ws` | 미지정 | [소켓 연결·인증](./ws-01-ws-ws-053776eb.md) |
-| `WS-01` | `WS` | `/app/auth/renew` | 미지정 | [소켓 토큰 재인증](./ws-01-ws-app-auth-renew-e0d776eb.md) |
-| `WS-02` | `INTERNAL` | 내부 처리 | 미지정 | [구독 권한 검증](./ws-02-internal-internal-146776eb.md) |
-| `WS-03` | `GET` | `/api/v1/auctions/{auctionId}/realtime-state` | 미지정 | [경매 상태 스냅샷](./ws-03-get-auctions-by-auctionid-realtime-state-9b3776eb.md) |
-| `WS-04` | `WS` | `/user/queue/errors` | 미지정 | [WS 에러 수신](./ws-04-ws-user-queue-errors-498776eb.md) |
+| `WS-01` | `WS` | `/ws` | 확정 | [소켓 연결·인증](./ws-01-ws-ws-053776eb.md) |
+| `WS-01` | `WS` | `/app/auth/renew` | 확정 | [소켓 토큰 재인증](./ws-01-ws-app-auth-renew-e0d776eb.md) |
+| `WS-02` | `INTERNAL` | 내부 처리 | 확정 | [구독 권한 검증](./ws-02-internal-internal-146776eb.md) |
+| `WS-03` | `GET` | `/api/v1/auctions/{auctionId}/realtime-state` | 확정 | [경매 상태 스냅샷](./ws-03-get-auctions-by-auctionid-realtime-state-9b3776eb.md) |
+| `WS-04` | `WS` | `/user/queue/errors` | 확정 | [WS 에러 수신](./ws-04-ws-user-queue-errors-498776eb.md) |
 
 ## 출처
 

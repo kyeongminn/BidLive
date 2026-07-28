@@ -2,16 +2,21 @@
 // ROOM-02 홈 · 방 목록 (FE1) — 상태 탭·카테고리 필터·카드 그리드
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useRoomStore } from '@/stores/room'
-import type { Room, RoomState } from '@/mocks/rooms'
+import { endAtMs, roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
+import type { RoomState } from '@/mocks/rooms'
+import { useCategoryStore } from '@/stores/category'
 import RoomCard from './RoomCard.vue'
 
 const route = useRoute()
 const router = useRouter()
 const roomStore = useRoomStore()
 
+const categoryStore = useCategoryStore()
+
 onMounted(() => {
   roomStore.loadRooms()
+  // 칩과 카드 배지가 같은 목록을 쓴다. 겹쳐 불러도 스토어가 한 번만 조회한다
+  void categoryStore.loadCategories()
 })
 
 // 상태 탭: 진행중 / 대기 / 종료 (디자인 livelist 화면 기준)
@@ -20,11 +25,12 @@ const STATE_TABS: { state: RoomState; label: string }[] = [
   { state: 'waiting', label: '대기' },
   { state: 'ended', label: '종료' },
 ]
-// 카테고리 칩 ('' = 전체)
-const CATEGORIES = ['전자기기', '취미·수집', '패션·잡화', '생활용품', '도서·음반', '스포츠·레저']
+// 카테고리 칩은 서버 목록이다 ('' = 전체). 하드코딩 배열은 S15P11A704-397에서 걷어냈다
 
 // ── `?state=`·`?cat=` 딥링크 (S15P11A704-361) ──
-// 필터를 걸어둔 목록을 링크로 공유할 수 있어야 한다(docs/02 「화면 내 상태」).
+// 필터를 걸어둔 목록을 링크로 공유할 수 있어야 한다.
+// (docs/02 「화면 내 상태」 표가 이 화면의 분기 소스를 `?state=`·`?cat=`으로 못 박고 있다 —
+//  표에 없는 요구사항 문장을 인용하고 있어 출처를 바로잡았다.)
 // **쿼리가 정본이고 화면 상태는 그 사본이다** — MyPageView의 `?tab=`과 같은 규약.
 // 필터 조작은 `replace`다. 칩을 몇 번 누를 때마다 뒤로가기 이력이 쌓이면 화면을 벗어나기 어려워진다.
 // (개설 화면의 `?step=`만 `push`인데, 거기선 이력 자체가 "← 이전" UI이기 때문이다.)
@@ -38,9 +44,22 @@ function readStateFromQuery(): RoomState {
   return isRoomState(route.query.state) ? route.query.state : 'live'
 }
 
+/**
+ * `?cat=`은 **카테고리 코드**를 담는다(`?cat=ELECTRONICS`).
+ * 표시명을 담던 것을 397에서 코드로 바꿨다 — URL-safe하고, 표시명이 바뀌어도 링크가 산다.
+ *
+ * ⚠️ 카테고리 목록이 오기 전에는 **유효성을 판정하지 않는다.** 아직 못 받은 상태에서
+ * "모르는 값"으로 처리하면 정상 링크(`?cat=ELECTRONICS`)를 열자마자 쿼리를 지워 버린다.
+ *
+ * 옛 표시명 링크(`?cat=취미·수집`)는 코드로 옮겨 준다. 안 그러면 **오류 없이 필터만 풀려서**
+ * 사용자는 링크가 깨진 걸 모르고 전체 목록을 본다. `syncQuery`가 주소도 새 형식으로 고쳐 쓴다.
+ */
 function readCategoryFromQuery(): string {
   const raw = route.query.cat
-  return typeof raw === 'string' && CATEGORIES.includes(raw) ? raw : ''
+  if (typeof raw !== 'string') return ''
+  if (!categoryStore.loaded) return raw
+  const matched = categoryStore.categories.find((c) => c.code === raw || c.name === raw)
+  return matched?.code ?? ''
 }
 
 const activeState = ref<RoomState>(readStateFromQuery())
@@ -70,8 +89,8 @@ function selectState(state: RoomState) {
   syncQuery()
 }
 
-function selectCategory(category: string) {
-  activeCategory.value = category
+function selectCategory(code: string) {
+  activeCategory.value = code
   syncQuery()
 }
 
@@ -86,29 +105,43 @@ watch(
   { immediate: true },
 )
 
-const countByState = (state: RoomState) => roomStore.rooms.filter((r) => r.state === state).length
+// 목록이 늦게 도착하면 그때 `?cat=`을 다시 판정한다 (진입 시점에는 판정을 미뤄 뒀다)
+watch(
+  () => categoryStore.loaded,
+  (loaded) => {
+    if (!loaded) return
+    activeCategory.value = readCategoryFromQuery()
+    syncQuery()
+  },
+)
+
+const countByState = (state: RoomState) =>
+  roomStore.rooms.filter((r) => roomStateOf(r) === state).length
 
 const filteredRooms = computed(() => {
+  // 칩·응답 모두 표준 코드라 그대로 비교한다 (397 전까지는 표시명↔코드 표를 거쳤다)
+  const activeCode = activeCategory.value
   const rooms = roomStore.rooms.filter(
     (r) =>
-      r.state === activeState.value &&
-      (activeCategory.value === '' || r.category === activeCategory.value),
+      roomStateOf(r) === activeState.value && (activeCode === '' || r.categoryCode === activeCode),
   )
   // 진행중 목록은 마감 시각 오름차순 — 마감 임박이 먼저 (디자인 정렬 기준)
-  // endsAt이 없는 방(마감 시각 미확정)은 뒤로 보낸다
+  // endAt이 없는 방(마감 시각 미확정)은 뒤로 보낸다
   if (activeState.value === 'live') {
     return [...rooms].sort(
-      (a, b) => (a.endsAt ?? Number.POSITIVE_INFINITY) - (b.endsAt ?? Number.POSITIVE_INFINITY),
+      (a, b) => (endAtMs(a) ?? Number.POSITIVE_INFINITY) - (endAtMs(b) ?? Number.POSITIVE_INFINITY),
     )
   }
   return rooms
 })
 
 // 카드 클릭 → 상태별 라우팅: live→라이브 뷰, waiting→대기방, ended→결과(관전자)
-function openRoom(room: Room) {
-  if (room.state === 'live') router.push(`/rooms/${room.id}/live`)
-  else if (room.state === 'waiting') router.push(`/rooms/${room.id}/waiting`)
-  else router.push(`/rooms/${room.id}/result`)
+function openRoom(room: AuctionRoomSummary) {
+  const id = room.auctionId
+  const state = roomStateOf(room)
+  if (state === 'live') router.push(`/rooms/${id}/live`)
+  else if (state === 'waiting') router.push(`/rooms/${id}/waiting`)
+  else router.push(`/rooms/${id}/result`)
 }
 </script>
 
@@ -183,19 +216,22 @@ function openRoom(room: Room) {
           전체
         </button>
         <button
-          v-for="cat in CATEGORIES"
-          :key="cat"
+          v-for="cat in categoryStore.categories"
+          :key="cat.code"
           type="button"
           class="rounded-full px-4 py-2 text-[13px] font-medium transition"
           :class="
-            activeCategory === cat
+            activeCategory === cat.code
               ? 'bg-ink text-cream'
               : 'border-line text-dim hover:bg-cream bg-surface border'
           "
-          @click="selectCategory(cat)"
+          @click="selectCategory(cat.code)"
         >
-          {{ cat }}
+          {{ cat.name }}
         </button>
+        <p v-if="categoryStore.loadError" class="text-red self-center text-[12px]" role="alert">
+          {{ categoryStore.loadError }}
+        </p>
       </div>
 
       <!-- 카드 그리드 -->
@@ -203,7 +239,12 @@ function openRoom(room: Room) {
         v-if="filteredRooms.length > 0"
         class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
       >
-        <RoomCard v-for="room in filteredRooms" :key="room.id" :room="room" @select="openRoom" />
+        <RoomCard
+          v-for="room in filteredRooms"
+          :key="room.auctionId"
+          :room="room"
+          @select="openRoom"
+        />
       </div>
 
       <!-- 빈 상태 + 방 만들기 CTA -->

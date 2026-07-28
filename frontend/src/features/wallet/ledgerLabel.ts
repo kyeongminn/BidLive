@@ -4,8 +4,10 @@
 //   "description은 서버가 transactionType과 referenceType을 기준으로 생성하며
 //    프론트가 enum을 조합해 만들지 않는다"
 // 그래서 여기 있는 건 배지 한 단어와 금액 표기 규칙뿐이다.
-import type { LedgerEntry } from '@/mocks/wallet'
-import type { PointTransactionType } from '@/shared/api/wallets'
+import type { PointLedgerEntry, PointTransactionType } from '@/shared/api/wallets'
+
+/** 표기 함수들은 응답 행을 그대로 받는다 — 목 전용 타입에 묶지 않는다 */
+type LedgerEntry = PointLedgerEntry
 
 /** 배지 톤 — up: 사용 가능 증가, dn: 감소, hold: 보류/해제(총 보유는 그대로) */
 export type LedgerTone = 'up' | 'dn' | 'hold'

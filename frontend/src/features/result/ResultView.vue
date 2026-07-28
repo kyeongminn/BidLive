@@ -145,7 +145,7 @@ const settlement = computed(() => {
 })
 
 const roomTitle = computed(
-  () => room.rooms.find((entry) => entry.id === auctionId.value)?.title ?? '경매 결과',
+  () => room.rooms.find((entry) => entry.auctionId === auctionId.value)?.title ?? '경매 결과',
 )
 
 // ── 로드 ──

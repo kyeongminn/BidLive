@@ -12,7 +12,7 @@
 | Notion 도메인 | AI |
 | Method | `POST` |
 | Path / Destination | `/api/v1/ai/products/inspect` |
-| 상태 | 미지정 |
+| 상태 | 확정 |
 | 인증 | 필요 |
 | 공개 범위 | Seller |
 | 담당자 | 이연주 |

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // ROOM-01 방 개설 2단계 폼 (FE1) — 1단계 상품 정보 → 2단계 경매 조건
 // 스키마 근거는 docs/04-백엔드-스키마-메모.md §3.4. 검증은 DB CHECK 제약을 그대로 옮긴 것이다.
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { mockCategories } from '@/mocks/categories'
+import { useCategoryStore } from '@/stores/category'
 import {
   useRoomStore,
   type ConditionStatus,
@@ -17,6 +17,12 @@ import RoomCreateStep2 from './RoomCreateStep2.vue'
 const route = useRoute()
 const router = useRouter()
 const roomStore = useRoomStore()
+const categoryStore = useCategoryStore()
+
+// 셀렉트를 그리려면 목록이 있어야 한다. 스토어가 한 번만 받고 화면 넷이 나눠 쓴다
+onMounted(() => {
+  void categoryStore.loadCategories()
+})
 
 const TITLE_MAX = 100
 
@@ -235,7 +241,7 @@ async function submit() {
         v-model:category-code="categoryCode"
         v-model:condition-status="conditionStatus"
         v-model:images="images"
-        :categories="mockCategories"
+        :categories="categoryStore.categories"
         :errors="shownStep1Errors"
       />
 

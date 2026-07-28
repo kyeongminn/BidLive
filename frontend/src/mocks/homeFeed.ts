@@ -6,7 +6,7 @@
 // 히어로는 정본이 방을 **배열 인덱스**(`ROOMS[h.ix]`)로 참조하는데, 여기서는 **방 id**로 엮는다 —
 // 목 배열 순서가 바뀌어도 안 깨진다.
 
-import type { Room } from '@/mocks/rooms'
+import { endAtMs, roomStateOf, type AuctionRoomSummary } from '@/stores/room'
 
 /**
  * 오늘 낙찰가 예측 수익률 순위 (PRED-05).
@@ -43,7 +43,7 @@ export function rankLabel(index: number): string {
 
 /** 히어로 배너 한 장 — 방 데이터 + 정본의 편집 카피 */
 export interface HeroSlide {
-  room: Room
+  room: AuctionRoomSummary
   /** 큐레이션 태그 (정본 `HEROES[].tag`) */
   tag: string
   /** 서버가 마스킹하기 전의 표시용 판매자명 */
@@ -69,9 +69,9 @@ const HERO_SOURCE: Array<{ roomId: number; tag: string; sellerName: string }> = 
  * 방 목록을 **인자로 받는다** — 화면이 `room` 스토어를 단일 소스로 쓰게 하려는 것이다.
  * 여기서 `mockRooms`를 직접 읽으면 화면이 스토어와 목 두 곳에서 데이터를 가져오게 된다.
  */
-export function mockHeroSlides(rooms: readonly Room[]): HeroSlide[] {
+export function mockHeroSlides(rooms: readonly AuctionRoomSummary[]): HeroSlide[] {
   return HERO_SOURCE.flatMap(({ roomId, tag, sellerName }) => {
-    const room = rooms.find((entry) => entry.id === roomId)
+    const room = rooms.find((entry) => entry.auctionId === roomId)
     // 방이 아직 안 실렸거나 빠져도 배너가 통째로 죽지 않게 조용히 건너뛴다
     return room === undefined ? [] : [{ room, tag, sellerName }]
   })
@@ -84,10 +84,13 @@ export function mockHeroSlides(rooms: readonly Room[]): HeroSlide[] {
  * "`LIVE`는 `endAt` 오름차순"으로 정렬 정책을 못 박았다. 실 API 전환 시 `status=LIVE`로
  * 받으면 서버가 이미 정렬해 주므로 이 정렬은 걷어내면 된다.
  */
-export function mockEndingSoon(rooms: readonly Room[], limit = 4): Room[] {
+export function mockEndingSoon(
+  rooms: readonly AuctionRoomSummary[],
+  limit = 4,
+): AuctionRoomSummary[] {
   // `filter`가 이미 새 배열을 주므로 제자리 정렬해도 원본(스토어)은 건드리지 않는다
   return rooms
-    .filter((room) => room.state === 'live' && room.endsAt !== undefined)
-    .sort((a, b) => (a.endsAt ?? 0) - (b.endsAt ?? 0))
+    .filter((room) => roomStateOf(room) === 'live' && endAtMs(room) !== undefined)
+    .sort((a, b) => (endAtMs(a) ?? 0) - (endAtMs(b) ?? 0))
     .slice(0, limit)
 }

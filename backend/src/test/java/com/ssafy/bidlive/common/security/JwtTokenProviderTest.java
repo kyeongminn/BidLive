@@ -1,6 +1,7 @@
 package com.ssafy.bidlive.common.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -16,6 +17,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import org.junit.jupiter.api.Test;
 
+/** 자체 JWT 발급과 Access Token 전용 검증 규칙을 검증한다. */
 class JwtTokenProviderTest {
 
 	private static final String SECRET =
@@ -51,6 +53,13 @@ class JwtTokenProviderTest {
 		assertThat(refreshClaims.getSubject()).isEqualTo("25");
 		assertThat(refreshClaims.get("tokenType", String.class)).isEqualTo("REFRESH");
 		assertThat(refreshClaims).doesNotContainKey("role");
+
+		JwtTokenProvider.VerifiedAccessToken verifiedAccessToken =
+			provider.verifyAccessToken(tokens.accessToken());
+		assertThat(verifiedAccessToken.memberId()).isEqualTo(25L);
+		assertThat(verifiedAccessToken.role()).isEqualTo("ADMIN");
+		assertThatThrownBy(() -> provider.verifyAccessToken(tokens.refreshToken()))
+			.isInstanceOf(IllegalArgumentException.class);
 		assertThat(refreshClaims.getExpiration().toInstant())
 			.isEqualTo(now.plus(Duration.ofDays(14)));
 	}

@@ -12,7 +12,7 @@
 | 연관 기능 ID | `BID-07, DEAL-09` |
 | Destination | `/topic/auctions/{auctionId}` |
 | 수신 대상 | 경매방 전체 |
-| 상태 | 예정 |
+| 상태 | 확정 |
 | 우선순위 | Medium |
 | 발생 시점 | 강제 종료 상태 반영과 포인트 환급 완료 후 |
 | data 필드 | reason, endedAt, resultPath |

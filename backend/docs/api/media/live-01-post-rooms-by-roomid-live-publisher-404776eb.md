@@ -12,7 +12,7 @@
 | Notion 도메인 | 방송 |
 | Method | `POST` |
 | Path / Destination | `/api/v1/rooms/{roomId}/live/publisher` |
-| 상태 | 미지정 |
+| 상태 | 확정 |
 | 인증 | 필요 |
 | 공개 범위 | Seller |
 | 담당자 | 이연주 |

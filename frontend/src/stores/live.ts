@@ -65,6 +65,11 @@ export interface ChatMessage {
    * 다시 시도되지 않으므로 pending을 해제하고 이 값을 세워, 「전송 중…」 대신 「전송 실패」로 표시한다(재입력 신호).
    */
   failed?: boolean
+  /**
+   * 과거 조회로 불러온 이전 메시지 (S15P11A704-379). 상한 트림에서 보호한다 — 위로 읽는 중 라이브 한 건에
+   * 방금 불러온 과거가 잘려나가(+스크롤이 튀어) 사라지는 것을 막는다(capChat이 보호 행으로 취급).
+   */
+  older?: boolean
 }
 
 /**
@@ -80,6 +85,42 @@ export interface QuestionItem {
 
 /** 채팅 버퍼 상한 — 오래된 메시지는 버린다(과거 조회는 REST). sendChat·핸들러(handlers.ts)가 공유한다. */
 export const CHAT_KEEP = 200
+
+/**
+ * 과거 조회로 보관할 이전 메시지(older) 총량 상한 (S15P11A704-406). capChat이 보호 행(older/pending/failed)을
+ * 상한에서 제외하면서 older는 위로 스크롤할수록 무한히 쌓일 수 있다 — 메모리 방어로 여기까지만 불러온다.
+ * 하드-드롭(오래된 older를 버림)은 "드롭→상단 재조회→또 드롭"으로 thrash가 나므로, 대신 **로드를 멈춘다**
+ * (loadOlderChat 가드). live(CHAT_KEEP=200) + older(이 값)만큼이 클라이언트 보관 총량의 대략적 상한이 된다.
+ */
+export const CHAT_OLDER_MAX = 400
+
+/**
+ * 보호 행 — 상한 트림에서 제외하고 **상한 계산에도 포함하지 않는다**:
+ *  - pending(376)·failed(383): 내 미확정/실패 낙관 행. 잘리면 미전송인데 흔적도 없어져 재입력을 못 안다.
+ *  - older(379): 과거 조회로 불러온 이전 메시지. 잘리면 위로 읽는 중 라이브 한 건에 방금 불러온 게 사라진다.
+ */
+function isProtectedChat(m: ChatMessage): boolean {
+  return m.pending === true || m.failed === true || m.older === true
+}
+
+/**
+ * 채팅 상한 적용 (S15P11A704-399, 379). 상한은 **트림 대상(확정·비보호) 메시지**에만 적용한다 — 보호 행은
+ * 상한에 포함하지 않고 항상 남긴다. 그래서 상한 초과분은 오래된 확정 메시지부터만 버리고, 낙관 행(pending/failed)과
+ * 불러온 과거(older)는 잘리지 않는다. 보호 행이 없으면 종전 slice(-CHAT_KEEP)와 동일하게 동작한다.
+ * (보호 행이 상한을 안 먹으므로, 과거를 불러와도 최근 라이브 메시지가 밀려나지 않는다 — displacement 방지, 379 리뷰 1.)
+ */
+export function capChat(chat: ChatMessage[], keep = CHAT_KEEP): ChatMessage[] {
+  const trimmable = chat.reduce((n, m) => (isProtectedChat(m) ? n : n + 1), 0)
+  let excess = trimmable - keep
+  if (excess <= 0) return chat
+  return chat.filter((m) => {
+    if (excess > 0 && !isProtectedChat(m)) {
+      excess -= 1
+      return false // 오래된 확정(비보호) 메시지부터 버린다
+    }
+    return true // 보호 행과 남길 확정 메시지는 유지
+  })
+}
 
 /**
  * 개인 검열 경고 (AI-05, MODERATION_WARNING). 발신자에게만 일시 배너로 알린다.
@@ -166,6 +207,9 @@ export const useLiveStore = defineStore('live', {
 
     // ── 채팅 (CHAT) ──
     chat: [] as ChatMessage[],
+    // 과거 조회(S15P11A704-379) — 위로 스크롤 시 이전 메시지 REST 로드. hasMore=더 과거 남음, loadingOlder=요청 중(중복 방지).
+    chatHasMore: true,
+    chatLoadingOlder: false,
     pinnedNotice: null as PinnedNotice | null, // CHAT-02 고정 공지
     muted: false, // AI-05 CHAT_MUTED (muted/mutedUntil 정합·영구제한 의미는 후속)
     mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
@@ -176,6 +220,14 @@ export const useLiveStore = defineStore('live', {
     // 콘솔이 REST로 시드하고 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다(handlers.dispatchQuestionTopic).
     questions: [] as QuestionItem[],
   }),
+  getters: {
+    /**
+     * 과거 조회 보관 상한 도달 여부 (S15P11A704-406). loadOlderChat 가드와 ChatPanel 안내·스크롤 게이트가
+     * **같은 판정**을 읽도록 한 곳으로 뺀다 — 두 곳에서 따로 세면 상한 의미가 바뀔 때 한쪽만 고쳐 어긋난다(리뷰 nit).
+     */
+    atOlderChatCap: (state): boolean =>
+      state.chat.reduce((n, m) => (m.older ? n + 1 : n), 0) >= CHAT_OLDER_MAX,
+  },
   actions: {
     /**
      * 방 입장 — 이전 방의 상태(채팅·집계·타이머 등)를 비우고 roomId를 잡는다.
@@ -281,7 +333,8 @@ export const useLiveStore = defineStore('live', {
       }
       // 닉네임 연동 — 내 프로필 닉네임(미설정이면 null, 렌더러가 null을 처리한다)
       const nickname = useAuthStore().user?.nickname ?? null
-      this.chat = [
+      // 상한 적용은 capChat — 낙관 행(pending/failed)은 밀려나지 않게 예외 처리한다(S15P11A704-399).
+      this.chat = capChat([
         ...this.chat,
         {
           id: nextOptimisticId(),
@@ -295,7 +348,7 @@ export const useLiveStore = defineStore('live', {
           // 실 전송(chatPublish 주입됨)이면 에코 승격 전까지 대기 표시. 목 모드(null)는 에코가 없어 대기로 안 둔다.
           pending: chatPublish !== null,
         },
-      ].slice(-CHAT_KEEP)
+      ])
       // 실 STOMP 연결 중이면 SEND(연결 시 주입됨). 미연결(목 모드)이면 무동작 — 위 낙관 반영만 남는다.
       chatPublish?.(payload)
     },
@@ -311,6 +364,65 @@ export const useLiveStore = defineStore('live', {
       const next = [...this.chat]
       next[idx] = { ...next[idx], pending: false, failed: true }
       this.chat = next
+    },
+
+    /**
+     * 전송 실패 행 재시도 (S15P11A704-400) — 같은 clientMessageId로 다시 전송한다(멱등이라 서버가 중복 저장을 막는다).
+     * 행을 pending으로 되돌리고 payload를 재구성해 SEND한다. 연결돼 있으면 즉시, 재연결 중이면 큐잉(373).
+     * 또 실패하면 markChatFailed가 다시 failed로 되돌린다(재시도 루프 성립). 없거나 실패 상태가 아니면 무시.
+     */
+    retryChat(clientMessageId: string): void {
+      // 뮤트(AI-05) 중엔 재시도하지 않는다 — sendChat과 동일 가드(리뷰 1). 없으면 pending으로 바뀐 뒤 서버 거절이
+      // 에코도 큐 폐기도 아니라 markChatFailed가 안 불려 영구 「전송 중」이 되고, pending은 capChat 보호 행이라 트림도 안 된다.
+      if (this.muted) return
+      const idx = this.chat.findIndex((m) => m.clientMessageId === clientMessageId && m.failed)
+      if (idx === -1) return
+      const row = this.chat[idx]
+      const payload: ChatSendPayload = {
+        content: row.text,
+        isQuestion: row.isQuestion,
+        clientMessageId, // 같은 키 재사용 — 멱등
+      }
+      const next = [...this.chat]
+      // 목 모드(chatPublish null)는 에코가 없어 영구 대기를 피하려 pending을 안 세운다(sendChat과 동일, 리뷰 3).
+      next[idx] = { ...row, failed: false, pending: chatPublish !== null }
+      this.chat = next
+      chatPublish?.(payload)
+    },
+
+    /** 전송 실패 행 닫기 (S15P11A704-400) — 사용자가 재시도 대신 지운다. 실패 행만 대상(확정 메시지는 안 건드림). */
+    dismissChatFailed(clientMessageId: string): void {
+      this.chat = this.chat.filter((m) => !(m.clientMessageId === clientMessageId && m.failed))
+    },
+
+    /**
+     * 채팅 과거 조회 (CHAT, S15P11A704-379) — 현재 가진 가장 오래된 확정 메시지 이전 한 페이지를 REST로 불러와 앞에 붙인다.
+     * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(양수) — 낙관 행(음수 임시 id)은 건너뛴다.
+     * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어). 실패는 조용히 두고 재스크롤 시 재시도한다(hasMore 유지).
+     * ⚠️ 실 엔드포인트는 가정 계약(S15P11A704-401 BE 확정 대기) — history.ts fetchChatHistory가 목/가정실 분기를 흡수한다.
+     */
+    async loadOlderChat(): Promise<void> {
+      if (this.chatLoadingOlder || !this.chatHasMore) return
+      // 보관 중인 older가 상한이면 더 안 불러온다 — 무한 누적 방어(S15P11A704-406). 화면 안내와 같은 getter를 읽는다.
+      if (this.atOlderChatCap) return
+      const oldest = this.chat.find((m) => m.id > 0)
+      if (!oldest) return // 확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없다
+      this.chatLoadingOlder = true
+      try {
+        const { fetchChatHistory } = await import('@/features/chat/history')
+        const page = await fetchChatHistory(this.roomId ?? 0, oldest.id)
+        const existing = new Set(this.chat.map((m) => m.id))
+        // older 표시 — capChat이 상한 트림에서 보호한다(라이브 한 건에 방금 불러온 과거가 잘려나가지 않게, 리뷰 1).
+        const fresh = page.messages
+          .filter((m) => !existing.has(m.id))
+          .map((m) => ({ ...m, older: true }))
+        this.chat = [...fresh, ...this.chat]
+        this.chatHasMore = page.hasMore
+      } catch {
+        // 조용히 — 재스크롤 시 재시도(hasMore 유지)
+      } finally {
+        this.chatLoadingOlder = false
+      }
     },
   },
 })
