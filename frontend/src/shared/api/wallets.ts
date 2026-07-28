@@ -10,21 +10,8 @@
 //  1. 지갑 필드가 `balance`(총 보유) / `heldAmount` / `availableAmount`이고
 //     `availableAmount = balance - heldAmount`다. 스토어의 `availableBalance`는 `availableAmount`에,
 //     `tradeTotal` getter는 `balance`에 대응한다.
-//  2. 원장이 **한 엔드포인트로 통합**돼 있다.
-//
-// 🚨 **아래 `PointLedgerEntry`는 개정 전(2026-07-25) 명세 모양이다 — 현행과 다르다 (S15P11A704-387).**
-//    2026-07-27 개정에서 원장 응답이 재설계됐다:
-//      `amount`(부호 없는 단일값)      → `availableChange` / `heldChange` (부호 있는 2델타)
-//      `balanceAfter`/`heldAmountAfter` → `availableBalanceAfter` / `heldBalanceAfter`
-//      (신설) `description`             — **서버가 생성한다.** 프론트가 enum을 조합해 만들지 않는다
-//      `referenceType`                  → 7값 확정 (`BID` `AUCTION` `DEAL` `PREDICTION` `PAYMENT` `REWARD` `ADMIN`)
-//    BE가 개정 응답을 내보내면 **이 타입으로 읽는 원장 행이 전부 undefined가 된다.**
-//    `docs/04`는 S15P11A704-319를 닫힘으로 적었는데 그건 **명세가 해결됐다는 뜻**이고
-//    FE 반영은 아직이다 — 원인을 딴 데서 찾지 않도록 여기 남긴다.
-//
-// 🚨 **정산 계좌 API도 아직 없다 (S15P11A704-387).**
-//    `GET`·`PUT /api/v1/members/me/settlement-account`가 신설됐지만 이 파일에 배선이 없어
-//    출금 화면의 계좌 등록·변경이 여전히 뜬 상태다.
+//  2. 원장이 **한 엔드포인트로 통합**돼 있다. 단 행 자체는 `docs/04`가 전제한 것과 같은
+//     **2델타 구조**다(2026-07-27 개정) — 한때 단일 `amount`였던 것이 되돌아왔다.
 
 import { http } from '@/shared/api/http'
 import { idempotent } from '@/shared/api/idempotency'
@@ -63,18 +50,41 @@ export interface MyWalletsResponse {
 export type PointTransactionType =
   'CHARGE' | 'HOLD' | 'RELEASE' | 'SETTLEMENT' | 'REFUND' | 'GRANT' | 'BET' | 'PAYOUT'
 
+/**
+ * 증감 원인 도메인. 명세 「referenceType 전체 값」 표의 7값이 전부다 —
+ * *"위 표에 없는 `referenceType`을 추가하려면 이 명세와 프론트 표시 정책을 함께 갱신한다"*.
+ */
+export type PointReferenceType =
+  'BID' | 'AUCTION' | 'DEAL' | 'PREDICTION' | 'PAYMENT' | 'REWARD' | 'ADMIN'
+
+/**
+ * 원장 1행. **두 재화(가용·보류)가 각각 얼마나 움직였는지를 부호 있는 값으로** 준다.
+ *
+ * 명세 「조회·표시 규칙」이 홀드 표현을 못박았다:
+ *   입찰 홀드 = `availableChange < 0`, `heldChange > 0` (같은 행)
+ *   보류 해제 = `availableChange > 0`, `heldChange < 0`
+ * 즉 홀드·해제 행은 **두 값의 합이 0**이라 "증감 없음"으로 보이면 안 된다 —
+ * 화면은 합이 아니라 이동으로 그린다(`features/wallet/ledgerLabel.ts`).
+ */
 export interface PointLedgerEntry {
   ledgerId: Id
   walletType: WalletType
   transactionType: PointTransactionType
-  /** 부호 없는 금액. 증감 방향은 `transactionType`이 결정한다 */
-  amount: number
-  /** 이 행 시점의 총 보유액 */
-  balanceAfter: number
-  heldAmountAfter: number
-  /** 발생 원인 종류 (예: `BID`). 없으면 null */
-  referenceType: string | null
-  /** 발생 원인 식별자 — 방·거래·충전 상세로 딥링크할 수 있다 */
+  /** 가용 포인트 증감. 증가는 양수, 감소는 음수, 변동 없음은 0 */
+  availableChange: number
+  /** 보류 포인트 증감. 같은 규칙 */
+  heldChange: number
+  /** 이 행 처리 **직후**의 가용 잔액 */
+  availableBalanceAfter: number
+  /** 이 행 처리 직후의 보류 잔액 */
+  heldBalanceAfter: number
+  /**
+   * 행에 표시할 설명 문구. **서버가 `transactionType`과 `referenceType`으로 생성한다** —
+   * 명세: *"프론트가 enum을 조합해 만들지 않는다"*. 화면은 이 문자열을 그대로 출력한다.
+   */
+  description: string
+  referenceType: PointReferenceType
+  /** 원인 도메인의 식별자. 직접 지급 등 연결 대상이 없으면 null */
   referenceId: Id | null
   createdAt: IsoDateTime
 }
@@ -197,10 +207,12 @@ export async function refundTradePoint(
   return data
 }
 
-// ── 목 어댑터 ──
+// ── 목 ──
 //
-// `src/mocks/wallet.ts`는 구 스키마 가정(available/held 두 델타)으로 만들어져 있어
-// 여기서 명세 모양(단일 amount + balanceAfter/heldAmountAfter)으로 변환한다.
+// 목 원장(`src/mocks/wallet.ts`)은 명세 응답과 **필드가 1:1**이라 형태 변환이 없다.
+// (한때 단일 `amount` 모양으로 옮기는 어댑터가 있었는데, 2026-07-27 개정이 2델타로
+//  돌아오면서 그 변환이 반대 방향이 돼 걷어냈다 — S15P11A704-387.)
+// 남는 차이는 `createdAt`뿐이다: 목은 상대 시각을 만들기 위해 epoch ms를 쓰고 서버는 ISO 8601이다.
 
 function mockWalletBalance(walletType: WalletType): WalletBalance {
   const wallet = mockWallets.find((w) => w.walletType === walletType)
@@ -209,38 +221,13 @@ function mockWalletBalance(walletType: WalletType): WalletBalance {
   return { balance: availableAmount + heldAmount, heldAmount, availableAmount }
 }
 
-/** 목 원장 행의 `transactionType`(구 FE 임의값)을 명세 8종으로 옮긴다 */
-const MOCK_TRANSACTION_TYPE: Record<string, PointTransactionType> = {
-  CHARGE: 'CHARGE',
-  WITHDRAW: 'REFUND',
-  BID_HOLD: 'HOLD',
-  BID_HOLD_RELEASE: 'RELEASE',
-  BID_HOLD_PARTIAL_RELEASE: 'RELEASE',
-  DEAL_PAYMENT: 'SETTLEMENT',
-  DEAL_SETTLEMENT: 'SETTLEMENT',
-  SIGNUP_REWARD: 'GRANT',
-  ATTENDANCE_REWARD: 'GRANT',
-  WATCH_REWARD: 'GRANT',
-  PREDICTION_HOLD: 'BET',
-  PREDICTION_PAYOUT: 'PAYOUT',
-  PREDICTION_LOSS: 'SETTLEMENT',
-}
-
+/** 두 지갑 원장을 합쳐 `createdAt DESC, ledgerId DESC`로 정렬한다 (명세 조회 순서) */
 function mockLedgerEntries(): PointLedgerEntry[] {
   return [...mockTradeLedger, ...mockBettingLedger]
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .map<PointLedgerEntry>((entry) => {
-      const amount = Math.abs(entry.availableDelta !== 0 ? entry.availableDelta : entry.heldDelta)
-      return {
-        ledgerId: entry.id,
-        walletType: entry.walletType,
-        transactionType: MOCK_TRANSACTION_TYPE[entry.transactionType] ?? 'SETTLEMENT',
-        amount,
-        balanceAfter: entry.availableBalanceAfter + entry.heldBalanceAfter,
-        heldAmountAfter: entry.heldBalanceAfter,
-        referenceType: null,
-        referenceId: null,
-        createdAt: toIsoDateTime(entry.createdAt),
-      }
-    })
+    .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+    .map<PointLedgerEntry>(({ id, createdAt, ...rest }) => ({
+      ...rest,
+      ledgerId: id,
+      createdAt: toIsoDateTime(createdAt),
+    }))
 }
