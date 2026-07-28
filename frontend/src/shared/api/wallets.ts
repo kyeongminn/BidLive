@@ -5,6 +5,10 @@
 // - 원장 조회:   GET  /api/v1/members/me/point-ledgers          (PNT-02, 커서 페이지)
 // - 충전:        POST /api/v1/members/me/wallets/trade/charge   (PNT-01, `Idempotency-Key`)
 // - 환불(출금):  POST /api/v1/members/me/wallets/trade/refunds  (PNT-01, `Idempotency-Key`)
+// - 정산 계좌:   GET·PUT /api/v1/members/me/settlement-account  (MEM-03)
+//
+// 출금 화면은 **둘을 같이 쓴다** — 계좌는 `settlement-account`가, 잔액 차감은 `refunds`가 담당한다.
+// 이름이 갈리는 이유는 `refunds`가 실제 송금이 아니라 프로젝트 내 포인트 차감이기 때문이다.
 //
 // ⚠️ 스키마 메모(`docs/04` §3.5)와 어긋나는 지점이 둘 있다 — 명세를 따랐다.
 //  1. 지갑 필드가 `balance`(총 보유) / `heldAmount` / `availableAmount`이고
@@ -25,6 +29,8 @@ export const WALLETS_PATH = {
   ledgers: '/members/me/point-ledgers',
   charge: '/members/me/wallets/trade/charge',
   refunds: '/members/me/wallets/trade/refunds',
+  /** MEM-03 정산 계좌 — 조회·등록·변경이 같은 경로다 (GET / PUT) */
+  settlementAccount: '/members/me/settlement-account',
 } as const
 
 export type WalletType = 'TRADE' | 'BETTING'
@@ -203,6 +209,106 @@ export async function refundTradePoint(
     WALLETS_PATH.refunds,
     { amount },
     idempotent(idempotencyKey),
+  )
+  return data
+}
+
+// ── 정산 계좌 (MEM-03) ──
+
+/**
+ * 선택 가능한 은행. 명세는 "서버가 지원하는 은행 코드"라고만 하고 **목록 API가 없다** —
+ * 와이어프레임 6종에 표준 코드를 붙여 FE가 들고 있는다. 서버가 목록을 주면 이 표를 걷어낸다.
+ * 지원하지 않는 코드면 `400 INVALID_BANK_CODE`로 돌아온다.
+ */
+export const SETTLEMENT_BANKS = [
+  { code: '004', name: 'KB국민은행' },
+  { code: '088', name: '신한은행' },
+  { code: '020', name: '우리은행' },
+  { code: '081', name: '하나은행' },
+  { code: '090', name: '카카오뱅크' },
+  { code: '092', name: '토스뱅크' },
+] as const
+
+export const bankNameByCode = (code: string): string =>
+  SETTLEMENT_BANKS.find((b) => b.code === code)?.name ?? code
+
+/** 등록·변경 요청. 계좌번호는 공백·구분 기호를 **화면에서 제거해** 보낸다 */
+export interface SettlementAccountRequest {
+  bankCode: string
+  accountNumber: string
+  accountHolderName: string
+}
+
+/**
+ * 조회·등록·변경 공통 응답. **계좌번호 원문은 절대 오지 않는다** —
+ * 명세 보안 원칙이 "응답·예외 메시지·로그에 원문을 기록하지 않는다"로 못박았다.
+ */
+export interface SettlementAccountResponse {
+  bankCode: string
+  /** 서버가 코드로 찾아 준 은행명 — 화면이 코드 표로 만들지 않는다 */
+  bankName: string
+  /** 예: `123-****-**789` */
+  maskedAccountNumber: string
+  accountHolderName: string
+  /**
+   * 실명·계좌 검증 통과 여부. 명세: *"검증 기능을 도입하기 전에는 `false`를 반환하고
+   * 검증 완료로 표시하지 않는다"* — 화면은 이 값이 false면 **미검증**으로 그린다.
+   */
+  verified: boolean
+  updatedAt: IsoDateTime
+}
+
+/** 목 전용 등록 계좌. 실 모드에서는 서버가 마스킹해 준다 */
+const mockAccount: { value: SettlementAccountResponse | null } = {
+  value: {
+    bankCode: '004',
+    bankName: 'KB국민은행',
+    maskedAccountNumber: '123-****-**234',
+    accountHolderName: '준호',
+    verified: false,
+    updatedAt: new Date().toISOString(),
+  },
+}
+
+/**
+ * MEM-03 정산 계좌 조회.
+ * 아직 등록하지 않았으면 `null`을 돌려준다 — 화면은 "등록된 계좌 없음"으로 그린다.
+ */
+export async function getSettlementAccount(): Promise<SettlementAccountResponse | null> {
+  if (isMockApi()) {
+    await mockDelay()
+    return mockAccount.value
+  }
+  const { data } = await http.get<SettlementAccountResponse>(WALLETS_PATH.settlementAccount)
+  return data
+}
+
+/**
+ * MEM-03 정산 계좌 등록·변경. `PUT`이라 **같은 값으로 다시 보내도 계좌 행이 늘지 않는다**(멱등).
+ * 진행 중 정산이 있으면 409 `SETTLEMENT_ACCOUNT_CHANGE_BLOCKED`로 막힌다.
+ */
+export async function putSettlementAccount(
+  request: SettlementAccountRequest,
+): Promise<SettlementAccountResponse> {
+  if (isMockApi()) {
+    await mockDelay(300)
+    const digits = request.accountNumber.replace(/\D/g, '')
+    const tail = digits.slice(-3)
+    const next: SettlementAccountResponse = {
+      bankCode: request.bankCode,
+      bankName: bankNameByCode(request.bankCode),
+      // 마스킹은 서버 몫이다. 목에서는 뒤 3자리만 남겨 "원문이 돌아오지 않는다"를 재현한다.
+      maskedAccountNumber: `***-****-**${tail}`,
+      accountHolderName: request.accountHolderName,
+      verified: false,
+      updatedAt: new Date().toISOString(),
+    }
+    mockAccount.value = next
+    return next
+  }
+  const { data } = await http.put<SettlementAccountResponse>(
+    WALLETS_PATH.settlementAccount,
+    request,
   )
   return data
 }
