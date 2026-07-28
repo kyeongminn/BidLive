@@ -62,7 +62,7 @@ Cookie: refreshToken={refreshToken}
   "expiresIn": 1800
 }
 ```
-토큰 회전 정책을 적용하면 새 Refresh Token 쿠키도 함께 발급한다.
+본 구현은 토큰 회전 정책을 적용하므로 새 Refresh Token 쿠키도 함께 발급한다.
 ## 검증 규칙
 - Refresh Token의 서명과 만료 시간을 검증한다.
 - 서버에 저장된 세션 또는 토큰 정보와 일치해야 한다.
@@ -103,7 +103,7 @@ Refresh Token 쿠키 수신
 → 서버 세션 조회
 → 회원 상태 확인
 → 새 Access Token 발급
-→ 필요 시 Refresh Token 회전
+→ 기존 Refresh Token 폐기 및 새 Refresh Token 회전
 → 토큰 응답 반환
 ```
 

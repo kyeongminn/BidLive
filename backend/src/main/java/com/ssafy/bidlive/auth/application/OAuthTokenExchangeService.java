@@ -12,6 +12,7 @@ import com.ssafy.bidlive.member.infrastructure.persistence.MemberRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** 일회용 로그인 코드를 JWT로 교환하고 Refresh Token 서버 세션을 등록한다. */
 @Service
 public class OAuthTokenExchangeService {
 
@@ -20,15 +21,21 @@ public class OAuthTokenExchangeService {
 	private final OneTimeLoginCodeService loginCodeService;
 	private final MemberRepository memberRepository;
 	private final JwtTokenProvider jwtTokenProvider;
+	private final RefreshTokenVerifier refreshTokenVerifier;
+	private final RefreshTokenSessionStore refreshTokenSessionStore;
 
 	public OAuthTokenExchangeService(
 		OneTimeLoginCodeService loginCodeService,
 		MemberRepository memberRepository,
-		JwtTokenProvider jwtTokenProvider
+		JwtTokenProvider jwtTokenProvider,
+		RefreshTokenVerifier refreshTokenVerifier,
+		RefreshTokenSessionStore refreshTokenSessionStore
 	) {
 		this.loginCodeService = loginCodeService;
 		this.memberRepository = memberRepository;
 		this.jwtTokenProvider = jwtTokenProvider;
+		this.refreshTokenVerifier = refreshTokenVerifier;
+		this.refreshTokenSessionStore = refreshTokenSessionStore;
 	}
 
 	@Transactional(readOnly = true)
@@ -49,6 +56,18 @@ public class OAuthTokenExchangeService {
 		}
 
 		JwtTokenProvider.IssuedTokens tokens = jwtTokenProvider.issue(member);
+		VerifiedRefreshToken verifiedRefreshToken =
+			refreshTokenVerifier.verify(tokens.refreshToken());
+		if (!member.getId().equals(verifiedRefreshToken.memberId())) {
+			throw new IllegalStateException(
+				"Issued refresh token member does not match authenticated member"
+			);
+		}
+		refreshTokenSessionStore.save(
+			verifiedRefreshToken,
+			tokens.refreshTokenTtl()
+		);
+
 		boolean onboardingRequired =
 			member.getNickname() == null || member.getNickname().isBlank();
 
