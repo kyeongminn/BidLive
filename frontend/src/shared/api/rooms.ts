@@ -434,6 +434,14 @@ function mockAuctionRoomSummaries(): AuctionRoomSummary[] {
     // 목 `Room.participantCount`는 상태에 따라 뜻이 다르다("live는 입찰 참여자, waiting은 대기 인원").
     // 명세 응답에는 그 두 개념이 없고 `viewerCount`(접속 수)와 `predictionParticipantCount`뿐이라
     // 여기서 갈라 넣는다 — 대기방 인원은 접속 수로, 예측 참여자는 라이브·종료에만.
+    //
+    // 대기방 → `viewerCount`는 근거가 있다: LIVE-03이 `viewerCount`를 "활성 STOMP 세션 수"로 정의하고,
+    // 판매자 콘솔도 대기 상태의 "대기 인원"을 같은 값으로 그린다(`ConsoleMetrics`).
+    //
+    // ⚠️ 반면 **라이브 카드의 참여 인원이 입찰 쪽인지 예측 쪽인지는 아직 미결이다 → S15P11A704-385.**
+    //    거기서 "입찰 참여자"로 정해지면 목록 응답에 `bidParticipantCount`가 추가돼야 하고,
+    //    `predictionParticipantCount`를 그 자리에 쓰는 지금 매핑도 함께 바뀐다.
+    //    (docs/04: "그럴싸하게 매핑하면 틀려도 화면이 멀쩡해 보여서 발견되지 않는다")
     const waiting = room.state === 'waiting'
     return {
       auctionId: room.id,

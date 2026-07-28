@@ -82,6 +82,15 @@ export interface CreateRoomResult {
 /** 목록 전체를 받을 때 따라갈 최대 페이지 수 (8건 × 12 = 96방). 런어웨이 방지용 상한이다 */
 const MAX_ROOM_PAGES = 12
 
+/**
+ * 진행 중인 목록 조회. **한 번의 `loadRooms()`가 요청 여러 개**(페이지당 1회)라 겹치면 배로 늘어난다 —
+ * 홈(`MainView`)에서 목록(`RoomListView`)으로 넘어가면 두 벌이 동시에 도는 상황이 실제로 생긴다.
+ *
+ * `stores/auth.ts`의 `inFlightTerms`와 같은 방식이다. 조기 return이 아니라 **같은 프라미스를 돌려준다** —
+ * `createRoom`이 `await this.loadRooms()`로 목록을 기다리기 때문에 나중에 온 호출도 기다릴 수 있어야 한다.
+ */
+let inFlightRooms: Promise<void> | null = null
+
 // 오너: FE1 (ROOM-01~07)
 export const useRoomStore = defineStore('room', {
   state: () => ({
@@ -103,23 +112,29 @@ export const useRoomStore = defineStore('room', {
      * ⚠️ 방이 늘면 이 방식은 무너진다. 무한 스크롤 + 서버 총계로 가는 게 맞고,
      *    그건 목록 화면 전체 재설계라 별건이다 → S15P11A704-396.
      */
-    async loadRooms() {
+    loadRooms(): Promise<void> {
+      if (inFlightRooms) return inFlightRooms
       this.loadError = null
-      try {
-        const all: AuctionRoomSummary[] = []
-        let cursor: string | undefined
-        // 서버가 hasNext를 잘못 주는 경우에도 무한 루프에 빠지지 않게 상한을 둔다
-        for (let page = 0; page < MAX_ROOM_PAGES; page += 1) {
-          const result = await getAuctionRooms(cursor === undefined ? {} : { cursor })
-          all.push(...result.items)
-          if (!result.hasNext || result.nextCursor === null) break
-          cursor = result.nextCursor
+      inFlightRooms = (async () => {
+        try {
+          const all: AuctionRoomSummary[] = []
+          let cursor: string | undefined
+          // 서버가 hasNext를 잘못 주는 경우에도 무한 루프에 빠지지 않게 상한을 둔다
+          for (let page = 0; page < MAX_ROOM_PAGES; page += 1) {
+            const result = await getAuctionRooms(cursor === undefined ? {} : { cursor })
+            all.push(...result.items)
+            if (!result.hasNext || result.nextCursor === null) break
+            cursor = result.nextCursor
+          }
+          this.rooms = all
+          this.loaded = true
+        } catch (error) {
+          this.loadError = toApiError(error).message
+        } finally {
+          inFlightRooms = null
         }
-        this.rooms = all
-        this.loaded = true
-      } catch (error) {
-        this.loadError = toApiError(error).message
-      }
+      })()
+      return inFlightRooms
     },
 
     // ROOM-01 방 개설 (상품 등록 + 경매 조건)
