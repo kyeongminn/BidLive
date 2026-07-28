@@ -167,14 +167,26 @@ describe('applySnapshot', () => {
 })
 
 describe('dispatchModeration', () => {
-  it('CHAT_MUTED — muted=true, 해제 시각을 서버값으로 설정한다', () => {
+  it('CHAT_MUTED — 현재 방(roomId)과 auctionId가 같으면 muted=true, 해제 시각을 서버값으로 설정한다', () => {
     const store = useLiveStore()
+    store.roomId = 100
     dispatchModeration(store, {
       type: 'CHAT_MUTED',
       data: { auctionId: 100, durationSeconds: 600, mutedUntil: '2026-01-01T00:05:00.000Z' },
     })
     expect(store.muted).toBe(true)
     expect(store.mutedUntil).toBe(toEpochMs('2026-01-01T00:05:00.000Z'))
+  })
+
+  it('CHAT_MUTED — 다른 방(auctionId≠roomId) 개인 뮤트는 무시한다(개인 큐 지연·다중 탭, 414 리뷰)', () => {
+    const store = useLiveStore()
+    store.roomId = 100
+    dispatchModeration(store, {
+      type: 'CHAT_MUTED',
+      data: { auctionId: 999, durationSeconds: 600, mutedUntil: '2026-01-01T00:05:00.000Z' },
+    })
+    expect(store.muted).toBe(false) // 지금 보는 방 채팅은 잠기지 않는다
+    expect(store.mutedUntil).toBeNull()
   })
 
   it('MODERATION_WARNING — id를 증가시켜 같은 사유가 연달아 와도 화면이 다시 뜨게 한다', () => {
