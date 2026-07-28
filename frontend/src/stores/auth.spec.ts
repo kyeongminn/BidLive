@@ -1,16 +1,23 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from './auth'
 import { useWalletStore } from './wallet'
+import * as authApi from '@/shared/api/auth'
+import { getAccessToken, reportAuthFailure, setAccessToken } from '@/shared/api/authToken'
 import type { AuthMemberSummary } from '@/shared/api/auth'
 
 // `establishSession`은 **로그아웃을 거치지 않은 재로그인**에서도 불린다.
-// 401·refresh 실패로 세션이 끊기면 `logout()`이 불리지 않으므로(현재 `onAuthFailure` 미등록),
-// 이전 회원의 상태가 남은 채로 새 세션이 얹힌다. 그때 새는 값 셋은 전부 **화면상 멀쩡해 보인다**:
+// 401·refresh 실패로 세션이 끊긴 뒤 다시 로그인하면 이전 회원의 상태가 남은 채로 새 세션이 얹힌다.
+// (223에서 `onAuthFailure` 핸들러를 붙여 그 경로도 비우게 됐지만, `establishSession` 자신이
+//  비우는 것은 그대로 필요하다 — 핸들러가 안 붙는 경로가 또 생길 수 있다.) 그때 새는 값 셋은 전부 **화면상 멀쩡해 보인다**:
 //   - agreements → 남의 동의 이력으로 온보딩 게이트가 통과된다
 //   - terms      → `agreed`가 회원별 값이라 남의 동의 상태를 본다
 //   - 지갑       → `loaded` 가드로 재조회를 건너뛰어 남의 잔액이 보인다
 // 그래서 눈으로는 못 잡고 여기서 잠근다 (MR !91 리뷰).
+//
+// S15P11A704-223부터 Access Token이 **메모리에만** 있다. 그 결과로 두 가지가 필수가 됐다:
+//   - 로그아웃이 **서버를 거쳐야** 한다 (안 그러면 Refresh 쿠키가 살아 새로고침에 도로 로그인)
+//   - 401로 세션이 끊기면 회원 범위를 비워야 한다 (`onAuthFailure` 등록)
 
 function member(over: Partial<AuthMemberSummary> = {}): AuthMemberSummary {
   return {
@@ -92,5 +99,120 @@ describe('useAuthStore.establishSession', () => {
 
     expect(auth.terms.some((t) => t.termId === 999)).toBe(false)
     expect(auth.terms.length).toBeGreaterThan(0)
+  })
+})
+
+describe('useAuthStore.logout — S15P11A704-223', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+  })
+
+  it('서버 로그아웃을 부른다 — 로컬만 비우면 Refresh 쿠키가 살아남는다', async () => {
+    // 부팅 refresh가 생긴 뒤로, 쿠키가 남으면 새로고침 한 번에 도로 로그인된다
+    const spy = vi.spyOn(authApi, 'logout')
+    const auth = useAuthStore()
+    await auth.establishSession(member({ nickname: '준호' }))
+
+    await auth.logout()
+
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(auth.isLoggedIn).toBe(false)
+  })
+
+  it('서버 로그아웃이 실패해도 로컬은 비운다 — "눌렀는데 그대로"가 제일 나쁘다', async () => {
+    vi.spyOn(authApi, 'logout').mockRejectedValue(new Error('boom'))
+    const auth = useAuthStore()
+    await auth.establishSession(member({ nickname: '준호' }))
+
+    await expect(auth.logout()).rejects.toThrow()
+
+    expect(auth.isLoggedIn).toBe(false)
+  })
+})
+
+describe('useAuthStore.restoreSession — S15P11A704-223', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+  })
+
+  it('목 모드에서는 서버를 부르지 않고 판정만 끝낸다', async () => {
+    // 되살릴 서버 세션이 없다. 그냥 두면 부팅마다 실패할 요청이 나가고,
+    // 목 프로필이 항상 응답하므로 시연이 늘 로그인 상태로 시작해 버린다
+    const auth = useAuthStore()
+
+    await auth.restoreSession()
+
+    expect(auth.sessionRestored).toBe(true)
+    expect(auth.isLoggedIn).toBe(false)
+  })
+
+  it('두 번 불러도 한 번만 판정한다', async () => {
+    const auth = useAuthStore()
+    await auth.restoreSession()
+    auth.sessionRestored = true
+
+    await auth.restoreSession()
+
+    expect(auth.sessionRestored).toBe(true)
+  })
+})
+
+describe('401 세션 끊김 — S15P11A704-223', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+    setAccessToken(null)
+  })
+
+  it('핸들러를 등록하면 회원 범위가 비워진다 — 안 그러면 이전 회원 상태가 그대로 남는다', async () => {
+    const auth = useAuthStore()
+    await auth.establishSession(member({ nickname: '준호' }))
+    const unregister = auth.registerAuthFailureHandler()
+
+    reportAuthFailure()
+
+    expect(auth.isLoggedIn).toBe(false)
+    // 토큰도 함께 지워진다 (reportAuthFailure의 계약)
+    expect(getAccessToken()).toBeNull()
+    unregister()
+  })
+
+  it('로그아웃 API를 다시 쏘지 않는다 — 이미 서버가 끊은 세션이라 401만 한 번 더 난다', async () => {
+    const spy = vi.spyOn(authApi, 'logout')
+    const auth = useAuthStore()
+    await auth.establishSession(member({ nickname: '준호' }))
+    const unregister = auth.registerAuthFailureHandler()
+
+    reportAuthFailure()
+
+    expect(spy).not.toHaveBeenCalled()
+    unregister()
+  })
+})
+
+describe('Access Token 보관 — S15P11A704-223', () => {
+  it('223 이전 버전이 남긴 토큰을 지운다 — 안 지우면 스토리지에 영구히 남는다', async () => {
+    // 브라우저에서 실제로 잡았다. 새 코드가 쓰지도 읽지도 않으니 옛 값이 그대로 방치되고,
+    // 보관을 메모리로 옮긴 이유가 통째로 무효가 된다.
+    globalThis.localStorage.setItem('bidlive.accessToken', 'leftover-token')
+
+    // 모듈이 처음 로드될 때 한 번 청소한다
+    vi.resetModules()
+    await import('@/shared/api/authToken')
+
+    expect(globalThis.localStorage.getItem('bidlive.accessToken')).toBeNull()
+  })
+
+  it('메모리에만 둔다 — localStorage에 흔적이 남으면 XSS로 그대로 털린다', () => {
+    setAccessToken('secret-token')
+
+    expect(getAccessToken()).toBe('secret-token')
+    // 스토리지 어디에도 값이 남으면 안 된다
+    const dumped = JSON.stringify({ ...globalThis.localStorage })
+    expect(dumped).not.toContain('secret-token')
+
+    setAccessToken(null)
   })
 })

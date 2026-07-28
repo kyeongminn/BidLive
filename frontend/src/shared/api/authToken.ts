@@ -1,46 +1,50 @@
-// Access Token 보관소 (S15P11A704-58)
+// Access Token 보관소 (S15P11A704-58 · 223)
 //
 // 명세 근거 (MEM-01):
 // - `POST /api/v1/auth/oauth2/token` 응답 본문으로 Access Token을 받고, Refresh Token은 HttpOnly 쿠키다.
 //   → 즉 **FE가 직접 들고 있어야 하는 토큰은 Access Token 하나뿐**이다.
 // - `POST /api/v1/auth/logout` 규칙: "프론트는 응답 후 보관 중인 Access Token을 제거한다."
 //
-// ⚠️ 보관 위치 결정: 현재는 `localStorage`다 (새로고침 후에도 세션이 유지돼야 하는데,
-//    부팅 시 조용히 refresh를 돌리는 흐름이 아직 없기 때문). XSS에 노출되는 선택이므로
-//    "메모리 보관 + 부팅 시 refresh 1회"로 바꾸는 편이 안전하다 — 별도 이슈로 분리 대상.
-//    바꿀 때 고칠 곳은 이 파일뿐이고, 나머지 코드는 아래 4개 함수만 쓴다.
-
-const STORAGE_KEY = 'bidlive.accessToken'
+// **보관 위치: 메모리(모듈 변수)뿐이다.** 예전에는 `localStorage`에 넣어 새로고침 후에도
+// 세션이 유지되게 했는데, 그러면 **XSS 하나로 토큰이 그대로 탈취된다.** 지속성은 토큰이 아니라
+// HttpOnly 쿠키(Refresh Token)가 담당하고, 새로고침 시 세션은 부팅 refresh 1회로 되살린다
+// (`stores/auth.ts`의 `restoreSession`). 스크립트가 읽을 수 있는 곳에는 **수명 짧은 토큰만** 둔다.
+//
+// 백엔드 확인 (2026-07-28, 문서가 아니라 코드로):
+//   `OAuthTokenController` · `AccessTokenRefreshController` · `LogoutController` 셋 다
+//   `ResponseCookie...httpOnly(true)`로 Refresh 쿠키를 내린다. 전제가 성립한다.
+//
+// ⚠️ 대가: **다른 탭과 세션을 공유하지 못한다.** 탭마다 부팅 refresh를 따로 돈다.
+//    쿠키가 공유되므로 결과는 같지만 요청이 탭 수만큼 나간다. 토큰을 스토리지에 두는 것보다
+//    이쪽이 낫다고 봤다.
 
 let accessToken: string | null = null
-let restoredFromStorage = false
 
-function storage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null
-  } catch {
-    // 사파리 프라이빗 모드 등에서 접근 자체가 던진다 — 메모리 보관으로 폴백
-    return null
-  }
+/**
+ * 223 이전 버전이 토큰을 넣어 두던 자리. **한 번은 지워 줘야 한다** —
+ * 새 코드가 쓰지도 읽지도 않으니 그냥 두면 예전에 받은 토큰이 스토리지에 **영구히 남는다.**
+ * 보관을 메모리로 옮긴 이유가 통째로 무효가 되는 구멍이라 마이그레이션이 필요하다.
+ *
+ * 브라우저에서 실제로 확인했다 — 전환 후에도 `bidlive.accessToken`이 그대로 있었다.
+ * 옛 키를 쓰던 클라이언트가 다 사라지면 이 블록은 걷어낼 수 있다.
+ */
+const LEGACY_STORAGE_KEY = 'bidlive.accessToken'
+
+try {
+  // 사파리 프라이빗 모드 등에서는 접근 자체가 던진다 — 지울 게 없다는 뜻이므로 무시한다
+  globalThis.localStorage?.removeItem(LEGACY_STORAGE_KEY)
+} catch {
+  /* 무시 */
 }
 
-/** 현재 Access Token. 없으면 null (비로그인 또는 만료 후 정리됨) */
+/** 현재 Access Token. 없으면 null (비로그인, 부팅 복원 전, 또는 만료 후 정리됨) */
 export function getAccessToken(): string | null {
-  if (!restoredFromStorage) {
-    restoredFromStorage = true
-    accessToken = storage()?.getItem(STORAGE_KEY) ?? null
-  }
   return accessToken
 }
 
 /** 로그인·재발급 성공 시 저장. null을 넣으면 삭제와 같다. */
 export function setAccessToken(token: string | null): void {
-  restoredFromStorage = true
   accessToken = token
-  const store = storage()
-  if (!store) return
-  if (token === null) store.removeItem(STORAGE_KEY)
-  else store.setItem(STORAGE_KEY, token)
 }
 
 export function clearAccessToken(): void {
@@ -54,7 +58,9 @@ const authFailureHandlers = new Set<AuthFailureHandler>()
 
 /**
  * 401 → refresh 재시도까지 실패했을 때 호출될 핸들러를 등록한다.
- * 스토어(`stores/auth.ts`)가 앱 부팅 시 `onAuthFailure(() => auth.logout())`처럼 붙이는 것을 의도한다.
+ * `main.ts`가 부팅 때 `auth.registerAuthFailureHandler()`로 붙인다 (S15P11A704-223).
+ * 스토어가 붙이는 것은 `resetMemberScope`이지 `logout()`이 **아니다** — 이 경로는 이미 서버가
+ * 세션을 끊은 뒤라 `POST /auth/logout`을 또 쏘면 401만 한 번 더 난다.
  * @returns 등록 해제 함수
  */
 export function onAuthFailure(handler: AuthFailureHandler): () => void {

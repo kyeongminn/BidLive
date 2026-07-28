@@ -161,8 +161,10 @@ function goWithdraw() {
   void router.push({ name: 'wallet-withdraw', query: { redirect: route.fullPath } })
 }
 
-function logout() {
-  auth.logout()
+async function logout() {
+  // 서버가 Refresh 쿠키를 지울 때까지 기다린다. 먼저 이동하면 화면만 로그아웃처럼 보이고
+  // 새로고침 시 부팅 refresh가 도로 로그인시킨다 (S15P11A704-223).
+  await auth.logout()
   void router.push({ name: 'login' })
 }
 </script>
