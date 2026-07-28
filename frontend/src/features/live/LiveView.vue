@@ -91,7 +91,10 @@ function goRoomList() {
 }
 
 // 방 정보 — 하한가(`auction_room.reserve_price`)는 입찰 검증의 1단계 기준값이다.
-const currentRoom = computed(() => room.rooms.find((r) => r.auctionId === auctionId.value))
+// **목록이 아니라 상세에서 받는다.** 목록은 이제 한 페이지뿐이라 딥링크로 들어오면
+// 그 방이 없고, 그러면 아래 폴백(30,000P)으로 조용히 떨어져 입찰 검증 기준이 틀어진다
+// (S15P11A704-396).
+const currentRoom = computed(() => room.detailOf(auctionId.value))
 const reservePrice = computed(() => currentRoom.value?.reservePrice ?? 30_000)
 const roomTitle = computed(
   () => currentRoom.value?.title ?? '기계식 키보드 커스텀 풀빌드 (게이트론 저소음 적축)',
@@ -108,7 +111,7 @@ onMounted(() => {
   // 잔액은 매번 새로 받는다 — 입찰·베팅 판정의 기준값이라 굳으면 안 된다.
   // 중복 조회는 스토어의 single-flight가 막는다 (S15P11A704-333).
   void wallet.loadWallet()
-  if (!room.loaded) room.loadRooms()
+  void room.loadRoomDetail(auctionId.value)
 
   // 라이브 소스 연결 (S15P11A704-355 / 208) — 모드 인식 단일 진입점.
   //   목: startMockLiveFeed(집계·채팅·시청자·타이머를 실 핸들러로 흘림)

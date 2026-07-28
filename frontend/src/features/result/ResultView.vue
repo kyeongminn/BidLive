@@ -144,9 +144,8 @@ const settlement = computed(() => {
   return null
 })
 
-const roomTitle = computed(
-  () => room.rooms.find((entry) => entry.auctionId === auctionId.value)?.title ?? '경매 결과',
-)
+// 목록이 아니라 상세에서 (딥링크 진입이 기본 동선이다 — S15P11A704-396)
+const roomTitle = computed(() => room.detailOf(auctionId.value)?.title ?? '경매 결과')
 
 // ── 로드 ──
 
@@ -204,7 +203,7 @@ async function load() {
 }
 
 onMounted(() => {
-  if (!room.loaded) room.loadRooms()
+  void room.loadRoomDetail(auctionId.value)
   void load()
 })
 

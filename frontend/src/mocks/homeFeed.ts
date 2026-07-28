@@ -78,19 +78,19 @@ export function mockHeroSlides(rooms: readonly AuctionRoomSummary[]): HeroSlide[
 }
 
 /**
- * 마감 임박 — 진행 중 방을 마감이 가까운 순으로.
+ * 마감 임박 — 진행 중 방 앞에서 몇 개.
  *
- * 이 정렬은 명세와도 맞는다: 「경매방 목록 조회」(ROOM-02, 확정)가
- * "`LIVE`는 `endAt` 오름차순"으로 정렬 정책을 못 박았다. 실 API 전환 시 `status=LIVE`로
- * 받으면 서버가 이미 정렬해 주므로 이 정렬은 걷어내면 된다.
+ * **정렬하지 않는다.** 「경매방 목록 조회」(ROOM-02, 확정)가 "`LIVE`는 `endAt` 오름차순"으로
+ * 정렬 정책을 서버 몫으로 못 박았고, `MainView`가 `status=LIVE`로 받으므로 이미 그 순서다
+ * (목도 같은 정책을 재현한다 — `shared/api/rooms.ts`의 `mockSortByStatusPolicy`).
+ * 여기서 다시 세우면 커서 페이지 경계에서 서버 순서와 어긋난다 (S15P11A704-396).
  */
 export function mockEndingSoon(
   rooms: readonly AuctionRoomSummary[],
   limit = 4,
 ): AuctionRoomSummary[] {
-  // `filter`가 이미 새 배열을 주므로 제자리 정렬해도 원본(스토어)은 건드리지 않는다
+  // 마감 시각이 없는 방은 카운트다운을 못 그리므로 제외한다 (상태 필터는 서버가 이미 걸었다)
   return rooms
     .filter((room) => roomStateOf(room) === 'live' && endAtMs(room) !== undefined)
-    .sort((a, b) => (endAtMs(a) ?? 0) - (endAtMs(b) ?? 0))
     .slice(0, limit)
 }

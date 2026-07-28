@@ -66,7 +66,8 @@ const reason = computed<NoSaleReason>(() => result.value?.resultType ?? 'NO_BID'
 const copy = computed(() => REASON_COPY[reason.value] ?? REASON_COPY.NO_BID)
 const isForced = computed(() => reason.value === 'FORCED')
 
-const currentRoom = computed(() => room.rooms.find((entry) => entry.auctionId === auctionId.value))
+// 목록이 아니라 상세에서 (딥링크 진입이 기본 동선이다 — S15P11A704-396)
+const currentRoom = computed(() => room.detailOf(auctionId.value))
 const roomTitle = computed(() => currentRoom.value?.title ?? '종료된 경매')
 
 /** 하한가는 유찰 응답에 없다 — 방 정보가 있을 때만 금액까지 붙인다 */
@@ -127,7 +128,7 @@ async function load() {
 }
 
 onMounted(() => {
-  if (!room.loaded) room.loadRooms()
+  void room.loadRoomDetail(auctionId.value)
   void load()
 })
 

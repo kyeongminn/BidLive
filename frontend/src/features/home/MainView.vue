@@ -24,8 +24,10 @@ const heroSlides = computed(() => mockHeroSlides(room.rooms))
 const endingSoon = computed(() => mockEndingSoon(room.rooms, 4))
 
 onMounted(() => {
-  // `/rooms`와 같은 스토어다 — 이미 로드돼 있으면 다시 부르지 않는다
-  if (!room.loaded) room.loadRooms()
+  // 홈이 쓰는 건 **진행 중 방뿐**이다(히어로·마감 임박 둘 다). 서버에 그렇게 묻는다 —
+  // 예전엔 전체를 받아 화면에서 걸렀는데, 목록이 커서 페이지가 되면서 그 방식이 깨졌다.
+  // `/rooms`와 같은 스토어라 목록 화면을 다녀오면 조건이 바뀌어 있다 → 매번 다시 건다.
+  void room.loadRooms({ status: 'LIVE' })
 })
 
 function openRoom(target: AuctionRoomSummary) {
