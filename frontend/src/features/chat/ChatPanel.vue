@@ -214,8 +214,13 @@ function send() {
           >
           <span class="text-ink mr-1.5 font-semibold">{{ m.nickname ?? '(탈퇴한 사용자)' }}</span>
           <span class="text-dim">{{ m.text }}</span>
-          <!-- 전송 대기(S15P11A704-376) — 에코 승격 전. 중립색만(레드=기능색, 규칙 1). 에코 오면 pending 해제돼 사라진다 -->
-          <span v-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
+          <!-- 전송 실패(S15P11A704-383) — 대기 큐 상한 초과로 폐기됨(재시도 안 됨). 재입력 신호라 흐리게 안 하고
+               중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1) -->
+          <span v-if="m.failed" class="text-dim ml-1.5 text-[10px] font-medium" role="status"
+            >· 전송 실패 · 다시 입력해 주세요</span
+          >
+          <!-- 전송 대기(S15P11A704-376) — 에코 승격 전. 중립색만. 에코 오면 pending 해제돼 사라진다 -->
+          <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
             >전송 중…</span
           >
         </template>
