@@ -9,17 +9,36 @@
 // - 삭제:        DELETE /api/v1/auction-rooms/{auctionId}      (204)
 // - 방송 시작:   POST   /api/v1/auction-rooms/{auctionId}/start
 // - 입장:        POST   /api/v1/auction-rooms/{auctionId}/join
+// - 카테고리:    GET    /api/v1/auctions/categories        ← `auctions` 쪽이다
 //
 // 반면 입찰·연장·예측·스냅샷은 `/api/v1/auctions/{auctionId}/...`다 (`bids.ts`·`predictions.ts`).
 
 import { http } from '@/shared/api/http'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
 import { mockRooms } from '@/mocks/rooms'
-import { categoryCodeByName } from '@/mocks/categories'
+import { mockCategories } from '@/mocks/categories'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 import { toIsoDateTime } from '@/shared/api/types'
 
 export const AUCTION_ROOMS_PATH = '/auction-rooms'
+
+/** 카테고리만 `auctions` 아래다 (명세 「경매방 카테고리 목록 조회」 경로 그대로) */
+export const AUCTION_CATEGORIES_PATH = '/auctions/categories'
+
+/**
+ * 상품 카테고리 1건. **`categoryId`와 `code`가 둘 다 필요하다** —
+ * 목록 필터 쿼리는 `categoryId`(Long)인데 목록 응답·생성·수정 요청은 `code` 문자열이라,
+ * 둘을 잇는 유일한 곳이 이 응답이다.
+ */
+export interface AuctionCategory {
+  categoryId: number
+  /** `product_category.code` — UNIQUE. 전송·매칭 키 */
+  code: string
+  /** 화면 표시용 (VARCHAR(50)) */
+  name: string
+  /** 정렬 순서. 서버가 오름차순으로 주지만 FE도 한 번 더 정렬한다 */
+  displayOrder: number
+}
 
 /**
  * 경매방 상태. **명세 「경매방 목록 조회」의 `status` 필터가 정의한 3값이 단일 소스**다.
@@ -228,6 +247,33 @@ export interface UpcomingAuctionRoomsResponse {
 }
 
 // ── 엔드포인트 ──
+
+/**
+ * 목 방 픽스처(`mocks/rooms.ts`)가 카테고리를 **한글 표시명**으로 들고 있어서,
+ * 명세가 응답으로 주는 `categoryCode`를 재현하려면 역방향이 필요하다.
+ * **목 전용이다** — 실 서버는 코드를 직접 준다.
+ */
+const mockCategoryCodeByName = (name: string): string =>
+  mockCategories.find((c) => c.name === name)?.code ?? name
+
+/** 응답이 `items`로 감싸져 온다 (목록 API들과 달리 커서가 없다) */
+interface AuctionCategoriesEnvelope {
+  items: AuctionCategory[]
+}
+
+/**
+ * ROOM-02 경매방 카테고리 목록 (`GET /auctions/categories`).
+ * 변경이 잦지 않아 명세도 "프론트에서 캐시할 수 있다"고 적었다 — 캐시는 `stores/category.ts`가 한다.
+ */
+export async function getAuctionCategories(): Promise<AuctionCategory[]> {
+  if (isMockApi()) {
+    await mockDelay()
+    return [...mockCategories]
+  }
+  const { data } = await http.get<AuctionCategoriesEnvelope>(AUCTION_CATEGORIES_PATH)
+  // 명세는 displayOrder 오름차순을 보장하지만, 어긋나도 화면 순서가 흔들리지 않게 한 번 더 세운다
+  return [...data.items].sort((a, b) => a.displayOrder - b.displayOrder)
+}
 
 /** ROOM-02 경매방 목록. 기본 8건, LIVE는 마감 임박순 / WAITING은 예정 시각순 / ENDED는 종료 최신순 */
 export async function getAuctionRooms(
@@ -447,7 +493,7 @@ function mockAuctionRoomSummaries(): AuctionRoomSummary[] {
       auctionId: room.id,
       title: room.title,
       thumbnailUrl: null,
-      categoryCode: categoryCodeByName(room.category),
+      categoryCode: mockCategoryCodeByName(room.category),
       sellerNickname: '판**',
       reservePrice: room.startPrice,
       bidCount: room.bidCount,

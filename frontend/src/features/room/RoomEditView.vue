@@ -14,13 +14,14 @@ import {
 } from '@/shared/api/rooms'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { uploadProductImage } from '@/shared/api/uploads'
-import { mockCategories } from '@/mocks/categories'
+import { useCategoryStore } from '@/stores/category'
 import type { ConditionStatus, ProductImageDraft, StartType } from '@/stores/room'
 import RoomCreateStep1 from './RoomCreateStep1.vue'
 import RoomCreateStep2 from './RoomCreateStep2.vue'
 
 const route = useRoute()
 const router = useRouter()
+const categoryStore = useCategoryStore()
 const auctionId = computed(() => Number(route.params.id))
 const consolePath = computed(() => `/rooms/${auctionId.value}/console`)
 
@@ -286,6 +287,8 @@ async function syncPendingImages() {
 watch(images, () => void syncPendingImages(), { deep: true })
 
 onMounted(async () => {
+  // 상세와 나란히 받는다 — 셀렉트 목록은 상세 응답과 무관하다
+  void categoryStore.loadCategories()
   try {
     const detail = await getAuctionRoom(auctionId.value)
     if (cancelled) return
@@ -368,7 +371,7 @@ async function save() {
           v-model:category-code="categoryCode"
           v-model:condition-status="conditionStatus"
           v-model:images="images"
-          :categories="mockCategories"
+          :categories="categoryStore.categories"
           :errors="shownStep1Errors"
         />
         <p class="text-faint text-[11.5px]">
