@@ -10,12 +10,16 @@ const h = vi.hoisted(() => {
   const handlers = new Map<string, (p: unknown) => void>()
   const subscribeToVideo = vi.fn()
   const subscriber = { addVideoElement: vi.fn(), subscribeToVideo }
+  // connect()를 deferred로 둔다 — 실서버는 기존 퍼블리셔의 streamCreated를 동기 emit한 뒤 resolve하므로,
+  // 그 순서(emit → resolve)를 재현하려면 테스트가 resolve 시점을 제어해야 한다. 기본 미완료라도 기존 테스트는
+  // connect resolve를 안 기다리고 streamCreated 이후 상태만 보므로 영향이 없다.
+  let resolveConnect: () => void = () => {}
   const session = {
     on: (ev: string, cb: (p: unknown) => void) => {
       handlers.set(ev, cb)
     },
     subscribe: () => subscriber,
-    connect: () => Promise.resolve(),
+    connect: () => new Promise<void>((r) => (resolveConnect = r)),
     disconnect: () => {},
   }
   return {
@@ -23,6 +27,7 @@ const h = vi.hoisted(() => {
     subscribeToVideo,
     session,
     emit: (ev: string, p?: unknown) => handlers.get(ev)?.(p),
+    finishConnect: () => resolveConnect(),
     reset: () => handlers.clear(),
   }
 })
@@ -159,5 +164,42 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
     expect(video.muted).toBe(false) // 사용자 제스처로 오디오 켜짐
     expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false) // 켜면 버튼 사라짐
+  })
+
+  it('이미 송출 중인 방 입장(connect resolve 전 streamCreated)에서 no-publisher로 덮이지 않는다 (리뷰 1)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises() // 토큰·import·session.on 등록, connect는 pending
+
+    // 실서버 순서: connect가 resolve되기 전에 기존 퍼블리셔의 streamCreated가 동기 emit된다
+    h.emit('streamCreated', { stream: {} })
+    h.finishConnect()
+    await flushPromises()
+
+    // connect resolve 직후의 no-publisher가 방금 받은 스트림을 덮지 않아야 한다
+    expect(wrapper.text()).not.toContain('아직 송출')
+
+    play(wrapper)
+    await flushPromises()
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // 재생 시작 → live → 토글 노출
+  })
+
+  it('오디오-온리로 전환한 뒤 재송출되면 즉시 복구 가능하다(토글 유지) (리뷰 2)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live
+
+    await toggle(wrapper).trigger('click') // 영상 끔 → 오디오-온리(videoEnabled=false)
+
+    // 판매자가 송출 종료(normal) 후 재송출 — 영상 꺼진 상태라 playing이 오지 않는다
+    h.emit('streamDestroyed', {}) // networkDisconnect 아님 → no-publisher
+    h.emit('streamCreated', { stream: {} }) // 재송출
+    await flushPromises()
+
+    // connecting에 갇히지 않고 즉시 live → 「영상 켜기」 토글이 남아 복구할 수 있다
+    expect(toggle(wrapper).text()).toContain('영상 켜기')
   })
 })

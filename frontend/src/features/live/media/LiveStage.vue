@@ -117,10 +117,13 @@ async function connect(): Promise<void> {
       subscriber.subscribeToVideo(videoEnabled.value)
       hasStream.value = true
       // status='live'는 <video>의 playing 이벤트가 세운다(S15P11A704-421) — 스트림 수신과 실제 재생 시작은
-      // 다르다. 재생이 아직 안 뚫린 검은/멈춘 화면에 LIVE로 표시되지 않도록, 첫 프레임이 나온 뒤에만 전환한다.
-      // 여기선 재생 대기(connecting)로 둔다(connect가 스트림 전 no-publisher로 떨궈 놨을 수 있어 되돌린다).
-      // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다. 재연결 흐름은 안 건드린다.
-      if (status.value !== 'reconnecting') status.value = 'connecting'
+      // 다르다. 검은/멈춘 화면에 LIVE로 표시되지 않도록 재생 대기(connecting)로 두고, playing이 live로 올린다.
+      // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다. 두 예외:
+      //  (a) 재연결 흐름은 reconnecting/reconnected가 관리하므로 건드리지 않는다.
+      //  (b) 영상 끈 오디오-온리(videoEnabled=false)는 <video>가 숨겨져 playing이 안 오니 스트림 도착 즉시 live로
+      //      올린다 — 안 그러면 connecting에 갇혀 「영상 켜기」 토글이 사라져 복구가 불가능하다(리뷰 2).
+      if (status.value === 'reconnecting') return
+      status.value = videoEnabled.value ? 'connecting' : 'live'
     })
     session.on('streamDestroyed', (event) => {
       // 내 회선 끊김으로 인한 소멸은 재연결 경로다 — 상태·hasStream을 유지한다(reconnecting을 덮지 않게, 리뷰 4)
@@ -136,6 +139,8 @@ async function connect(): Promise<void> {
       status.value = 'reconnecting'
     })
     session.on('reconnected', () => {
+      // 재연결은 SDK가 마지막 프레임을 유지한 채 복구하므로 playing이 재발화하지 않을 수 있다 —
+      // 재생 게이트(S15P11A704-421)를 의도적으로 우회하고 hasStream 기준으로 즉시 복귀한다(리뷰 3).
       status.value = hasStream.value ? 'live' : 'no-publisher'
     })
     // 자동 재연결이 최종 실패(networkDisconnect)하면 에러로. 우리가 끊은 정상 종료는 무시한다.
@@ -157,8 +162,9 @@ async function connect(): Promise<void> {
       session = null
       return
     }
-    // 연결됐지만 아직 스트림이 없으면 판매자가 송출 전이다
-    if (status.value === 'connecting') status.value = 'no-publisher'
+    // 스트림을 아직 못 받았을 때만 '송출 전'이다. connect()는 기존 퍼블리셔의 streamCreated를 동기 emit한 뒤
+    // resolve할 수 있어(이미 송출 중인 방 입장), 그 경우 hasStream이 이미 서 있으니 no-publisher로 덮지 않는다(리뷰 1).
+    if (!hasStream.value && status.value === 'connecting') status.value = 'no-publisher'
   } catch (error) {
     console.warn('[live/media] 영상 연결 실패:', error)
     if (!disposed) status.value = 'error'
