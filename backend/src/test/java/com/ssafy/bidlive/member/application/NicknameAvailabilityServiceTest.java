@@ -80,13 +80,13 @@ class NicknameAvailabilityServiceTest {
 			NicknameAvailabilityReason.PROHIBITED_WORD
 		);
 		verify(memberPersistence, never())
-			.existsByNicknameIgnoreCaseAndIdNot("bestADMIN1", 25L);
+			.existsByNormalizedNicknameAndIdNot("bestadmin1", 25L);
 	}
 
 	@Test
 	void detectsAnotherMembersNicknameIgnoringCase() {
 		when(prohibitedWordSource.getActiveWords()).thenReturn(Set.of());
-		when(memberPersistence.existsByNicknameIgnoreCaseAndIdNot("HeeWon", 25L))
+		when(memberPersistence.existsByNormalizedNicknameAndIdNot("heewon", 25L))
 			.thenReturn(true);
 
 		NicknameAvailabilityResult result = service.check(25L, "  HeeWon  ");
@@ -101,7 +101,7 @@ class NicknameAvailabilityServiceTest {
 	@Test
 	void allowsAvailableNicknameAndExcludesCurrentMemberFromDuplicateLookup() {
 		when(prohibitedWordSource.getActiveWords()).thenReturn(Set.of());
-		when(memberPersistence.existsByNicknameIgnoreCaseAndIdNot("희원25", 25L))
+		when(memberPersistence.existsByNormalizedNicknameAndIdNot("희원25", 25L))
 			.thenReturn(false);
 
 		NicknameAvailabilityResult result = service.check(25L, " 희원25 ");
@@ -110,6 +110,6 @@ class NicknameAvailabilityServiceTest {
 		assertThat(result.available()).isTrue();
 		assertThat(result.reason()).isNull();
 		verify(memberPersistence)
-			.existsByNicknameIgnoreCaseAndIdNot("희원25", 25L);
+			.existsByNormalizedNicknameAndIdNot("희원25", 25L);
 	}
 }

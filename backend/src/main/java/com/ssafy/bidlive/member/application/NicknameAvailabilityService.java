@@ -54,8 +54,8 @@ public class NicknameAvailabilityService {
 			);
 		}
 
-		if (memberPersistence.existsByNicknameIgnoreCaseAndIdNot(
-			normalizedNickname,
+		if (memberPersistence.existsByNormalizedNicknameAndIdNot(
+			NicknamePolicy.normalizedKey(normalizedNickname),
 			memberId
 		)) {
 			return unavailable(

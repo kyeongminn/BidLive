@@ -15,5 +15,8 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 	@Query("select member from Member member where member.id = :memberId")
 	Optional<Member> findByIdForUpdate(@Param("memberId") Long memberId);
 
-	boolean existsByNicknameIgnoreCaseAndIdNot(String nickname, Long memberId);
+	boolean existsByNormalizedNicknameAndIdNot(
+		String normalizedNickname,
+		Long memberId
+	);
 }

@@ -55,6 +55,10 @@ public class SecurityConfig {
 					HttpMethod.POST,
 					"/api/v1/members/me/terms-agreements"
 				).authenticated()
+				.requestMatchers(
+					HttpMethod.PATCH,
+					"/api/v1/members/me"
+				).authenticated()
 				.requestMatchers(HttpMethod.POST, "/api/v1/auctions/*/bids").authenticated()
 				.anyRequest().permitAll()
 			)
@@ -65,6 +69,7 @@ public class SecurityConfig {
 					"/api/v1/auth/refresh",
 					"/api/v1/auth/logout",
 					"/api/v1/members/me/terms-agreements",
+					"/api/v1/members/me",
 					"/api/v1/auctions/*/bids"
 				)
 			)
@@ -97,7 +102,7 @@ public class SecurityConfig {
 
 		CorsConfiguration configuration = new CorsConfiguration();
 		configuration.setAllowedOrigins(List.of(frontendOrigin));
-		configuration.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+		configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
 		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
 		configuration.setAllowCredentials(true);
 

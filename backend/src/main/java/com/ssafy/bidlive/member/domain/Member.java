@@ -12,9 +12,16 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 @Entity
-@Table(name = "member")
+@Table(
+	name = "member",
+	uniqueConstraints = @UniqueConstraint(
+		name = "uq_member_normalized_nickname",
+		columnNames = "normalized_nickname"
+	)
+)
 public class Member {
 
 	@Id
@@ -24,6 +31,9 @@ public class Member {
 
 	@Column(name = "nickname", length = 30, unique = true)
 	private String nickname;
+
+	@Column(name = "normalized_nickname", length = 30)
+	private String normalizedNickname;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "role", nullable = false, length = 20)
@@ -57,13 +67,28 @@ public class Member {
 	@PrePersist
 	void onCreate() {
 		Instant now = Instant.now();
+		synchronizeNormalizedNickname();
 		createdAt = now;
 		updatedAt = now;
 	}
 
 	@PreUpdate
 	void onUpdate() {
+		synchronizeNormalizedNickname();
 		updatedAt = Instant.now();
+	}
+
+	public void changeNickname(String nickname) {
+		String normalizedNickname = NicknamePolicy.normalize(nickname);
+		if (!NicknamePolicy.isValidFormat(normalizedNickname)) {
+			throw new IllegalArgumentException("nickname format is invalid");
+		}
+		this.nickname = normalizedNickname;
+		this.normalizedNickname = NicknamePolicy.normalizedKey(normalizedNickname);
+	}
+
+	private void synchronizeNormalizedNickname() {
+		normalizedNickname = NicknamePolicy.normalizedKey(nickname);
 	}
 
 	public Long getId() {
@@ -74,11 +99,19 @@ public class Member {
 		return nickname;
 	}
 
+	public String getNormalizedNickname() {
+		return normalizedNickname;
+	}
+
 	public MemberRole getRole() {
 		return role;
 	}
 
 	public MemberStatus getStatus() {
 		return status;
+	}
+
+	public Instant getUpdatedAt() {
+		return updatedAt;
 	}
 }
