@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useLiveStore, type ChatMessage } from './live'
+import { capChat, useLiveStore, type ChatMessage } from './live'
 
 // markChatFailed는 소켓 없이 스토어만으로 검증되는 순수 액션이다(S15P11A704-383).
 // 재연결 대기 큐가 상한 초과·방 전환으로 폐기될 때 liveSocket이 통지하며, 폐기 통지가
@@ -92,5 +92,37 @@ describe('useLiveStore.sendChat', () => {
     store.sendChat('   ')
 
     expect(store.chat).toHaveLength(0)
+  })
+})
+
+// 상한 적용 시 낙관 행(pending/failed) 예외 처리(S15P11A704-399) — 순수 함수라 스토어 없이 검증한다.
+const confirmed = (key: string): ChatMessage => chatRow({ clientMessageId: key, pending: false })
+const pendingRow = (key: string): ChatMessage => chatRow({ clientMessageId: key, pending: true })
+const failedRow = (key: string): ChatMessage =>
+  chatRow({ clientMessageId: key, pending: false, failed: true })
+const keys = (chat: ChatMessage[]) => chat.map((m) => m.clientMessageId)
+
+describe('capChat', () => {
+  it('상한 이하면 그대로 반환한다', () => {
+    const chat = [confirmed('a'), confirmed('b')]
+    expect(capChat(chat, 2)).toBe(chat)
+  })
+
+  it('낙관 행이 없으면 오래된 확정 메시지부터 버린다(종전 slice와 동일)', () => {
+    expect(keys(capChat([confirmed('a'), confirmed('b'), confirmed('c')], 2))).toEqual(['b', 'c'])
+  })
+
+  it('앞쪽 pending 행은 남기고 그 다음 확정 메시지를 버린다', () => {
+    // 상한 2, 초과 1 → pending 'x'는 보호, 오래된 확정 'a'를 버린다
+    expect(keys(capChat([pendingRow('x'), confirmed('a'), confirmed('b')], 2))).toEqual(['x', 'b'])
+  })
+
+  it('failed 행도 트림에서 보호한다', () => {
+    expect(keys(capChat([failedRow('y'), confirmed('a'), confirmed('b')], 2))).toEqual(['y', 'b'])
+  })
+
+  it('버릴 확정 메시지가 없으면(전부 낙관 행) 상한을 넘겨도 유지한다 — 미전송을 잃지 않는다', () => {
+    const chat = [pendingRow('x'), pendingRow('y'), pendingRow('z')]
+    expect(keys(capChat(chat, 2))).toEqual(['x', 'y', 'z'])
   })
 })

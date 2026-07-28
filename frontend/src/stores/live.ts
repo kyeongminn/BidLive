@@ -82,6 +82,25 @@ export interface QuestionItem {
 export const CHAT_KEEP = 200
 
 /**
+ * 채팅 상한 적용 (S15P11A704-399). 단순 slice(-CHAT_KEEP)는 앞(오래된)부터 자르는데, 이후 CHAT_KEEP건이
+ * 쌓이면 내 **미확정 낙관 행(pending, 376)·실패 행(failed, 383)**까지 앞으로 밀려 조용히 사라진다 —
+ * 미전송인데 흔적도 없어져 사용자가 재입력 필요를 못 안다. 그래서 트림 대상에서 낙관 행을 **예외**로 둔다:
+ * 상한 초과분은 **확정 메시지(서버 에코·타인 메시지)만** 오래된 것부터 버리고, pending·failed는 항상 남긴다.
+ * 낙관 행이 없으면 종전 slice(-CHAT_KEEP)와 동일하게 동작한다.
+ */
+export function capChat(chat: ChatMessage[], keep = CHAT_KEEP): ChatMessage[] {
+  let excess = chat.length - keep
+  if (excess <= 0) return chat
+  return chat.filter((m) => {
+    if (excess > 0 && !m.pending && !m.failed) {
+      excess -= 1
+      return false // 오래된 확정 메시지부터 버린다
+    }
+    return true // 낙관 행(pending/failed)과 남길 확정 메시지는 유지
+  })
+}
+
+/**
  * 개인 검열 경고 (AI-05, MODERATION_WARNING). 발신자에게만 일시 배너로 알린다.
  * `id`는 단조 증가 — 같은 `reason`이 연달아 와도 값이 바뀌어 화면(ChatPanel)이 다시 띄우게 하는 트리거다.
  */
@@ -281,7 +300,8 @@ export const useLiveStore = defineStore('live', {
       }
       // 닉네임 연동 — 내 프로필 닉네임(미설정이면 null, 렌더러가 null을 처리한다)
       const nickname = useAuthStore().user?.nickname ?? null
-      this.chat = [
+      // 상한 적용은 capChat — 낙관 행(pending/failed)은 밀려나지 않게 예외 처리한다(S15P11A704-399).
+      this.chat = capChat([
         ...this.chat,
         {
           id: nextOptimisticId(),
@@ -295,7 +315,7 @@ export const useLiveStore = defineStore('live', {
           // 실 전송(chatPublish 주입됨)이면 에코 승격 전까지 대기 표시. 목 모드(null)는 에코가 없어 대기로 안 둔다.
           pending: chatPublish !== null,
         },
-      ].slice(-CHAT_KEEP)
+      ])
       // 실 STOMP 연결 중이면 SEND(연결 시 주입됨). 미연결(목 모드)이면 무동작 — 위 낙관 반영만 남는다.
       chatPublish?.(payload)
     },
