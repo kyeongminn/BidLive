@@ -6,11 +6,13 @@
 // 카드에는 닿지 않았다 — 318이 "카드가 못 그린다"고 올렸던 바로 그 세 값이다.
 import { computed } from 'vue'
 import { roomStateOf, endAtMs, type AuctionRoomSummary } from '@/stores/room'
-import { categoryNameByCode } from '@/mocks/categories'
+import { useCategoryStore } from '@/stores/category'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { formatRelativeDayIso, formatScheduledAt } from '@/shared/lib/relativeTime'
 
 const props = defineProps<{ room: AuctionRoomSummary }>()
+
+const categoryStore = useCategoryStore()
 
 const emit = defineEmits<{ select: [room: AuctionRoomSummary] }>()
 
@@ -44,7 +46,8 @@ const thumbClass = computed(
   () => THUMB_BY_CATEGORY[props.room.categoryCode] ?? 'from-line to-faint/40',
 )
 // TODO: 카테고리 표시명은 「경매방 카테고리 목록 조회」 응답으로 교체 (S15P11A704-397)
-const categoryLabel = computed(() => categoryNameByCode(props.room.categoryCode))
+// 목록을 아직 못 받았으면 코드가 그대로 보인다 — 빈칸보다 낫고 무엇이 빠졌는지 드러난다
+const categoryLabel = computed(() => categoryStore.nameByCode(props.room.categoryCode))
 </script>
 
 <template>

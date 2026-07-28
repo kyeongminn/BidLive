@@ -4,15 +4,19 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { endAtMs, roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import type { RoomState } from '@/mocks/rooms'
-import { categoryCodeByName } from '@/mocks/categories'
+import { useCategoryStore } from '@/stores/category'
 import RoomCard from './RoomCard.vue'
 
 const route = useRoute()
 const router = useRouter()
 const roomStore = useRoomStore()
 
+const categoryStore = useCategoryStore()
+
 onMounted(() => {
   roomStore.loadRooms()
+  // 칩과 카드 배지가 같은 목록을 쓴다. 겹쳐 불러도 스토어가 한 번만 조회한다
+  void categoryStore.loadCategories()
 })
 
 // 상태 탭: 진행중 / 대기 / 종료 (디자인 livelist 화면 기준)
@@ -21,8 +25,7 @@ const STATE_TABS: { state: RoomState; label: string }[] = [
   { state: 'waiting', label: '대기' },
   { state: 'ended', label: '종료' },
 ]
-// 카테고리 칩 ('' = 전체)
-const CATEGORIES = ['전자기기', '취미·수집', '패션·잡화', '생활용품', '도서·음반', '스포츠·레저']
+// 카테고리 칩은 서버 목록이다 ('' = 전체). 하드코딩 배열은 S15P11A704-397에서 걷어냈다
 
 // ── `?state=`·`?cat=` 딥링크 (S15P11A704-361) ──
 // 필터를 걸어둔 목록을 링크로 공유할 수 있어야 한다(docs/02 「화면 내 상태」).
@@ -39,9 +42,18 @@ function readStateFromQuery(): RoomState {
   return isRoomState(route.query.state) ? route.query.state : 'live'
 }
 
+/**
+ * `?cat=`은 **카테고리 코드**를 담는다(`?cat=ELECTRONICS`).
+ * 표시명을 담던 것을 397에서 코드로 바꿨다 — URL-safe하고, 표시명이 바뀌어도 링크가 산다.
+ *
+ * ⚠️ 카테고리 목록이 오기 전에는 **유효성을 판정하지 않는다.** 아직 못 받은 상태에서
+ * "모르는 값"으로 처리하면 정상 링크(`?cat=ELECTRONICS`)를 열자마자 쿼리를 지워 버린다.
+ */
 function readCategoryFromQuery(): string {
   const raw = route.query.cat
-  return typeof raw === 'string' && CATEGORIES.includes(raw) ? raw : ''
+  if (typeof raw !== 'string') return ''
+  if (!categoryStore.loaded) return raw
+  return categoryStore.categories.some((c) => c.code === raw) ? raw : ''
 }
 
 const activeState = ref<RoomState>(readStateFromQuery())
@@ -71,8 +83,8 @@ function selectState(state: RoomState) {
   syncQuery()
 }
 
-function selectCategory(category: string) {
-  activeCategory.value = category
+function selectCategory(code: string) {
+  activeCategory.value = code
   syncQuery()
 }
 
@@ -87,12 +99,22 @@ watch(
   { immediate: true },
 )
 
+// 목록이 늦게 도착하면 그때 `?cat=`을 다시 판정한다 (진입 시점에는 판정을 미뤄 뒀다)
+watch(
+  () => categoryStore.loaded,
+  (loaded) => {
+    if (!loaded) return
+    activeCategory.value = readCategoryFromQuery()
+    syncQuery()
+  },
+)
+
 const countByState = (state: RoomState) =>
   roomStore.rooms.filter((r) => roomStateOf(r) === state).length
 
 const filteredRooms = computed(() => {
-  // 카테고리 칩은 표시명이고 응답은 표준 코드다 — 비교는 코드로 한다
-  const activeCode = activeCategory.value === '' ? '' : categoryCodeByName(activeCategory.value)
+  // 칩·응답 모두 표준 코드라 그대로 비교한다 (397 전까지는 표시명↔코드 표를 거쳤다)
+  const activeCode = activeCategory.value
   const rooms = roomStore.rooms.filter(
     (r) =>
       roomStateOf(r) === activeState.value && (activeCode === '' || r.categoryCode === activeCode),
@@ -188,19 +210,22 @@ function openRoom(room: AuctionRoomSummary) {
           전체
         </button>
         <button
-          v-for="cat in CATEGORIES"
-          :key="cat"
+          v-for="cat in categoryStore.categories"
+          :key="cat.code"
           type="button"
           class="rounded-full px-4 py-2 text-[13px] font-medium transition"
           :class="
-            activeCategory === cat
+            activeCategory === cat.code
               ? 'bg-ink text-cream'
               : 'border-line text-dim hover:bg-cream bg-surface border'
           "
-          @click="selectCategory(cat)"
+          @click="selectCategory(cat.code)"
         >
-          {{ cat }}
+          {{ cat.name }}
         </button>
+        <p v-if="categoryStore.loadError" class="text-red self-center text-[12px]" role="alert">
+          {{ categoryStore.loadError }}
+        </p>
       </div>
 
       <!-- 카드 그리드 -->

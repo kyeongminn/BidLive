@@ -6,7 +6,7 @@
 //  - product_image: sort_order 1부터 연속, 대표 이미지는 최대 1장(라디오)
 //  - moderation_status는 서버가 정하므로 폼에 노출하지 않는다
 import { onBeforeUnmount, ref } from 'vue'
-import type { ProductCategory } from '@/mocks/categories'
+import type { AuctionCategory } from '@/stores/category'
 import type { ConditionStatus, ProductImageDraft } from '@/stores/room'
 
 const title = defineModel<string>('title', { required: true })
@@ -16,7 +16,7 @@ const conditionStatus = defineModel<ConditionStatus | ''>('conditionStatus', { r
 const images = defineModel<ProductImageDraft[]>('images', { required: true })
 
 defineProps<{
-  categories: ProductCategory[]
+  categories: AuctionCategory[]
   errors: Partial<Record<'title' | 'description' | 'categoryCode', string>>
 }>()
 
