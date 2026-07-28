@@ -60,6 +60,11 @@ export interface ChatMessage {
    * 목 모드(전송 대상 서버 없음)는 에코가 없어 처음부터 false로 둔다 — 영구 「전송 중」을 피한다.
    */
   pending?: boolean
+  /**
+   * 전송 실패 — 재연결 대기 큐 상한 초과로 payload가 확정 폐기됐다(S15P11A704-383).
+   * 다시 시도되지 않으므로 pending을 해제하고 이 값을 세워, 「전송 중…」 대신 「전송 실패」로 표시한다(재입력 신호).
+   */
+  failed?: boolean
 }
 
 /**
@@ -207,6 +212,8 @@ export const useLiveStore = defineStore('live', {
         const socket = await import('@/features/live/socket/liveSocket')
         socket.connectLiveSocket(this, roomId)
         chatPublish = socket.publishChat
+        // 재연결 대기 큐 폐기 통지 — 폐기된 낙관 행을 '전송 실패'로 표시한다(S15P11A704-383).
+        socket.setChatDroppedHandler((id) => this.markChatFailed(id))
       }
     },
 
@@ -226,6 +233,7 @@ export const useLiveStore = defineStore('live', {
       const socket = await import('@/features/live/socket/liveSocket')
       socket.connectLiveSocket(this, roomId)
       chatPublish = socket.publishChat
+      socket.setChatDroppedHandler((id) => this.markChatFailed(id))
     },
 
     /**
@@ -246,6 +254,7 @@ export const useLiveStore = defineStore('live', {
         stopMockFeed = null
       } else {
         const socket = await import('@/features/live/socket/liveSocket')
+        socket.setChatDroppedHandler(null)
         socket.disconnectLiveSocket()
       }
       this.connectionStatus = 'closed'
@@ -289,6 +298,19 @@ export const useLiveStore = defineStore('live', {
       ].slice(-CHAT_KEEP)
       // 실 STOMP 연결 중이면 SEND(연결 시 주입됨). 미연결(목 모드)이면 무동작 — 위 낙관 반영만 남는다.
       chatPublish?.(payload)
+    },
+
+    /**
+     * 전송 실패 표시 (S15P11A704-383). 재연결 대기 큐 상한 초과로 폐기된 낙관 행을 clientMessageId로 찾아
+     * pending을 해제하고 failed를 세운다 — 「전송 중…」이 무한히 남지 않고 「전송 실패」로 바뀌어 재입력을 알린다.
+     * 이미 상한(CHAT_KEEP) 밖으로 밀려 없으면 조용히 무시한다.
+     */
+    markChatFailed(clientMessageId: string): void {
+      const idx = this.chat.findIndex((m) => m.clientMessageId === clientMessageId)
+      if (idx === -1) return
+      const next = [...this.chat]
+      next[idx] = { ...next[idx], pending: false, failed: true }
+      this.chat = next
     },
   },
 })

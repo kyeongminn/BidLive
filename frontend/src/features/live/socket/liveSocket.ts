@@ -46,6 +46,18 @@ let chatQueue: ChatSendPayload[] = []
 /** 대기 큐 상한 — 장기 단절 중 무한 적재를 막는다. 초과 시 오래된 것부터 버리고 로깅한다(무시된 유실을 감춘 채로 두지 않음). */
 const MAX_CHAT_QUEUE = 50
 
+/**
+ * 큐 폐기 통지 콜백 (S15P11A704-383). 상한 초과로 payload가 확정 폐기될 때 그 clientMessageId를 스토어로 돌려준다
+ * (chatPublish 주입의 역방향). 스토어가 해당 낙관 행을 '전송 실패'로 표시해, 「전송 중…」이 무한히 남는 걸 막는다.
+ * connect가 주입하고 disconnect가 비운다.
+ */
+let onChatDropped: ((clientMessageId: string) => void) | null = null
+
+/** 스토어가 폐기 통지 콜백을 등록/해제한다(연결 시 주입, 해제 시 null) */
+export function setChatDroppedHandler(fn: ((clientMessageId: string) => void) | null): void {
+  onChatDropped = fn
+}
+
 function enqueueChat(payload: ChatSendPayload): void {
   chatQueue.push(payload)
   if (chatQueue.length > MAX_CHAT_QUEUE) {
@@ -53,6 +65,8 @@ function enqueueChat(payload: ChatSendPayload): void {
     console.warn(
       `[live/socket] 재연결 대기 채팅 큐 상한(${MAX_CHAT_QUEUE}) 초과 — 오래된 ${dropped.length}건 폐기`,
     )
+    // 폐기된 낙관 행을 '전송 실패'로 표시하도록 스토어에 통지한다 — 다시 시도되지 않으므로 '전송 중'으로 남기면 안 된다.
+    dropped.forEach((p) => onChatDropped?.(p.clientMessageId))
   }
 }
 
