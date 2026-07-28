@@ -289,6 +289,10 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
 export function disconnectLiveSocket(): void {
   if (!active) return
   // 방 전환·퇴장 — 이전 방으로 갈 대기 채팅은 폐기한다(새 방에 누출 금지, S15P11A704-373).
+  // 이 폐기도 상한 초과와 똑같이 '다시 시도 안 됨'이라, 비우기 전에 실패 통지한다(S15P11A704-383 리뷰 1).
+  // 의도적 퇴장(store.disconnect)은 setChatDroppedHandler(null)을 먼저 부르고, 방 재입장(connect의 $reset)은
+  // chat이 비어 idx===-1로 무시되므로 — 통지가 실제로 실패 표시하는 건 대기방 재연결처럼 chat이 남는 경우뿐이다.
+  chatQueue.forEach((p) => onChatDropped?.(p.clientMessageId))
   chatQueue = []
   void active.client.deactivate()
   active = null
