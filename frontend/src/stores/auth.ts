@@ -77,6 +77,14 @@ export interface TermsAgreement {
 export type TermsAgreementInput = Record<number, boolean>
 
 /**
+ * `completeOnboarding`의 결과.
+ * - `done` — 게이트 통과. 원래 가려던 곳으로 보낸다
+ * - `terms-required` — **닉네임 저장은 성공했고** 필수 약관만 남았다. 약관 단계로 되돌린다
+ * - `failed` — 저장 자체가 실패했다. 같은 단계에 머무르며 사유를 보여 준다
+ */
+export type OnboardingResult = 'done' | 'terms-required' | 'failed'
+
+/**
  * 진행 중인 약관 조회. 로그인 화면 진입(`LoginView`)과 카카오 로그인이 겹치면 같은 조회가 두 번 나가고,
  * 먼저 끝난 쪽의 실패 메시지가 나중에 성공한 목록을 덮어써 "목록은 있는데 에러도 남는" 상태가 된다.
  * `http.ts`의 refresh와 같은 방식으로 프라미스를 공유한다 — 나중에 온 호출도 **기다릴 수 있어야** 하므로
@@ -356,15 +364,17 @@ export const useAuthStore = defineStore('auth', {
      * 화면이 사전 확인(`checkNicknameAvailability`)을 통과시켰더라도 그사이 남이 먼저
      * 저장할 수 있어 **여기서 409가 다시 날 수 있다** (명세 §정합성 원칙). 그래서 두 곳 모두 처리한다.
      *
-     * @returns 게이트를 통과했는가. 실패 사유는 `onboardingError`에 담긴다.
+     * @returns 결과 구분. 실패 사유 문구는 `onboardingError`에 담긴다.
+     *   불리언이 아닌 이유는 `'terms-required'`가 **닉네임 저장은 성공한** 상태여서,
+     *   화면이 이걸 일반 실패와 같이 다루면 프로필 단계에 갇히기 때문이다.
      */
-    async completeOnboarding(nickname: string): Promise<boolean> {
+    async completeOnboarding(nickname: string): Promise<OnboardingResult> {
       this.onboardingError = null
       const trimmed = nickname.trim()
       // 서버도 같은 규칙을 검증한다(§검증 규칙). 이 검사는 왕복 한 번을 아끼는 용도다.
       if (trimmed.length === 0 || trimmed.length > NICKNAME_MAX_LENGTH) {
         this.onboardingError = `닉네임은 1~${NICKNAME_MAX_LENGTH}자로 입력해 주세요`
-        return false
+        return 'failed'
       }
 
       let result: UpdateMyProfileResponse
@@ -373,7 +383,7 @@ export const useAuthStore = defineStore('auth', {
       } catch (error) {
         const apiError = toApiError(error)
         this.onboardingError = PROFILE_ERROR_MESSAGE[apiError.code] ?? apiError.message
-        return false
+        return 'failed'
       }
 
       // **응답값**으로 채운다 — 저장되는 것은 서버가 앞뒤 공백을 제거한 값이다(§Request Body).
@@ -382,14 +392,18 @@ export const useAuthStore = defineStore('auth', {
 
       // 닉네임은 저장됐는데 서버가 아직 온보딩이 필요하다고 하면 **필수 약관이 남았다는 뜻**이다
       // (§검증 규칙: `onboardingRequired=false`는 닉네임 + 현재 필수 약관 전부 동의일 때만).
-      // 로컬 동의 이력이 낡아 화면이 약관 단계를 건너뛴 경우가 여기 걸린다 —
-      // 목록을 다시 받아 `pendingRequiredTerms`를 세워 두고, 되돌릴지는 화면이 판단한다.
+      // 로컬 동의 이력이 낡아 화면이 약관 단계를 건너뛴 경우가 여기 걸린다 — 목록을 다시 받아 둔다.
+      //
+      // ⚠️ 다시 받아도 `pendingRequiredTerms`가 0일 수 있다. `seedAgreementsFromTerms`는
+      // 더하기만 하고 낡은 로컬 동의를 지우지 않아서(그쪽 주석의 의도된 동작),
+      // 같은 termId에 대한 옛 동의가 남아 있으면 미동의로 되돌아오지 않는다.
+      // 그래서 화면은 이 결과값을 보고 되돌려야 한다 — 개수로 판단하면 프로필 단계에 갇힌다.
       if (result.onboardingRequired) {
         await this.loadTerms()
         this.onboardingError = '동의가 필요한 약관이 남아 있어요'
-        return false
+        return 'terms-required'
       }
-      return true
+      return 'done'
     },
 
     /**

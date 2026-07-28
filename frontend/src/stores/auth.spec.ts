@@ -144,9 +144,9 @@ describe('useAuthStore.completeOnboarding — S15P11A704-432', () => {
     const auth = useAuthStore()
     await auth.establishSession(member())
 
-    const ok = await auth.completeOnboarding('택림')
+    const result = await auth.completeOnboarding('택림')
 
-    expect(ok).toBe(true)
+    expect(result).toBe('done')
     expect(auth.user?.nickname).toBe('서버가정규화한값')
   })
 
@@ -157,9 +157,9 @@ describe('useAuthStore.completeOnboarding — S15P11A704-432', () => {
     const auth = useAuthStore()
     await auth.establishSession(member())
 
-    const ok = await auth.completeOnboarding('준호')
+    const result = await auth.completeOnboarding('준호')
 
-    expect(ok).toBe(false)
+    expect(result).toBe('failed')
     expect(auth.onboardingError).toBe('이미 사용 중인 닉네임이에요')
     expect(auth.user?.nickname).toBeNull()
   })
@@ -181,9 +181,9 @@ describe('useAuthStore.completeOnboarding — S15P11A704-432', () => {
     const auth = useAuthStore()
     await auth.establishSession(member())
 
-    const ok = await auth.completeOnboarding('   ')
+    const result = await auth.completeOnboarding('   ')
 
-    expect(ok).toBe(false)
+    expect(result).toBe('failed')
     expect(spy).not.toHaveBeenCalled()
   })
 
@@ -198,11 +198,34 @@ describe('useAuthStore.completeOnboarding — S15P11A704-432', () => {
     const auth = useAuthStore()
     await auth.establishSession(member())
 
-    const ok = await auth.completeOnboarding('택림')
+    const result = await auth.completeOnboarding('택림')
 
-    expect(ok).toBe(false)
+    expect(result).toBe('terms-required')
     expect(auth.user?.nickname).toBe('택림')
     expect(auth.needsOnboarding).toBe(true)
+  })
+
+  it('낡은 로컬 동의가 남아 pendingRequiredTerms가 0이어도 terms-required를 돌려준다', async () => {
+    // 화면이 개수로 판단하면 여기서 막다른 길이 된다 — 되돌아가지 못하고 같은 문구만 반복된다.
+    // `seedAgreementsFromTerms`가 더하기만 하고 낡은 동의를 지우지 않아서 실제로 생기는 상태다.
+    vi.spyOn(membersApi, 'updateMyProfile').mockResolvedValue({
+      memberId: 25,
+      nickname: '택림',
+      onboardingRequired: true,
+      updatedAt: '2026-07-29T00:00:00+09:00',
+    })
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+    // 서버는 아직 미동의로 보는데 로컬에만 남아 있는 동의 이력
+    auth.agreements = auth.terms
+      .filter((t) => t.required)
+      .map((t) => ({ termsId: t.termId, isAgreed: true, agreedAt: null, withdrawnAt: null }))
+    expect(auth.pendingRequiredTerms.length).toBe(0)
+
+    const result = await auth.completeOnboarding('택림')
+
+    expect(result).toBe('terms-required')
+    expect(auth.pendingRequiredTerms.length).toBe(0)
   })
 })
 

@@ -47,15 +47,19 @@ async function handleTerms(checked: Record<number, boolean>) {
 
 async function handleProfile(nickname: string) {
   submitting.value = true
-  const ok = await auth.completeOnboarding(nickname)
+  const result = await auth.completeOnboarding(nickname)
   submitting.value = false
-  if (ok) {
+  if (result === 'done') {
     router.replace(redirectTo.value)
     return
   }
   // 닉네임은 저장됐는데 서버가 필수 약관이 남았다고 한 경우(스토어가 목록을 다시 받아 뒀다).
-  // 프로필 단계에 붙잡아 두면 사용자가 여기서 할 수 있는 게 없다 — 남은 약관으로 되돌린다.
-  if (auth.pendingRequiredTerms.length > 0) step.value = 0
+  // 프로필 단계에 붙잡아 두면 사용자가 여기서 할 수 있는 게 없다 — 약관 단계로 되돌린다.
+  //
+  // `pendingRequiredTerms.length`로 판단하지 않는다. 낡은 로컬 동의가 남아 있으면 그 값이
+  // 0이라 되돌아가지 못하고 같은 문구만 반복해서 보게 된다 (`completeOnboarding` 주석 참조).
+  // 목록은 방금 새로 받았으므로 약관 화면으로 보내는 것 자체는 언제나 손해가 없다.
+  if (result === 'terms-required') step.value = 0
 }
 
 function back() {
