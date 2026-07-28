@@ -4,7 +4,7 @@
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
-import { CHAT_OLDER_MAX, useLiveStore, type ChatMessage } from '@/stores/live'
+import { useLiveStore, type ChatMessage } from '@/stores/live'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
@@ -37,10 +37,8 @@ const live = useLiveStore()
 const messages = computed(() => live.chat)
 const pinned = computed(() => live.pinnedNotice)
 
-// 과거 조회 보관 상한 도달 여부(S15P11A704-406) — 넘으면 더 안 불러오고 「여기까지만」 안내를 띄운다.
-const atOlderCap = computed(
-  () => live.chat.reduce((n, m) => (m.older ? n + 1 : n), 0) >= CHAT_OLDER_MAX,
-)
+// 과거 조회 보관 상한 도달 여부(S15P11A704-406) — 스토어 getter를 읽는다(loadOlderChat 가드와 단일 소스, 리뷰 nit).
+const atOlderCap = computed(() => live.atOlderChatCap)
 
 // 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
 const locked = computed(() => props.disabled || live.muted)
