@@ -19,14 +19,14 @@ import jakarta.persistence.UniqueConstraint;
 	name = "terms",
 	uniqueConstraints = @UniqueConstraint(
 		name = "uq_terms_purpose_code_version",
-		columnNames = {"purpose", "code", "version"}
+		columnNames = {"purpose", "terms_type", "version"}
 	)
 )
 public class Term {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
-	@Column(name = "term_id")
+	@Column(name = "terms_id")
 	private Long id;
 
 	@Enumerated(EnumType.STRING)
@@ -34,7 +34,7 @@ public class Term {
 	private TermsPurpose purpose;
 
 	@Enumerated(EnumType.STRING)
-	@Column(name = "code", nullable = false, length = 50)
+	@Column(name = "terms_type", nullable = false, length = 30)
 	private TermCode code;
 
 	@Column(name = "title", nullable = false, length = 200)
@@ -46,8 +46,11 @@ public class Term {
 	@Column(name = "version", nullable = false, length = 30)
 	private String version;
 
-	@Column(name = "required", nullable = false)
+	@Column(name = "is_required", nullable = false)
 	private boolean required;
+
+	@Column(name = "is_active", nullable = false)
+	private boolean active;
 
 	@Column(name = "display_order", nullable = false)
 	private int displayOrder;
@@ -81,6 +84,7 @@ public class Term {
 		this.content = content;
 		this.version = version;
 		this.required = required;
+		this.active = true;
 		this.displayOrder = displayOrder;
 		this.effectiveAt = effectiveAt;
 		this.expiresAt = expiresAt;

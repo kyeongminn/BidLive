@@ -16,6 +16,7 @@ interface TermRepository extends JpaRepository<Term, Long> {
 		select term
 		from Term term
 		where term.purpose = :purpose
+		  and term.active = true
 		  and term.effectiveAt <= :now
 		  and (term.expiresAt is null or term.expiresAt > :now)
 		order by term.effectiveAt desc, term.id desc

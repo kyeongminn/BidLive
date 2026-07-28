@@ -22,6 +22,9 @@ spring:
     url: jdbc:tc:postgresql:17-alpine:///bidlive-test
     username: test
     password: test
+    hikari:
+      maximum-pool-size: 2
+      minimum-idle: 0
 
   jpa:
     hibernate:

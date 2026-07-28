@@ -18,17 +18,17 @@ import jakarta.persistence.UniqueConstraint;
 /** 회원이 특정 약관 버전에 표시한 동의 여부를 저장한다. */
 @Entity
 @Table(
-	name = "member_term_agreement",
+	name = "member_terms_agreement",
 	uniqueConstraints = @UniqueConstraint(
-		name = "uq_member_term_agreement_member_term",
-		columnNames = {"member_id", "term_id"}
+		name = "uq_member_terms_agreement",
+		columnNames = {"member_id", "terms_id"}
 	)
 )
 public class MemberTermAgreement {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
-	@Column(name = "member_term_agreement_id")
+	@Column(name = "member_terms_agreement_id")
 	private Long id;
 
 	@Column(name = "member_id", nullable = false)
@@ -39,23 +39,23 @@ public class MemberTermAgreement {
 		name = "member_id",
 		insertable = false,
 		updatable = false,
-		foreignKey = @ForeignKey(name = "fk_member_term_agreement_member")
+		foreignKey = @ForeignKey(name = "fk_member_terms_agreement_member")
 	)
 	private Member member;
 
-	@Column(name = "term_id", nullable = false)
+	@Column(name = "terms_id", nullable = false)
 	private Long termId;
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
 	@JoinColumn(
-		name = "term_id",
+		name = "terms_id",
 		insertable = false,
 		updatable = false,
-		foreignKey = @ForeignKey(name = "fk_member_term_agreement_term")
+		foreignKey = @ForeignKey(name = "fk_member_terms_agreement_terms")
 	)
 	private Term term;
 
-	@Column(name = "agreed", nullable = false)
+	@Column(name = "is_agreed", nullable = false)
 	private boolean agreed;
 
 	@Column(name = "agreed_at", nullable = false)
