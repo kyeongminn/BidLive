@@ -28,6 +28,10 @@ spring:
     hibernate:
       ddl-auto: create-drop
 
+openvidu:
+  url: https://openvidu.test:4443
+  secret: test-openvidu-secret
+
 app:
   oauth2:
     frontend-callback-uri: http://localhost:5173/oauth/callback
