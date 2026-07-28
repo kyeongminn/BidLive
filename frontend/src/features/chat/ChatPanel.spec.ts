@@ -8,7 +8,7 @@ import ChatPanel from './ChatPanel.vue'
 const olderRowsAtCap = (): ChatMessage[] =>
   Array.from({ length: CHAT_OLDER_MAX }, (_, i) => ({
     ...msg('x'),
-    id: 1000 + i,
+    id: `srv-${1000 + i}`,
     clientMessageId: null,
     older: true,
   }))
@@ -18,7 +18,7 @@ const olderRowsAtCap = (): ChatMessage[] =>
 
 function msg(key: string): ChatMessage {
   return {
-    id: -1,
+    id: `opt-${key}`,
     nickname: '나',
     text: key,
     isQuestion: false,
@@ -284,6 +284,40 @@ describe('ChatPanel — 검열 표시 (S15P11A704-413)', () => {
   })
 })
 
+describe('ChatPanel — 개인 검열 경고 토스트 (S15P11A704-414)', () => {
+  it('MODERATION_WARNING.message를 그대로 토스트로 표시하고 reason 코드는 노출하지 않는다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = {
+      id: 1,
+      reason: 'OFF_PLATFORM_TRADE',
+      message: '외부 거래 유도는 제한됩니다.',
+      messageId: 'srv-1',
+    }
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.') // 서버 표시 문구 그대로
+    expect(wrapper.text()).not.toContain('OFF_PLATFORM_TRADE') // 공개 enum(코드)은 미노출
+    wrapper.unmount()
+  })
+
+  it('message가 비면 안전한 폴백 문구로 대체한다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = { id: 1, reason: 'x', message: '', messageId: null }
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('검열 경고를 받았어요')
+    wrapper.unmount()
+  })
+})
+
 describe('ChatPanel — 과거 보관 상한 (S15P11A704-406)', () => {
   it('older 보관 상한 도달 시 「여기까지만」 안내를 띄운다(서버엔 더 있어 "처음이에요"와 구분)', async () => {
     setAnchorSupport(false)
@@ -307,5 +341,51 @@ describe('ChatPanel — 과거 보관 상한 (S15P11A704-406)', () => {
     await wrapper.get('.overflow-y-auto').trigger('scroll') // scrollTop 0 ≤ 80 + hasMore true지만 상한이라 안 부름
 
     expect(spy).not.toHaveBeenCalled()
+  })
+})
+
+describe('ChatPanel — Enter 전송 · IME 조합 가드 (S15P11A704-420)', () => {
+  function enterOn(wrapper: VueWrapper, opts: KeyboardEventInit = {}): KeyboardEvent {
+    // Vue의 @keydown.enter.exact 리스너를 실제 KeyboardEvent로 친다 — isComposing은 생성자 옵션으로만
+    // 설정 가능해(trigger 옵션 병합으로는 read-only라 안 먹음) native dispatch로 검증한다.
+    // 이벤트를 반환해 defaultPrevented(= preventDefault 호출 여부)까지 단정한다.
+    const evt = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+      ...opts,
+    })
+    wrapper.get('textarea').element.dispatchEvent(evt)
+    return evt
+  }
+
+  it('조합이 아닌 Enter는 전송하고 기본 동작(줄바꿈)을 막는다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const send = vi.spyOn(live, 'sendChat').mockImplementation(() => {})
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    await wrapper.get('textarea').setValue('안녕하세요')
+    const evt = enterOn(wrapper)
+    await flushPromises()
+
+    expect(send).toHaveBeenCalledWith('안녕하세요', false)
+    expect(evt.defaultPrevented).toBe(true) // 줄바꿈 방지 — .prevent 제거 후 핸들러가 직접 막는다
+  })
+
+  it('IME 조합 중 Enter(isComposing)는 전송하지 않고 기본 동작(조합 확정)을 막지 않는다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const send = vi.spyOn(live, 'sendChat').mockImplementation(() => {})
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    await wrapper.get('textarea').setValue('안녕하세')
+    const evt = enterOn(wrapper, { isComposing: true })
+    await flushPromises()
+
+    expect(send).not.toHaveBeenCalled() // 미완성 문장 전송 방지
+    expect(evt.defaultPrevented).toBe(false) // 조합 확정을 막지 않는다(이 수정의 절반)
   })
 })

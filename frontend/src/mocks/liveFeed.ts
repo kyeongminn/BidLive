@@ -119,7 +119,7 @@ export function startMockLiveFeed(
       dispatchChatTopic(store, {
         type: 'CHAT_MESSAGE',
         data: {
-          messageId: Date.now(),
+          messageId: `mock-live-${Date.now()}-${msgIndex}`,
           memberId: null,
           nickname,
           content,

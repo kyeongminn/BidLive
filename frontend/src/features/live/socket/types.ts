@@ -161,8 +161,8 @@ export type AuctionTopicEvent =
 
 /** CHAT_MESSAGE — 일반/질문 채팅 수신 (최종 명세 정합, S15P11A704-413) */
 export interface ChatMessageData {
-  /** chat_message PK. ⚠️ 최종 명세는 ULID 문자열이나 현재 number로 두고 별도 정합(S15P11A704-416) */
-  messageId: Id
+  /** chat_message PK — ULID 문자열(예: "01J8W3P2N9KQ4T"). 서버 중복 제거·과거조회 커서 키로 쓰인다(S15P11A704-416) */
+  messageId: string
   /** 발신자 — 탈퇴 회원이면 null(sender_member_id ON DELETE SET NULL) */
   memberId: Id | null
   /** 발신자 닉네임 — 탈퇴 회원이면 null. 렌더러는 null을 반드시 처리한다 */
@@ -186,7 +186,8 @@ export type ChatMessageEvent = SocketEvent<'CHAT_MESSAGE', ChatMessageData>
  * 정확한 하위 타입명·필드가 미확정이라 프리픽스 매칭으로 처리한다(핸들러에서 startsWith).
  */
 export interface NoticeData {
-  messageId: Id | null
+  /** 공지 원본 메시지 PK — ULID 문자열(채팅 messageId와 같은 공간, S15P11A704-416). 해제 이벤트 등에선 null */
+  messageId: string | null
   content: string | null
 }
 // 판별자를 살리려 템플릿 리터럴을 쓴다 — TType이 `string`이면 유니온에서 좁혀지지 않아
@@ -226,16 +227,23 @@ export type ViewerCountEvent = SocketEvent<'VIEWER_COUNT', ViewerCountData>
 // ⚠️ 필드 미확정 — FE 가정
 // ─────────────────────────────────────────────────────────────
 
-/** MODERATION_WARNING — 검열 경고(개인 수신) */
+/** MODERATION_WARNING — 검열 경고(개인 수신, AI-05). 최종 명세 정합(S15P11A704-414) */
 export interface ModerationWarningData {
+  /** 경고 대상 메시지 (ULID 문자열, S15P11A704-416). 대상 메시지가 없으면 null */
+  messageId: string | null
+  /** 공개 허용 enum(예: OFF_PLATFORM_TRADE). 사용자에게 표시하지 않고 로깅·분기용 */
   reason: string
-  messageId: Id | null
+  /** 사용자에게 표시할 문구(예: 「외부 거래 유도는 제한됩니다.」) — 화면에 그대로 노출 */
+  message: string
 }
 export type ModerationWarningEvent = SocketEvent<'MODERATION_WARNING', ModerationWarningData>
 
-/** CHAT_MUTED — 채팅 제한(개인 수신). amIMuted 스냅샷 필드와 대응(WS-03) */
+/** CHAT_MUTED — 채팅 제한(개인 수신, AI-05). amIMuted 스냅샷 필드와 대응(WS-03). 최종 명세 정합(S15P11A704-414) */
 export interface ChatMutedData {
-  reason: string
+  /** 대상 경매 — 현재 구독 방과 대조용 */
+  auctionId: Id
+  /** 뮤트 지속 시간(초). 표시는 mutedUntil(서버 절대시각) 우선이고, 이 값은 자체 계산에 쓰지 않는다(규칙 5) */
+  durationSeconds: number
   /** 제한 해제 시각 — 서버 값 기준으로 표시(자체 계산 금지, 규칙 5) */
   mutedUntil: IsoDateTime | null
 }
