@@ -68,6 +68,39 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     expect(h.subscribeToVideo).toHaveBeenLastCalledWith(false)
   })
 
+  it('영상 끈 채 재연결(networkDisconnect)이면 재연결 배지와 오디오-온리 안내가 함께 뜬다(리뷰 1)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} }) // status='live', hasStream=true
+    await flushPromises()
+
+    await toggle(wrapper).trigger('click') // 영상 끔
+    // 자동 재연결 진입 — 프레임 유지(hasStream), 그 사이 스트림 소멸(networkDisconnect)은 subscriber를 안 지운다
+    h.emit('reconnecting')
+    h.emit('streamDestroyed', { reason: 'networkDisconnect' })
+    await flushPromises()
+
+    // 배지(재연결 중)와 오디오-온리 안내가 둘 다 보인다 — "소리는 계속 들려요"만 남던 오해 제거
+    expect(wrapper.text()).toContain('재연결 중')
+    expect(wrapper.text()).toContain('오디오만 재생 중')
+  })
+
+  it('소멸된 구독에 토글해도 클릭 핸들러가 끊기지 않는다(리뷰 2 — SDK throw 방어)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    await flushPromises()
+
+    h.subscribeToVideo.mockImplementationOnce(() => {
+      throw new Error('disposed subscriber')
+    })
+    // throw해도 예외가 새어나오지 않고 videoEnabled는 뒤집혀 UI가 오디오-온리로 바뀐다
+    await toggle(wrapper).trigger('click')
+    expect(wrapper.text()).toContain('오디오만 재생 중')
+  })
+
   it('목 모드: 토글이 오디오-온리 플레이스홀더로 전환하고 버튼 라벨이 바뀐다(subscriber 없어 SDK 무호출)', async () => {
     h.isMock.value = true
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })

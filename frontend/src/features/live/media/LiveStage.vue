@@ -57,7 +57,13 @@ const showAudioOnly = computed(() => !videoEnabled.value && canToggle.value)
 function toggleVideo(): void {
   videoEnabled.value = !videoEnabled.value
   // 실 모드는 구독 트랙을 즉시 켜고 끈다. 목 모드는 subscriber가 null이라 시각 상태(플레이스홀더)만 바뀐다.
-  subscriber?.subscribeToVideo(videoEnabled.value)
+  // networkDisconnect 재연결 중엔 subscriber가 남아 있어도 스트림이 소멸했을 수 있다(streamDestroyed 조기 반환).
+  // 그 subscriber에 호출 시 SDK가 던질 수 있으니 감싼다 — videoEnabled는 이미 뒤집혔고, 다음 재구독에서 재적용된다(리뷰 2).
+  try {
+    subscriber?.subscribeToVideo(videoEnabled.value)
+  } catch (error) {
+    console.warn('[live/media] subscribeToVideo 실패(소멸된 구독일 수 있음):', error)
+  }
 }
 
 const overlayText = computed(() => {
@@ -184,8 +190,11 @@ onUnmounted(() => {
     <!-- 재연결 중(프레임 유지 시) 배지. 프레임이 없으면 아래 오버레이가 안내한다. -->
     <!-- 타이머 칩(LiveLayout top-4, z-[6], FE1 소유)과 겹치지 않게 그 아래로 내린다(리뷰 1) -->
     <!-- 빨강은 팔레트상 '라이브·입찰' 기능색이라 경고엔 안 쓴다 — 중립 경고 아이콘 사용(리뷰 6) -->
+    <!-- 영상을 껐어도(videoEnabled=false) 재연결 배지는 띄운다(S15P11A704-378 리뷰 1) — networkDisconnect면
+         오디오도 끊기는 중이라, 오디오-온리 오버레이의 "소리는 계속 들려요"만 남으면 오해를 준다. 배경 없는
+         오버레이라 배지와 겹치지 않는다. -->
     <div
-      v-if="status === 'reconnecting' && hasStream && videoEnabled"
+      v-if="status === 'reconnecting' && hasStream"
       class="text-on-dark bg-ink/80 absolute top-16 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
       role="status"
     >
