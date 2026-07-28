@@ -4,14 +4,26 @@
 //
 // 슬라이스 6에서 `WithdrawModal.vue`를 이 라우트 화면으로 옮겼다(충전과 같은 이유 — 와이어프레임이 전체 화면).
 //
-// ⚠️ **서버 대응이 없는 화면이다.** 명세 전체에 계좌 개념이 없고(등록·변경·조회 API 부재),
-//    「거래 포인트 환불」(`POST /members/me/wallets/trade/refunds`, 확정)은 비고가
-//    "실제 현금 환불이 아닌 프로젝트 내 포인트 차감"이라 이 화면의 출금과 같은 것인지 미확정이다.
-//    확인 요청은 S15P11A704-319. 그래서 계좌는 화면 로컬 상태로만 다룬다.
+// 이 화면은 최종적으로 **API 두 개**를 쓴다.
+//   계좌 등록·변경: GET·PUT /members/me/settlement-account  (MEM-03) — ✅ S15P11A704-387에서 배선
+//   잔액 차감:      POST /members/me/wallets/trade/refunds  (PNT-01) — ⚠️ **아직 스토어 목이다**
+//
+// 즉 지금 화면은 **계좌만 실 API고 차감은 목**이다. 지갑 스토어 전체가 아직 목 기반이라
+// (충전·원장도 같다) 출금만 떼어 붙이면 한 화면 안에서 잔액이 어긋난다 → S15P11A704-391에서 함께 전환한다.
+//
+// 이름이 "환불"인 이유는 실제 송금이 아니라 프로젝트 내 포인트 차감이기 때문이고,
+// 계좌는 그와 별개로 정산·출금 대상 정보다. 두 개를 한 화면이 쓰는 게 맞다.
 import { computed, onMounted, ref } from 'vue'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { commafyInput, parseAmount } from '@/shared/lib/amountInput'
 import { useWalletStore } from '@/stores/wallet'
+import {
+  SETTLEMENT_BANKS,
+  getSettlementAccount,
+  putSettlementAccount,
+  type SettlementAccountResponse,
+} from '@/shared/api/wallets'
+import { toApiError } from '@/shared/api/errors'
 import { useReturnTo } from './useReturnTo'
 
 const wallet = useWalletStore()
@@ -24,28 +36,37 @@ const PRESETS = [
   { amount: 100_000, label: '10만' },
 ]
 
-/** 와이어프레임 은행 목록 6종. 서버 코드 체계가 없어 표시 문자열 그대로 쓴다 */
-const BANKS = ['국민은행', '신한은행', '우리은행', '하나은행', '카카오뱅크', '토스뱅크']
-
 const rawAmount = ref('50,000')
 const submitting = ref(false)
 const doneMessage = ref('')
 /** 제출이 거절된 사유. 지금은 스토어 검증뿐이지만 실 API가 붙으면 서버 응답이 여기로 온다 */
 const submitError = ref('')
 
-// 등록 계좌 — 서버에 저장할 곳이 없어 화면이 들고 있는다 (S15P11A704-319)
-const account = ref({ bank: '국민은행', number: '123456-78-901234', holder: '준호' })
+// ── 정산 계좌 (MEM-03) ──
+//
+// 서버는 **마스킹된 요약만** 준다 — 계좌번호 원문은 응답에 없다(명세 보안 원칙).
+// 그래서 "변경"은 항상 새로 입력받는 것이고, 기존 번호를 폼에 채워 넣을 수 없다.
+const account = ref<SettlementAccountResponse | null>(null)
+const accountLoading = ref(true)
+const accountError = ref('')
+const accountSaving = ref(false)
 const editingAccount = ref(false)
-const draftBank = ref(account.value.bank)
+const draftBankCode = ref<string>(SETTLEMENT_BANKS[0].code)
 const draftNumber = ref('')
+const draftHolder = ref('')
 
 const available = computed(() => wallet.tradeWallet.availableBalance)
 const held = computed(() => wallet.tradeWallet.heldBalance)
 const amount = computed(() => parseAmount(rawAmount.value))
 
-const accountText = computed(
-  () => `${account.value.bank} ${account.value.number} · ${account.value.holder}`,
+const accountText = computed(() =>
+  account.value === null
+    ? ''
+    : `${account.value.bankName} ${account.value.maskedAccountNumber} · ${account.value.accountHolderName}`,
 )
+
+/** 계좌가 없으면 출금 자체가 성립하지 않는다 — 보낼 곳이 없다 */
+const hasAccount = computed(() => account.value !== null)
 
 /** 입력 단계 검증 — 최종 판정은 서버가 한다 */
 const inputError = computed(() => {
@@ -61,7 +82,22 @@ const error = computed(() => inputError.value || submitError.value)
 // 실 API 전환 시 이 가드는 반대로 해가 된다 — 제거는 S15P11A704-333.
 onMounted(() => {
   if (!wallet.loaded) wallet.loadWallet()
+  void loadAccount()
 })
+
+async function loadAccount() {
+  accountLoading.value = true
+  accountError.value = ''
+  try {
+    account.value = await getSettlementAccount()
+    // 등록된 계좌가 없으면 바로 입력 상태로 연다 — 안 그러면 빈 칸만 보고 나가게 된다
+    if (account.value === null) editingAccount.value = true
+  } catch (error) {
+    accountError.value = toApiError(error).message
+  } finally {
+    accountLoading.value = false
+  }
+}
 
 function onInput(event: Event) {
   // 콤마를 다시 찍으면서 커서를 유지한다 (입찰·예측 dock과 같은 처리)
@@ -77,20 +113,44 @@ function pickPreset(value: number) {
 }
 
 function startEditAccount() {
-  draftBank.value = account.value.bank
+  draftBankCode.value = account.value?.bankCode ?? SETTLEMENT_BANKS[0].code
+  // 계좌번호 원문은 서버가 주지 않으므로 채워 넣을 값이 없다. 예금주는 마스킹 대상이 아니라 이어받는다.
   draftNumber.value = ''
+  draftHolder.value = account.value?.accountHolderName ?? ''
+  accountError.value = ''
   editingAccount.value = true
 }
 
-function saveAccount() {
-  const digits = draftNumber.value.replace(/[^\d]/g, '')
-  if (digits.length === 0) return
-  account.value = { ...account.value, bank: draftBank.value, number: digits }
-  editingAccount.value = false
+/** 저장 가능 조건 — 형식 최종 판정은 서버(`INVALID_ACCOUNT_NUMBER`)가 한다 */
+const canSaveAccount = computed(
+  () =>
+    !accountSaving.value &&
+    draftNumber.value.replace(/\D/g, '').length > 0 &&
+    draftHolder.value.trim().length > 0,
+)
+
+async function saveAccount() {
+  if (!canSaveAccount.value) return
+  accountSaving.value = true
+  accountError.value = ''
+  try {
+    account.value = await putSettlementAccount({
+      bankCode: draftBankCode.value,
+      // 명세: "공백과 구분 기호를 제거한 계좌번호"
+      accountNumber: draftNumber.value.replace(/\D/g, ''),
+      accountHolderName: draftHolder.value.trim(),
+    })
+    editingAccount.value = false
+  } catch (error) {
+    // 지원하지 않는 은행·형식 오류·진행 중 정산으로 인한 변경 차단이 전부 여기로 온다
+    accountError.value = toApiError(error).message
+  } finally {
+    accountSaving.value = false
+  }
 }
 
 function submit() {
-  if (amount.value <= 0 || inputError.value || submitting.value) return
+  if (amount.value <= 0 || inputError.value || submitting.value || !hasAccount.value) return
   submitError.value = ''
   // 실패 사유를 버리지 않는다 — 실 API(319)가 붙으면 서버 검증·잔액 경합이 전부 이 분기로 온다
   const failure = wallet.withdrawTradePoint(amount.value)
@@ -168,10 +228,16 @@ function submit() {
 
       <!-- 받을 계좌 — 조회/편집 두 상태 (와이어프레임 wdAccountView / wdAccountEdit) -->
       <div class="border-line bg-surface mt-5 rounded-2xl border px-4.5 py-4">
-        <div v-if="!editingAccount" class="flex items-center justify-between gap-3">
+        <p v-if="accountLoading" class="text-faint text-[12.5px]">계좌 정보를 불러오는 중…</p>
+
+        <div v-else-if="!editingAccount" class="flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="text-faint text-[11px]">받을 계좌</div>
             <div class="text-ink mt-1 truncate text-[13.5px] tabular-nums">{{ accountText }}</div>
+            <!-- 실명 검증 전까지 서버가 verified=false를 준다. "검증 완료"로 보이게 하지 않는다 -->
+            <div v-if="account && !account.verified" class="text-faint mt-1 text-[11px]">
+              예금주 확인 전이에요
+            </div>
           </div>
           <button
             type="button"
@@ -187,18 +253,18 @@ function submit() {
           <div class="text-ink mt-2 text-[13px] font-semibold">은행</div>
           <div class="mt-2 grid grid-cols-3 gap-2">
             <button
-              v-for="bank in BANKS"
-              :key="bank"
+              v-for="bank in SETTLEMENT_BANKS"
+              :key="bank.code"
               type="button"
               class="rounded-xl border py-2.5 text-center text-[12.5px] font-medium transition"
               :class="
-                draftBank === bank
+                draftBankCode === bank.code
                   ? 'bg-terra-tint border-terra text-terra-tint-text'
                   : 'border-line text-ink hover:bg-cream bg-surface'
               "
-              @click="draftBank = bank"
+              @click="draftBankCode = bank.code"
             >
-              {{ bank }}
+              {{ bank.name }}
             </button>
           </div>
 
@@ -215,8 +281,21 @@ function submit() {
             />
           </label>
 
+          <label
+            class="border-line focus-within:border-slate bg-surface mt-2 flex items-baseline gap-2.5 rounded-xl border px-3 py-2.5 transition"
+          >
+            <span class="text-dim flex-none self-center text-[11.5px]">예금주</span>
+            <input
+              v-model="draftHolder"
+              class="text-ink w-full min-w-0 border-0 bg-transparent text-right text-[15px] font-semibold outline-none"
+              placeholder="계좌에 등록된 이름"
+              aria-label="예금주"
+            />
+          </label>
+
           <div class="mt-2.5 flex gap-2">
             <button
+              v-if="hasAccount"
               type="button"
               class="border-line text-dim hover:bg-cream bg-surface flex-1 rounded-xl border py-2.5 text-[12.5px] font-medium transition"
               @click="editingAccount = false"
@@ -226,13 +305,15 @@ function submit() {
             <button
               type="button"
               class="bg-terra text-on-dark hover:bg-terra-d flex-1 rounded-xl py-2.5 text-[12.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-              :disabled="draftNumber.replace(/[^\d]/g, '').length === 0"
+              :disabled="!canSaveAccount"
               @click="saveAccount"
             >
-              저장
+              {{ accountSaving ? '저장 중…' : '저장' }}
             </button>
           </div>
         </div>
+
+        <p v-if="accountError" class="text-red mt-2 text-[12px]" role="alert">{{ accountError }}</p>
       </div>
 
       <div class="border-line text-dim mt-4 rounded-xl border border-dashed px-4 py-3">
@@ -256,10 +337,17 @@ function submit() {
         <button
           type="button"
           class="bg-terra text-on-dark hover:bg-terra-d flex-1 rounded-xl px-4 py-3 text-[15px] font-semibold tabular-nums transition disabled:cursor-not-allowed disabled:opacity-45"
-          :disabled="amount <= 0 || !!inputError || submitting"
+          :disabled="amount <= 0 || !!inputError || submitting || !hasAccount"
           @click="submit"
         >
-          {{ amount > 0 ? `${formatPoint(amount)} 출금 신청` : '금액을 입력하세요' }}
+          <!-- 보낼 계좌가 없으면 금액이 맞아도 출금이 성립하지 않는다 -->
+          {{
+            !hasAccount
+              ? '받을 계좌를 먼저 등록하세요'
+              : amount > 0
+                ? `${formatPoint(amount)} 출금 신청`
+                : '금액을 입력하세요'
+          }}
         </button>
       </div>
     </div>

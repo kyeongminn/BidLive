@@ -5,31 +5,27 @@
 // - 원장 조회:   GET  /api/v1/members/me/point-ledgers          (PNT-02, 커서 페이지)
 // - 충전:        POST /api/v1/members/me/wallets/trade/charge   (PNT-01, `Idempotency-Key`)
 // - 환불(출금):  POST /api/v1/members/me/wallets/trade/refunds  (PNT-01, `Idempotency-Key`)
+// - 정산 계좌:   GET·PUT /api/v1/members/me/settlement-account  (MEM-03)
+//
+// 출금 화면은 **둘을 같이 쓴다** — 계좌는 `settlement-account`가, 잔액 차감은 `refunds`가 담당한다.
+// 이름이 갈리는 이유는 `refunds`가 실제 송금이 아니라 프로젝트 내 포인트 차감이기 때문이다.
 //
 // ⚠️ 스키마 메모(`docs/04` §3.5)와 어긋나는 지점이 둘 있다 — 명세를 따랐다.
 //  1. 지갑 필드가 `balance`(총 보유) / `heldAmount` / `availableAmount`이고
 //     `availableAmount = balance - heldAmount`다. 스토어의 `availableBalance`는 `availableAmount`에,
 //     `tradeTotal` getter는 `balance`에 대응한다.
-//  2. 원장이 **한 엔드포인트로 통합**돼 있다.
-//
-// 🚨 **아래 `PointLedgerEntry`는 개정 전(2026-07-25) 명세 모양이다 — 현행과 다르다 (S15P11A704-387).**
-//    2026-07-27 개정에서 원장 응답이 재설계됐다:
-//      `amount`(부호 없는 단일값)      → `availableChange` / `heldChange` (부호 있는 2델타)
-//      `balanceAfter`/`heldAmountAfter` → `availableBalanceAfter` / `heldBalanceAfter`
-//      (신설) `description`             — **서버가 생성한다.** 프론트가 enum을 조합해 만들지 않는다
-//      `referenceType`                  → 7값 확정 (`BID` `AUCTION` `DEAL` `PREDICTION` `PAYMENT` `REWARD` `ADMIN`)
-//    BE가 개정 응답을 내보내면 **이 타입으로 읽는 원장 행이 전부 undefined가 된다.**
-//    `docs/04`는 S15P11A704-319를 닫힘으로 적었는데 그건 **명세가 해결됐다는 뜻**이고
-//    FE 반영은 아직이다 — 원인을 딴 데서 찾지 않도록 여기 남긴다.
-//
-// 🚨 **정산 계좌 API도 아직 없다 (S15P11A704-387).**
-//    `GET`·`PUT /api/v1/members/me/settlement-account`가 신설됐지만 이 파일에 배선이 없어
-//    출금 화면의 계좌 등록·변경이 여전히 뜬 상태다.
+//  2. 원장이 **한 엔드포인트로 통합**돼 있다. 단 행 자체는 `docs/04`가 전제한 것과 같은
+//     **2델타 구조**다(2026-07-27 개정) — 한때 단일 `amount`였던 것이 되돌아왔다.
 
 import { http } from '@/shared/api/http'
 import { idempotent } from '@/shared/api/idempotency'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
-import { mockBettingLedger, mockTradeLedger, mockWallets } from '@/mocks/wallet'
+import {
+  mockBettingLedger,
+  mockSettlementAccount,
+  mockTradeLedger,
+  mockWallets,
+} from '@/mocks/wallet'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 import { toIsoDateTime } from '@/shared/api/types'
 
@@ -38,6 +34,8 @@ export const WALLETS_PATH = {
   ledgers: '/members/me/point-ledgers',
   charge: '/members/me/wallets/trade/charge',
   refunds: '/members/me/wallets/trade/refunds',
+  /** MEM-03 정산 계좌 — 조회·등록·변경이 같은 경로다 (GET / PUT) */
+  settlementAccount: '/members/me/settlement-account',
 } as const
 
 export type WalletType = 'TRADE' | 'BETTING'
@@ -63,18 +61,41 @@ export interface MyWalletsResponse {
 export type PointTransactionType =
   'CHARGE' | 'HOLD' | 'RELEASE' | 'SETTLEMENT' | 'REFUND' | 'GRANT' | 'BET' | 'PAYOUT'
 
+/**
+ * 증감 원인 도메인. 명세 「referenceType 전체 값」 표의 7값이 전부다 —
+ * *"위 표에 없는 `referenceType`을 추가하려면 이 명세와 프론트 표시 정책을 함께 갱신한다"*.
+ */
+export type PointReferenceType =
+  'BID' | 'AUCTION' | 'DEAL' | 'PREDICTION' | 'PAYMENT' | 'REWARD' | 'ADMIN'
+
+/**
+ * 원장 1행. **두 재화(가용·보류)가 각각 얼마나 움직였는지를 부호 있는 값으로** 준다.
+ *
+ * 명세 「조회·표시 규칙」이 홀드 표현을 못박았다:
+ *   입찰 홀드 = `availableChange < 0`, `heldChange > 0` (같은 행)
+ *   보류 해제 = `availableChange > 0`, `heldChange < 0`
+ * 즉 홀드·해제 행은 **두 값의 합이 0**이라 "증감 없음"으로 보이면 안 된다 —
+ * 화면은 합이 아니라 이동으로 그린다(`features/wallet/ledgerLabel.ts`).
+ */
 export interface PointLedgerEntry {
   ledgerId: Id
   walletType: WalletType
   transactionType: PointTransactionType
-  /** 부호 없는 금액. 증감 방향은 `transactionType`이 결정한다 */
-  amount: number
-  /** 이 행 시점의 총 보유액 */
-  balanceAfter: number
-  heldAmountAfter: number
-  /** 발생 원인 종류 (예: `BID`). 없으면 null */
-  referenceType: string | null
-  /** 발생 원인 식별자 — 방·거래·충전 상세로 딥링크할 수 있다 */
+  /** 가용 포인트 증감. 증가는 양수, 감소는 음수, 변동 없음은 0 */
+  availableChange: number
+  /** 보류 포인트 증감. 같은 규칙 */
+  heldChange: number
+  /** 이 행 처리 **직후**의 가용 잔액 */
+  availableBalanceAfter: number
+  /** 이 행 처리 직후의 보류 잔액 */
+  heldBalanceAfter: number
+  /**
+   * 행에 표시할 설명 문구. **서버가 `transactionType`과 `referenceType`으로 생성한다** —
+   * 명세: *"프론트가 enum을 조합해 만들지 않는다"*. 화면은 이 문자열을 그대로 출력한다.
+   */
+  description: string
+  referenceType: PointReferenceType
+  /** 원인 도메인의 식별자. 직접 지급 등 연결 대상이 없으면 null */
   referenceId: Id | null
   createdAt: IsoDateTime
 }
@@ -169,7 +190,9 @@ export async function chargeTradePoint(
 /**
  * PNT-01 거래 포인트 환불(= 화면상 "출금").
  * 홀드 금액은 대상이 아니라 `amount <= availableAmount`여야 한다.
- * ⚠️ 명세에는 **출금 계좌 개념이 없다** — 와이어프레임 `withdraw` 화면의 계좌 등록·변경과 어긋난다.
+ * 보낼 계좌는 이 API가 아니라 MEM-03 `settlement-account`가 들고 있다 — 둘을 한 화면이 함께 쓴다.
+ *
+ * ⚠️ **아직 호출부가 없다** — 출금 화면은 스토어 목(`withdrawTradePoint`)으로 차감한다 (S15P11A704-391).
  */
 export async function refundTradePoint(
   amount: number,
@@ -197,10 +220,109 @@ export async function refundTradePoint(
   return data
 }
 
-// ── 목 어댑터 ──
+// ── 정산 계좌 (MEM-03) ──
+
+/**
+ * 선택 가능한 은행. 명세는 "서버가 지원하는 은행 코드"라고만 하고 **목록 API가 없다** —
+ * 와이어프레임 6종에 표준 코드를 붙여 FE가 들고 있는다. 서버가 목록을 주면 이 표를 걷어낸다.
+ * 지원하지 않는 코드면 `400 INVALID_BANK_CODE`로 돌아온다.
+ */
+export const SETTLEMENT_BANKS = [
+  { code: '004', name: 'KB국민은행' },
+  { code: '088', name: '신한은행' },
+  { code: '020', name: '우리은행' },
+  { code: '081', name: '하나은행' },
+  { code: '090', name: '카카오뱅크' },
+  { code: '092', name: '토스뱅크' },
+] as const
+
+export const bankNameByCode = (code: string): string =>
+  SETTLEMENT_BANKS.find((b) => b.code === code)?.name ?? code
+
+/** 등록·변경 요청. 계좌번호는 공백·구분 기호를 **화면에서 제거해** 보낸다 */
+export interface SettlementAccountRequest {
+  bankCode: string
+  accountNumber: string
+  accountHolderName: string
+}
+
+/**
+ * 조회·등록·변경 공통 응답. **계좌번호 원문은 절대 오지 않는다** —
+ * 명세 보안 원칙이 "응답·예외 메시지·로그에 원문을 기록하지 않는다"로 못박았다.
+ */
+export interface SettlementAccountResponse {
+  bankCode: string
+  /** 서버가 코드로 찾아 준 은행명 — 화면이 코드 표로 만들지 않는다 */
+  bankName: string
+  /** 예: `123-****-**789` */
+  maskedAccountNumber: string
+  accountHolderName: string
+  /**
+   * 실명·계좌 검증 통과 여부. 명세: *"검증 기능을 도입하기 전에는 `false`를 반환하고
+   * 검증 완료로 표시하지 않는다"* — 화면은 이 값이 false면 **미검증**으로 그린다.
+   */
+  verified: boolean
+  updatedAt: IsoDateTime
+}
+
+/**
+ * ⚠️ **조회 응답만 한 겹 감싸여 있다** — `{ "account": {...} }` 또는 `{ "account": null }`.
+ * 등록·변경(PUT)은 계좌 객체를 그대로 주는데 조회(GET)만 래퍼다. 명세가 그렇게 적혀 있다.
+ * 미등록을 404가 아니라 **`account: null`인 200으로** 표현하기 위한 형태로 보인다.
+ */
+interface SettlementAccountEnvelope {
+  account: SettlementAccountResponse | null
+}
+
+/**
+ * MEM-03 정산 계좌 조회.
+ * 등록된 계좌가 없으면 `null`이다 — 오류가 아니라 정상 200이므로 화면은 등록 UI를 연다.
+ */
+export async function getSettlementAccount(): Promise<SettlementAccountResponse | null> {
+  if (isMockApi()) {
+    await mockDelay()
+    return mockSettlementAccount.value
+  }
+  const { data } = await http.get<SettlementAccountEnvelope>(WALLETS_PATH.settlementAccount)
+  return data.account
+}
+
+/**
+ * MEM-03 정산 계좌 등록·변경. `PUT`이라 **같은 값으로 다시 보내도 계좌 행이 늘지 않는다**(멱등).
+ * 진행 중 정산이 있으면 409 `SETTLEMENT_ACCOUNT_CHANGE_BLOCKED`로 막힌다.
+ */
+export async function putSettlementAccount(
+  request: SettlementAccountRequest,
+): Promise<SettlementAccountResponse> {
+  if (isMockApi()) {
+    await mockDelay(300)
+    const digits = request.accountNumber.replace(/\D/g, '')
+    const tail = digits.slice(-3)
+    const next: SettlementAccountResponse = {
+      bankCode: request.bankCode,
+      bankName: bankNameByCode(request.bankCode),
+      // 마스킹은 서버 몫이다. 목에서는 뒤 3자리만 남겨 "원문이 돌아오지 않는다"를 재현한다.
+      maskedAccountNumber: `***-****-**${tail}`,
+      accountHolderName: request.accountHolderName,
+      verified: false,
+      updatedAt: new Date().toISOString(),
+    }
+    mockSettlementAccount.value = next
+    return next
+  }
+  const { data } = await http.put<SettlementAccountResponse>(
+    WALLETS_PATH.settlementAccount,
+    request,
+  )
+  return data
+}
+
+// ── 목 ──
 //
-// `src/mocks/wallet.ts`는 구 스키마 가정(available/held 두 델타)으로 만들어져 있어
-// 여기서 명세 모양(단일 amount + balanceAfter/heldAmountAfter)으로 변환한다.
+// 목 원장(`src/mocks/wallet.ts`)은 명세 응답과 **필드가 1:1**이라 형태 변환이 없다.
+// (한때 단일 `amount` 모양으로 옮기는 어댑터가 있었는데, 2026-07-27 개정이 2델타로
+//  돌아오면서 그 변환이 반대 방향이 돼 걷어냈다 — S15P11A704-387.)
+// 남는 차이는 `createdAt`뿐이다: 목은 상대 시각을 만들기 위해 epoch ms를 쓰고 서버는 ISO 8601이다.
 
 function mockWalletBalance(walletType: WalletType): WalletBalance {
   const wallet = mockWallets.find((w) => w.walletType === walletType)
@@ -209,38 +331,13 @@ function mockWalletBalance(walletType: WalletType): WalletBalance {
   return { balance: availableAmount + heldAmount, heldAmount, availableAmount }
 }
 
-/** 목 원장 행의 `transactionType`(구 FE 임의값)을 명세 8종으로 옮긴다 */
-const MOCK_TRANSACTION_TYPE: Record<string, PointTransactionType> = {
-  CHARGE: 'CHARGE',
-  WITHDRAW: 'REFUND',
-  BID_HOLD: 'HOLD',
-  BID_HOLD_RELEASE: 'RELEASE',
-  BID_HOLD_PARTIAL_RELEASE: 'RELEASE',
-  DEAL_PAYMENT: 'SETTLEMENT',
-  DEAL_SETTLEMENT: 'SETTLEMENT',
-  SIGNUP_REWARD: 'GRANT',
-  ATTENDANCE_REWARD: 'GRANT',
-  WATCH_REWARD: 'GRANT',
-  PREDICTION_HOLD: 'BET',
-  PREDICTION_PAYOUT: 'PAYOUT',
-  PREDICTION_LOSS: 'SETTLEMENT',
-}
-
+/** 두 지갑 원장을 합쳐 `createdAt DESC, ledgerId DESC`로 정렬한다 (명세 조회 순서) */
 function mockLedgerEntries(): PointLedgerEntry[] {
   return [...mockTradeLedger, ...mockBettingLedger]
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .map<PointLedgerEntry>((entry) => {
-      const amount = Math.abs(entry.availableDelta !== 0 ? entry.availableDelta : entry.heldDelta)
-      return {
-        ledgerId: entry.id,
-        walletType: entry.walletType,
-        transactionType: MOCK_TRANSACTION_TYPE[entry.transactionType] ?? 'SETTLEMENT',
-        amount,
-        balanceAfter: entry.availableBalanceAfter + entry.heldBalanceAfter,
-        heldAmountAfter: entry.heldBalanceAfter,
-        referenceType: null,
-        referenceId: null,
-        createdAt: toIsoDateTime(entry.createdAt),
-      }
-    })
+    .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+    .map<PointLedgerEntry>(({ id, createdAt, ...rest }) => ({
+      ...rest,
+      ledgerId: id,
+      createdAt: toIsoDateTime(createdAt),
+    }))
 }

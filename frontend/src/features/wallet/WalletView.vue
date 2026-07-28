@@ -103,7 +103,7 @@ const TONE_AMOUNT: Record<LedgerTone, string> = {
 
 /** 원장 행의 금액 문구 — 보류 이동 행은 총 증감이 0이라 이동한 보류 금액을 부호 없이 보여준다 */
 function amountText(entry: LedgerEntry): string {
-  if (isHoldTransfer(entry)) return formatPoint(Math.abs(entry.heldDelta), entry.walletType)
+  if (isHoldTransfer(entry)) return formatPoint(Math.abs(entry.heldChange), entry.walletType)
   return formatSignedPoint(ledgerNetDelta(entry), entry.walletType)
 }
 
