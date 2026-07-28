@@ -13,7 +13,6 @@
 -- 7. trade_point_ledger must reference a TRADE wallet; betting_point_ledger must reference a BETTING wallet.
 -- 8. Ledger rows are append-only. Do not UPDATE or DELETE ledger history.
 
-BEGIN;
 
 -- =========================================================
 -- Common updated_at trigger
@@ -1000,5 +999,3 @@ COMMENT ON TABLE point_charge IS '거래 포인트 충전 요청 및 결제 결�
 COMMENT ON TABLE trade_point_ledger IS '거래 포인트 지갑 불변 원장';
 COMMENT ON TABLE betting_point_ledger IS '베팅 포인트 지갑 불변 원장';
 COMMENT ON TABLE report IS '회원·경매방·채팅·거래 신고';
-
-COMMIT;
