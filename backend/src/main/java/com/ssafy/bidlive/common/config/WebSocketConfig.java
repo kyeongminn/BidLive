@@ -1,0 +1,70 @@
+package com.ssafy.bidlive.common.config;
+
+import com.ssafy.bidlive.common.security.StompConnectAuthenticationInterceptor;
+import com.ssafy.bidlive.common.security.StompConnectErrorHandler;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.ChannelRegistration;
+import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+
+/** BidLive STOMP endpoint, broker destination, heartbeat와 CONNECT 인증을 구성합니다. */
+@Configuration
+@EnableWebSocketMessageBroker
+@EnableConfigurationProperties(WebSocketProperties.class)
+public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+
+	private final WebSocketProperties properties;
+	private final StompConnectAuthenticationInterceptor authenticationInterceptor;
+	private final StompConnectErrorHandler connectErrorHandler;
+
+	public WebSocketConfig(
+		WebSocketProperties properties,
+		StompConnectAuthenticationInterceptor authenticationInterceptor,
+		StompConnectErrorHandler connectErrorHandler
+	) {
+		this.properties = properties;
+		this.authenticationInterceptor = authenticationInterceptor;
+		this.connectErrorHandler = connectErrorHandler;
+	}
+
+	@Override
+	public void registerStompEndpoints(StompEndpointRegistry registry) {
+		registry.setErrorHandler(connectErrorHandler);
+		registry.addEndpoint(properties.getEndpoint())
+			.setAllowedOrigins(properties.getAllowedOrigins().toArray(String[]::new));
+	}
+
+	@Override
+	public void configureMessageBroker(MessageBrokerRegistry registry) {
+		registry.setApplicationDestinationPrefixes(properties.getApplicationDestinationPrefix());
+		registry.setUserDestinationPrefix(properties.getUserDestinationPrefix());
+		registry.enableSimpleBroker(
+			properties.getBrokerDestinationPrefixes().toArray(String[]::new)
+		)
+			.setHeartbeatValue(new long[] {
+				properties.getHeartbeatSendInterval(),
+				properties.getHeartbeatReceiveInterval()
+			})
+			.setTaskScheduler(webSocketHeartbeatTaskScheduler());
+	}
+
+	@Override
+	public void configureClientInboundChannel(ChannelRegistration registration) {
+		registration.interceptors(authenticationInterceptor);
+	}
+
+	@Bean
+	TaskScheduler webSocketHeartbeatTaskScheduler() {
+		ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+		scheduler.setPoolSize(1);
+		scheduler.setThreadNamePrefix("ws-heartbeat-");
+		scheduler.setRemoveOnCancelPolicy(true);
+		return scheduler;
+	}
+}
