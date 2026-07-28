@@ -112,7 +112,7 @@ const router = createRouter({
 // `member.nickname`이 nullable이고 필수 약관 동의가 별도 테이블이라, "로그인은 됐지만 온보딩 미완료"
 // 상태가 정상적으로 존재한다. 그 상태에서는 /onboarding에 붙잡는다.
 // 로그아웃 상태는 아무것도 막지 않는다 — 목 단계에서 비로그인 열람을 유지하기 위해서다.
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   // 슬라이스 3 이전 경로 보존 — 회원가입은 이제 `/signup`이 정본이다.
   // 북마크·외부 링크로 들어오는 `/login?mode=signup`을 조용히 옮겨 준다.
   if (to.path === '/login' && to.query.mode === 'signup') {
@@ -122,6 +122,16 @@ router.beforeEach((to) => {
   }
 
   const auth = useAuthStore()
+
+  // **아래 판정은 전부 "로그인했는가"에 달려 있다.** Access Token이 메모리에만 있어서
+  // (S15P11A704-223) 새로고침 직후에는 그걸 모른다 — 기다리지 않으면 로그인한 사용자를
+  // 매번 온보딩·로그인으로 튕긴다. 마운트를 막는 대신 여기서 기다려 앱 셸은 먼저 띄운다.
+  //
+  // `/oauth/callback`은 예외다. **일회용 로그인 코드를 교환하는 자리**라 왕복을 하나
+  // 더 끼우면 그만큼 늦어지고, 애초에 되살릴 세션이 없어서 401 한 번을 버리는 셈이다.
+  if (to.path !== '/oauth/callback') {
+    await auth.restoreSession()
+  }
   if (to.path === '/onboarding' && !auth.isLoggedIn) {
     return { path: '/login', query: { redirect: to.query.redirect ?? '/' } }
   }

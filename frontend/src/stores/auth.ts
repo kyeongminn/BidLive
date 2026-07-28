@@ -2,7 +2,11 @@ import { defineStore } from 'pinia'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useWalletStore } from '@/stores/wallet'
 import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
-import type { AuthMemberSummary } from '@/shared/api/auth'
+import { logout as requestLogout, type AuthMemberSummary } from '@/shared/api/auth'
+import { getMyProfile } from '@/shared/api/members'
+import { refreshAccessToken } from '@/shared/api/http'
+import { onAuthFailure } from '@/shared/api/authToken'
+import { isMockApi } from '@/shared/api/mock'
 import type {
   MemberRole as ProfileMemberRole,
   MemberStatus as ProfileMemberStatus,
@@ -63,6 +67,13 @@ export type TermsAgreementInput = Record<number, boolean>
  */
 let inFlightTerms: Promise<void> | null = null
 
+/**
+ * 진행 중인 부팅 세션 복원. **라우터 가드가 매 내비게이션마다 부른다** —
+ * 첫 판정이 끝나기 전에 두 번째 이동이 들어오면 refresh가 두 번 나간다.
+ * `inFlightTerms`와 같은 방식으로 같은 프라미스를 돌려준다.
+ */
+let inFlightRestore: Promise<void> | null = null
+
 /** 카카오 로그인 목 응답 — 실제로는 서버가 카카오 계정 식별자로 신규/기존을 판별한다 */
 interface MockKakaoResult {
   member: MemberProfile
@@ -107,6 +118,15 @@ export const useAuthStore = defineStore('auth', {
     authPending: false,
     /** 닉네임 중복(409) 등 온보딩 제출 실패 메시지 */
     onboardingError: null as string | null,
+    /**
+     * 부팅 세션 복원이 끝났는가. **Access Token이 메모리에만 있어서**(S15P11A704-223)
+     * 새로고침 직후에는 로그인 여부를 알 수 없다.
+     *
+     * 소비처는 `restoreSession` 자신이다 — 매 내비게이션마다 가드가 부르므로
+     * 이 값으로 "이미 판정이 났다"를 알아채고 즉시 돌아간다. 성공·실패 어느 쪽이든
+     * 끝나면 true다(**"판정이 났다"는 뜻이지 "로그인됐다"가 아니다**).
+     */
+    sessionRestored: false,
   }),
   getters: {
     isLoggedIn: (state) => state.user !== null,
@@ -333,8 +353,9 @@ export const useAuthStore = defineStore('auth', {
      * 회원 범위 상태를 전부 비운다. **로그아웃과 새 세션 수립 양쪽이 쓴다.**
      *
      * 세션이 끊기는 경로가 로그아웃 버튼만이 아니라서 공용으로 뺐다 —
-     * 401·refresh 실패로 끊긴 뒤(현재 `onAuthFailure` 핸들러가 등록돼 있지 않아 `logout()`이
-     * 불리지도 않는다) 다시 로그인하면 **이전 회원의 상태가 그대로 남는다.**
+     * 401·refresh 실패로 끊긴 뒤 다시 로그인하면 **이전 회원의 상태가 그대로 남는다.**
+     * (그 경로는 이제 `registerAuthFailureHandler`가 붙어 여기로 들어온다 — S15P11A704-223.
+     *  예전에는 핸들러가 아무 데도 등록돼 있지 않아 아예 안 불렸다.)
      * 세 가지가 조용히 새는데 셋 다 화면상 멀쩡해 보인다:
      *   - `agreements` — 이전 회원 동의 이력으로 `pendingRequiredTerms`가 계산돼
      *     **필수 약관 미동의인 신규 회원이 온보딩 게이트를 그냥 통과한다**
@@ -353,9 +374,84 @@ export const useAuthStore = defineStore('auth', {
       useWalletStore().$reset()
     },
 
-    logout() {
-      // TODO: shared/api/http.ts 경유 실API로 교체 (POST /auth/logout)
-      this.resetMemberScope()
+    /**
+     * MEM-01 로그아웃. **서버를 반드시 거친다** (S15P11A704-223).
+     *
+     * 예전에는 로컬 상태만 비웠는데, 부팅 refresh가 생긴 지금 그러면 **Refresh 쿠키가 살아남아
+     * 새로고침 한 번에 도로 로그인된다.** 세션을 끝내는 주체는 쿠키를 지울 수 있는 서버뿐이다.
+     *
+     * 실패해도 로컬은 비운다 — `shared/api/auth.ts`의 `logout()`이 `finally`로 토큰을 지우고,
+     * 명세도 이미 폐기된 세션에 204로 멱등 응답한다. "로그아웃 눌렀는데 그대로"가 제일 나쁘다.
+     */
+    async logout() {
+      try {
+        await requestLogout()
+      } finally {
+        this.resetMemberScope()
+      }
+    },
+
+    /**
+     * 세션 복원 — Refresh 쿠키가 살아 있으면 새 Access Token을 받고 프로필을 채운다.
+     * **라우터 가드가 첫 내비게이션에서 기다린다**(`app/router.ts`). 마운트를 막지 않는 이유는
+     * 비로그인 첫 방문자까지 401 왕복만큼 백지를 보게 되기 때문이다.
+     *
+     * **Access Token을 메모리에만 두게 되면서 필요해졌다.** 새로고침하면 토큰이 사라지므로,
+     * 이걸 안 돌리면 멀쩡히 로그인된 사용자가 매번 로그아웃 상태로 보인다.
+     *
+     * 쿠키가 없거나 만료면 refresh가 401을 준다 — **그건 오류가 아니라 "비로그인"이다.**
+     * 그래서 실패를 조용히 삼키고 `sessionRestored`만 세운다. 여기서 에러 문구를 띄우면
+     * 처음 방문한 사람에게 "세션이 만료됐다"고 말하게 된다.
+     */
+    restoreSession(): Promise<void> {
+      if (this.sessionRestored) return Promise.resolve()
+      if (inFlightRestore) return inFlightRestore
+      // 목 모드에는 되살릴 서버 세션이 없다. 그냥 두면 부팅마다 실패할 요청을 한 번 쏘고,
+      // 목 `getMyProfile`이 항상 프로필을 주므로 **시연이 늘 로그인 상태로 시작**해 버린다.
+      if (isMockApi()) {
+        this.sessionRestored = true
+        return Promise.resolve()
+      }
+      inFlightRestore = (async () => {
+        try {
+          await refreshAccessToken()
+          // 프로필과 약관은 **서로 독립**이다 — 둘 다 위에서 받은 토큰만 있으면 되고,
+          // `seedAgreementsFromTerms`도 `terms`·`agreements`만 건드린다.
+          // 직렬로 두면 왕복이 하나 더 늘어 첫 내비게이션이 그만큼 늦어진다.
+          //
+          // 온보딩 게이트가 필수 약관 미동의도 보므로 **약관도 있어야 판정이 선다.**
+          // `loadTerms`는 실패를 내부에서 삼키므로(→ `termsError`) 여기서 reject하는 건
+          // 프로필 쪽뿐이다 — 예전과 같은 실패 경로다.
+          const [profile] = await Promise.all([getMyProfile(), this.loadTerms()])
+          this.user = {
+            id: Number(profile.memberId),
+            nickname: profile.nickname,
+            role: profile.role,
+            status: profile.status,
+            withdrawnAt: null,
+          }
+        } catch {
+          // 비로그인 방문자의 정상 경로다 — 상태를 건드리지 않는다
+        } finally {
+          this.sessionRestored = true
+          inFlightRestore = null
+        }
+      })()
+      return inFlightRestore
+    },
+
+    /**
+     * 401 → refresh 재시도까지 실패했을 때 회원 범위를 비운다.
+     * `main.ts`가 부팅 때 한 번 등록한다 — 등록이 없으면 세션이 끊겨도 화면은 로그인 상태로 남아
+     * 이전 회원의 동의 이력·잔액을 계속 보여준다(`resetMemberScope` 주석 참조).
+     *
+     * 여기서 `logout()`을 부르지 않는 이유: 그 경로는 **이미 서버가 세션을 끊은 뒤**라
+     * `POST /auth/logout`을 또 쏘면 401만 한 번 더 난다.
+     */
+    registerAuthFailureHandler() {
+      return onAuthFailure(() => {
+        this.resetMemberScope()
+      })
     },
   },
 })
