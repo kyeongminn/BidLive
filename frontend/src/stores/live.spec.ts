@@ -58,7 +58,10 @@ describe('useLiveStore.sendChat', () => {
     expect(store.chat).toHaveLength(1)
     expect(store.chat[0].text).toBe('하이') // 앞뒤 공백 제거
     expect(store.chat[0].clientMessageId).toBeTruthy() // 멱등키 부여
-    expect(store.chat[0].pending).toBe(false) // chatPublish 미주입(전송 대상 서버 없음)
+    // pending=false는 chatPublish(stores/live.ts 모듈 변수)가 null이라 성립한다. createPinia()로 리셋되지
+    // 않는 모듈 상태라, 이 파일은 connect()를 부르지 않아 항상 null이다 — 나중에 같은 파일에 연결 테스트가
+    // 붙으면 실행 순서에 따라 이 단정이 깨질 수 있으니, 그땐 connect 후 setChatDroppedHandler(null) 등으로 격리할 것.
+    expect(store.chat[0].pending).toBe(false)
   })
 
   it('보낼 때마다 새 clientMessageId를 발급한다(멱등 단위 분리)', () => {

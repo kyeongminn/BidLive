@@ -51,4 +51,14 @@ describe('planReplay', () => {
     const plan = planReplay([ev('vers', 11), ev('unversioned')], 10)
     expect(plan.needsResync).toBe(true)
   })
+
+  it('stateVersion이 숫자가 아니면(문자열 등) 무버전 취급 — 신호 없이 조용히 best-effort로 떨어진다', () => {
+    // BE 전환 과도기에 stateVersion이 "12" 문자열로 오면 versionOf가 null → 전부 무버전 → 조기 반환.
+    // 혼재(위 테스트)와 달리 needsResync조차 안 뜨는 케이스라 그 성질을 고정한다.
+    const buffered: BufferedEvent[] = [{ type: 'e12', data: { stateVersion: '12' } }]
+    const plan = planReplay(buffered, 10)
+    expect(plan.apply).toEqual(buffered)
+    expect(plan.needsResync).toBe(false)
+    expect(plan.discarded).toBe(0)
+  })
 })
