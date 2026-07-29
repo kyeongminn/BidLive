@@ -1,0 +1,56 @@
+package com.ssafy.bidlive.media.infrastructure.redis;
+
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
+
+/** STOMP 세션 등록과 제거가 경매별 Redis ZSET 명령으로 변환되는지 검증합니다. */
+@ExtendWith(MockitoExtension.class)
+class RedisViewerSessionStoreTest {
+
+	@Mock
+	private StringRedisTemplate redisTemplate;
+
+	@Mock
+	private ZSetOperations<String, String> zSetOperations;
+
+	private RedisViewerSessionStore store;
+
+	@BeforeEach
+	void setUp() {
+		when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+		store = new RedisViewerSessionStore(redisTemplate);
+	}
+
+	@Test
+	void recordsSessionWithLastSeenEpochMillis() {
+		Instant lastSeenAt = Instant.parse("2026-07-29T08:30:00Z");
+
+		store.record(42L, "stomp-session-1", lastSeenAt);
+
+		verify(zSetOperations).add(
+			"bidlive:media:{42}:viewer-sessions",
+			"stomp-session-1",
+			lastSeenAt.toEpochMilli()
+		);
+	}
+
+	@Test
+	void removesSessionFromAuctionSet() {
+		store.remove(42L, "stomp-session-1");
+
+		verify(zSetOperations).remove(
+			"bidlive:media:{42}:viewer-sessions",
+			"stomp-session-1"
+		);
+	}
+}
