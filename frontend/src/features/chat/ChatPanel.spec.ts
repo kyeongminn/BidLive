@@ -952,3 +952,42 @@ describe('ChatPanel — 시연 스트립 옵트인 게이트 (S15P11A704-453)', 
     expect(hasStrip(wrapper)).toBe(false)
   })
 })
+
+// 안내와 입력창의 접근성 연결 (S15P11A704-461, !174 리뷰 1).
+// readonly는 "읽기 전용"까지만 알려 주고 이유는 안내에 있다. 422의 상주 리전은 같은 문구가 연속으로
+// 들어가면 재낭독이 생략돼 두 번째 포커스부터 침묵하므로, describedby로 잇는다.
+describe('ChatPanel — 로그인 안내와 입력창 연결 (S15P11A704-461)', () => {
+  const anonymous = async () => {
+    setAnchorSupport(false)
+    useAuthStore().user = null
+    const wrapper = mount(ChatPanel, {
+      props: { roomId: 1 },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('안내가 뜨면 입력창이 그것을 aria-describedby로 가리킨다', async () => {
+    const wrapper = await anonymous()
+    await wrapper.get('textarea').trigger('focus')
+
+    const id = wrapper.get('textarea').attributes('aria-describedby')
+    expect(id).toBeTruthy()
+    expect(wrapper.get(`#${id}`).text()).toContain('로그인이 필요해요')
+  })
+
+  it('안내가 없으면 가리키지 않는다 — 없는 id를 참조하면 리더가 침묵한다', async () => {
+    const wrapper = await anonymous()
+    expect(wrapper.get('textarea').attributes('aria-describedby')).toBeUndefined()
+  })
+
+  it('로그인 상태에선 연결하지 않는다', async () => {
+    setAnchorSupport(false)
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    await wrapper.get('textarea').trigger('focus')
+
+    expect(wrapper.get('textarea').attributes('aria-describedby')).toBeUndefined()
+  })
+})

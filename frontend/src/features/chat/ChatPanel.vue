@@ -3,7 +3,7 @@
 //
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
@@ -101,6 +101,11 @@ const lockText = computed(() => {
  */
 const needsLogin = computed(() => !auth.isLoggedIn)
 const loginPromptShown = ref(false)
+// 안내를 입력창에 aria-describedby로 잇는다(!174 리뷰 1) — readonly는 리더가 "읽기 전용"까지만 알려 주고
+// **이유**는 이 안내에 있다. 422의 상주 리전이 첫 포커스에 한 번 읽어 주지만, 같은 문구가 연속으로 들어가면
+// 재낭독이 생략되는 특성이 있어 두 번째 포커스부터는 침묵한다 — describedby는 그 영향을 받지 않는다.
+// 고정 문자열 대신 useId를 쓰는 이유: 한 화면에 패널이 둘 이상 뜨면 id가 겹친다(라이브·대기방 공용 컴포넌트다).
+const loginPromptId = `${useId()}-chat-login`
 
 /** 입력 시도(포커스·전송)에서 부른다. 표시만 하고 포커스는 건드리지 않는다. */
 function promptLogin(): void {
@@ -730,6 +735,7 @@ function demoDuplicateMessage() {
              레드(terra)는 라이브·입찰 기능색이라 안내엔 쓰지 않고 중립 톤으로 둔다(규칙 1). -->
         <p
           v-if="needsLogin && loginPromptShown"
+          :id="loginPromptId"
           class="border-faint/50 bg-line/40 text-dim mb-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-[10px] border border-dashed px-3 py-2 text-[12px]"
         >
           <span>🔒 채팅을 보내려면 로그인이 필요해요.</span>
@@ -749,6 +755,7 @@ function demoDuplicateMessage() {
             rows="1"
             :readonly="needsLogin"
             :placeholder="needsLogin ? '로그인하면 채팅할 수 있어요' : '메시지 입력…'"
+            :aria-describedby="needsLogin && loginPromptShown ? loginPromptId : undefined"
             aria-label="채팅 메시지"
             class="border-line text-ink focus:border-terra focus:ring-terra-tint bg-surface max-h-24 min-h-[38px] flex-1 resize-none rounded-[10px] border px-3 py-2 text-[13px] outline-none focus:ring-2"
             @focus="promptLogin"
