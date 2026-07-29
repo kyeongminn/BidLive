@@ -77,9 +77,17 @@ export interface CreateRoomPayload {
   }
 }
 
+/**
+ * 개설 결과는 **서버가 준 id뿐**이다.
+ *
+ * 예전에는 `startType`도 함께 돌려줬는데, 화면이 그걸로 이동처를 갈랐기 때문이다
+ * (`IMMEDIATE`면 `/live`). 개설 직후 상태는 시작 방식과 무관하게 항상 `WAITING`이라
+ * 그 분기 자체가 사라졌고(무조건 콘솔), 남은 필드는 아무도 읽지 않는 값이 됐다.
+ * 되살릴 일이 있으면 그때 `getAuctionRoom` 상세에서 읽는 게 맞다 — 개설 응답을
+ * 들고 다니면 그 값이 언제 찍힌 것인지 화면에서 알 수 없다.
+ */
 export interface CreateRoomResult {
   roomId: number
-  startType: StartType
 }
 
 /** 한 번에 받을 방 수. 명세 기본값 8을 그대로 쓴다 (최대 20) */
@@ -101,6 +109,8 @@ let requestSeq = 0
  *
  * ⚠️ Step1은 파일을 고르면 `blob:` URL을 넣는다. 서버는 "미리 업로드한 URL"만 받으므로
  * 그대로 보내면 거절된다. 개설 화면에는 그 업로드 단계가 아직 없다(수정 화면에만 있다).
+ * 한 장도 안 올린 경우의 `''`도 같은 뿌리다 — `imageUrl`은 옵셔널이 아니라 빈 값도 거절된다.
+ * 둘 다 443에서 처리한다 (업로드 단계 + "최소 1장" 검증).
  */
 function thumbnailUrlOf(images: ProductImageDraft[]): string {
   return images.find((image) => image.isThumbnail)?.imageUrl ?? images[0]?.imageUrl ?? ''
@@ -292,7 +302,7 @@ export const useRoomStore = defineStore('room', {
         // 396 이후로는 `rooms`가 "현재 질의의 서버 결과"라 두 가지가 어긋난다 —
         // 목록 화면은 진입할 때마다 다시 조회해서 그 항목을 곧바로 덮어쓰고, 새 방은 `WAITING`이라
         // 진행중 탭을 보고 있으면 **서버 필터에 없는 방이 한 장 껴 있는** 상태가 된다.
-        return { roomId: created.auctionId, startType: created.startType }
+        return { roomId: created.auctionId }
       } finally {
         this.creating = false
       }

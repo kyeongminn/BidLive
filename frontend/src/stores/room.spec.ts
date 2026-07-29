@@ -378,7 +378,7 @@ describe('useRoomStore.createRoom', () => {
     expect(store.rooms.map((r) => r.auctionId)).toEqual(before)
   })
 
-  it('시작 방식은 응답값을 돌려준다 — 개설과 방송 시작은 별개 호출이다', async () => {
+  it('결과는 서버가 준 id뿐이다 — 화면이 개설 응답으로 상태를 분기하지 않는다', async () => {
     // 명세: "어떤 시작 방식이든 생성 직후 상태는 WAITING이다.
     //        판매자가 방송 시작 API를 호출하기 전에는 입찰·예측을 받을 수 없다"(ROOM-05)
     vi.spyOn(roomsApi, 'createAuctionRoom').mockResolvedValue({
@@ -396,7 +396,8 @@ describe('useRoomStore.createRoom', () => {
 
     const result = await store.createRoom(payload({ startType: 'IMMEDIATE' }))
 
-    expect(result).toEqual({ roomId: 7, startType: 'IMMEDIATE' })
+    // `toEqual`이라 필드가 하나라도 늘면 깨진다 — 개설 응답을 화면까지 실어 나르는 걸 막는다
+    expect(result).toEqual({ roomId: 7 })
   })
 
   it('방 id는 서버가 준 값을 쓴다 — 로컬 시퀀스를 지어내지 않는다', async () => {
