@@ -20,13 +20,15 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
-import org.springframework.boot.autoconfigure.security.oauth2.client.servlet.OAuth2ClientAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.oauth2.client.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.annotation.Bean;
+import org.springframework.web.socket.messaging.SessionSubscribeEvent;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.handler.annotation.MessageMapping;
@@ -63,6 +65,9 @@ class UserWebSocketErrorIntegrationTest {
 	@Autowired
 	private ObjectMapper objectMapper;
 
+	@Autowired
+	private TestStompClient.SubscriptionCollector subscriptionCollector;
+
 	@Test
 	void sendsErrorOnlyToOriginatingSessionAndKeepsConnectionOpen() throws Exception {
 		try (
@@ -70,9 +75,11 @@ class UserWebSocketErrorIntegrationTest {
 			TestStompClient sameMemberSession = connect(PRIMARY_MEMBER_ID);
 			TestStompClient otherMemberSession = connect(OTHER_MEMBER_ID)
 		) {
-			originSession.subscribe("errors-origin", "subscribe-origin");
-			sameMemberSession.subscribe("errors-same-member", "subscribe-same-member");
-			otherMemberSession.subscribe("errors-other-member", "subscribe-other-member");
+			originSession.subscribe("errors-origin");
+			sameMemberSession.subscribe("errors-same-member");
+			otherMemberSession.subscribe("errors-other-member");
+
+			subscriptionCollector.awaitSubscriptions(3);
 
 			originSession.sendErrorRequest("request-origin-1");
 
@@ -161,12 +168,16 @@ class UserWebSocketErrorIntegrationTest {
 		FlywayAutoConfiguration.class,
 		SecurityAutoConfiguration.class,
 		UserDetailsServiceAutoConfiguration.class,
-		OAuth2ClientAutoConfiguration.class,
 		OAuth2ClientWebSecurityAutoConfiguration.class
 	})
 	@EnableWebSocketMessageBroker
 	@Import(UserErrorTestHandler.class)
 	static class TestApplication implements WebSocketMessageBrokerConfigurer {
+
+		@Bean
+        TestStompClient.SubscriptionCollector subscriptionCollector() {
+			return new TestStompClient.SubscriptionCollector();
+		}
 
 		@Override
 		public void registerStompEndpoints(StompEndpointRegistry registry) {
@@ -184,6 +195,7 @@ class UserWebSocketErrorIntegrationTest {
 		public void configureClientInboundChannel(ChannelRegistration registration) {
 			registration.interceptors(new TestPrincipalInterceptor());
 		}
+
 	}
 
 	/** CONNECT의 테스트 전용 header를 서버 Principal로 설정합니다. */
@@ -280,17 +292,51 @@ class UserWebSocketErrorIntegrationTest {
 			this.tokenMarker = tokenMarker;
 		}
 
-		void subscribe(String subscriptionId, String receiptId) throws Exception {
+		void subscribe(String subscriptionId) throws Exception {
 			send(new StringBuilder()
-				.append("SUBSCRIBE\n")
-				.append("id:").append(subscriptionId).append('\n')
-				.append("destination:").append(USER_ERROR_DESTINATION).append('\n')
-				.append("ack:auto\n")
-				.append("receipt:").append(receiptId).append("\n\n")
-				.append('\0')
-				.toString());
-			String receipt = listener.awaitCommand("RECEIPT", Duration.ofSeconds(5));
-			assertThat(receipt).contains("receipt-id:" + receiptId);
+					.append("SUBSCRIBE\n")
+					.append("id:").append(subscriptionId).append('\n')
+					.append("destination:")
+					.append(USER_ERROR_DESTINATION)
+					.append('\n')
+					.append("ack:auto\n\n")
+					.append('\0')
+					.toString());
+		}
+
+		/** 개인 오류 destination의 실제 구독 완료 이벤트를 수집합니다. */
+		static class SubscriptionCollector
+				implements ApplicationListener<SessionSubscribeEvent> {
+
+			private final LinkedBlockingQueue<String> sessionIds =
+					new LinkedBlockingQueue<>();
+
+			@Override
+			public void onApplicationEvent(SessionSubscribeEvent event) {
+				StompHeaderAccessor accessor =
+						StompHeaderAccessor.wrap(event.getMessage());
+
+				if (USER_ERROR_DESTINATION.equals(
+						accessor.getDestination()
+				)) {
+					sessionIds.offer(accessor.getSessionId());
+				}
+			}
+
+			void awaitSubscriptions(int expectedCount) throws Exception {
+				for (int index = 0; index < expectedCount; index++) {
+					String sessionId = sessionIds.poll(
+							5,
+							TimeUnit.SECONDS
+					);
+
+					if (sessionId == null) {
+						throw new IllegalStateException(
+								"개인 오류 채널 구독이 완료되지 않았습니다."
+						);
+					}
+				}
+			}
 		}
 
 		void sendErrorRequest(String receiptId) throws Exception {
