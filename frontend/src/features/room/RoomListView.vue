@@ -63,8 +63,41 @@ function readCategoryFromQuery(): string {
   return matched?.code ?? ''
 }
 
+/** `?q=` — 앞뒤 공백은 의미가 없다. 공백만 친 검색어는 "검색 안 함"과 같다 */
+function readKeywordFromQuery(): string {
+  const raw = route.query.q
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
 const activeState = ref<RoomState>(readStateFromQuery())
 const activeCategory = ref(readCategoryFromQuery())
+
+/**
+ * 검색어는 **두 개로 나눠 든다.**
+ *
+ * - `searchInput` — 입력창이 그리는 값. 타이핑 즉시 바뀐다
+ * - `activeKeyword` — 확정된 검색어. 쿼리와 서버 조회의 근거다
+ *
+ * 한 글자마다 `router.replace` + 목록 재조회를 하면 이력·요청이 과해진다.
+ * 그래서 **보이는 것은 즉시, 나가는 것은 늦게** 한다.
+ */
+const SEARCH_DEBOUNCE_MS = 300
+const searchInput = ref(readKeywordFromQuery())
+const activeKeyword = ref(readKeywordFromQuery())
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelPendingSearch() {
+  if (searchTimer !== null) clearTimeout(searchTimer)
+  searchTimer = null
+}
+
+function onSearchInput() {
+  cancelPendingSearch()
+  searchTimer = setTimeout(() => {
+    activeKeyword.value = searchInput.value.trim()
+    syncQuery()
+  }, SEARCH_DEBOUNCE_MS)
+}
 
 /**
  * 알아볼 수 없는 값은 URL에서도 정리한다. 화면만 기본값으로 떨어뜨리고 주소를 두면
@@ -77,10 +110,13 @@ function syncQuery() {
   else next.state = activeState.value
   if (activeCategory.value === '') delete next.cat
   else next.cat = activeCategory.value
+  if (activeKeyword.value === '') delete next.q
+  else next.q = activeKeyword.value
 
   const same =
     next.state === (route.query.state as string | undefined) &&
-    next.cat === (route.query.cat as string | undefined)
+    next.cat === (route.query.cat as string | undefined) &&
+    next.q === (route.query.q as string | undefined)
   if (same) return
   void router.replace({ query: next })
 }
@@ -97,14 +133,21 @@ function selectCategory(code: string) {
 
 // 쿼리 → 화면. 뒤로가기·직접 진입이 여기로 들어온다. 진입 시점의 정규화도 겸한다.
 watch(
-  () => [route.query.state, route.query.cat],
+  () => [route.query.state, route.query.cat, route.query.q],
   () => {
     activeState.value = readStateFromQuery()
     activeCategory.value = readCategoryFromQuery()
+    // 뒤로가기로 검색어가 바뀌는 중이라면 **입력 중이던 디바운스는 무효다.**
+    // 안 끊으면 방금 되돌린 주소를 옛 입력값이 다시 덮어쓴다.
+    cancelPendingSearch()
+    activeKeyword.value = readKeywordFromQuery()
+    searchInput.value = activeKeyword.value
     syncQuery()
   },
   { immediate: true },
 )
+
+onBeforeUnmount(cancelPendingSearch)
 
 // 목록이 늦게 도착하면 그때 `?cat=`을 다시 판정한다 (진입 시점에는 판정을 미뤄 뒀다)
 watch(
@@ -129,11 +172,12 @@ function reload() {
   void roomStore.loadRooms({
     status: AUCTION_STATUS_BY_ROOM_STATE[activeState.value],
     ...(categoryId === undefined ? {} : { categoryId }),
+    ...(activeKeyword.value === '' ? {} : { keyword: activeKeyword.value }),
   })
 }
 
-// 탭·칩이 바뀌면 곧 다시 조회한다. 진입 시점(`immediate`)의 첫 조회도 여기서 걸린다.
-watch([activeState, activeCategory], reload, { immediate: true })
+// 탭·칩·검색어가 바뀌면 곧 다시 조회한다. 진입 시점(`immediate`)의 첫 조회도 여기서 걸린다.
+watch([activeState, activeCategory, activeKeyword], reload, { immediate: true })
 
 // 카테고리 목록이 늦게 오면 `?cat=`으로 들어온 칩의 `categoryId`를 그때서야 알 수 있다.
 // 위 watch는 코드 문자열이 그대로라 안 돈다 — 여기서 한 번 더 건다.
@@ -212,7 +256,7 @@ function openRoom(room: AuctionRoomSummary) {
   <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
   <main class="bg-cream min-h-[calc(100dvh-var(--header-h))]">
     <div class="mx-auto max-w-7xl px-6 py-10">
-      <!-- 헤더 + 검색바 (검색은 UI만, 동작 미구현) -->
+      <!-- 헤더 + 검색바 -->
       <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div class="text-dim flex items-center gap-2 text-[13px]">
@@ -238,9 +282,13 @@ function openRoom(room: AuctionRoomSummary) {
             <path d="M21 21l-4.5-4.5" />
           </svg>
           <input
+            v-model="searchInput"
+            type="search"
             class="text-ink placeholder:text-faint w-full min-w-0 bg-transparent text-[13.5px] outline-none"
             placeholder="상품·카테고리 검색"
             aria-label="방송 검색"
+            @input="onSearchInput"
+            @search="onSearchInput"
           />
         </div>
       </div>
