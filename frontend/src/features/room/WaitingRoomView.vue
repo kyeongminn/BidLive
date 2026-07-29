@@ -281,9 +281,10 @@ onUnmounted(() => {
   subscription?.unsubscribe()
   subscription = null
 
-  // 이 화면이 소유하던 방을 캡처해 둔다 — 지연 $reset()이 실행될 때 스토어가 아직 이 방인지 확인해,
-  // A→B 방 전환에서 A의 지연 $reset()이 B의 joinRoom() 뒤에 도착해 B를 지우는 경합을 막는다(S15P11A704-347).
-  const leaving = live.roomId
+  // 이 화면의 **입장**을 캡처해 둔다 — 지연 $reset()이 실행될 때 그 입장이 아직 살아 있는지 확인해,
+  // A→B 전환에서 A의 지연 $reset()이 B의 joinRoom() 뒤에 도착해 B를 지우는 경합을 막는다(S15P11A704-347).
+  // 방 번호가 아니라 입장 번호인 이유: 같은 방을 다시 여는 경로에서는 roomId가 같아 대조가 통과한다(S15P11A704-367).
+  const leaving = live.roomSession
 
   if (!isMockApi()) {
     // 실 모드: 전환·이탈 어느 경로든 이 화면이 연 STOMP 연결을 직접 닫는다 — 연결을 라이브와 나눠 갖지 않아
@@ -292,7 +293,7 @@ onUnmounted(() => {
     if (transitioning.value) void live.disconnect()
     else
       void live.disconnect().then(() => {
-        if (leaving === live.roomId) live.$reset()
+        if (leaving === live.roomSession) live.$reset()
       })
     return
   }

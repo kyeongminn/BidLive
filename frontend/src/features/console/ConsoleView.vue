@@ -316,12 +316,15 @@ onUnmounted(() => {
   // `LiveView`(355)·`WaitingRoomView`(347)와 같은 모양이다 (S15P11A704-367).
   //
   // 예전에는 여기만 `$reset()`을 동기로 먼저 불렀다. 프라미스 뒤에 붙이면 그사이 마운트된
-  // 다음 화면의 상태를 뒤늦게 지운다는 이유였는데, 그건 **아래 방 캡처 가드가 막는 문제**다 —
-  // 두 화면이 이미 그렇게 풀었고 콘솔만 우회로 남아 있었다.
-  const leaving = live.roomId
+  // 다음 화면의 상태를 뒤늦게 지운다는 이유였는데, 아래 **입장 캡처 가드**가 그걸 막는다.
+  //
+  // ⚠️ `roomId` 대조로는 부족하다 — 이 화면의 「라이브로 이동」이 **같은 방** 라이브로 가서
+  //    번호가 같다. 그래서 입장 일련번호(`roomSession`)를 본다 (S15P11A704-367).
+  const leaving = live.roomSession
   void live.disconnect().then(() => {
-    // 지연 `$reset()`이 다음 방의 `joinRoom()` 뒤에 도착해 그 방을 지우는 경합을 막는다(S15P11A704-347).
-    if (leaving !== live.roomId) return
+    // 다음 화면이 이미 입장했으면(같은 방이어도) 건드리지 않는다. 그쪽 `connect()`가
+    // `joinRoom()`에서 이미 초기화했으므로 여기서 또 지울 이유도 없다.
+    if (leaving !== live.roomSession) return
     live.$reset()
   })
 })

@@ -483,3 +483,46 @@ describe('useLiveStore 연결 세대 가드 (S15P11A704-329)', () => {
     expect(store.connectionStatus).toBe('closed')
   })
 })
+
+// 방 입장 일련번호 (S15P11A704-367).
+//
+// 세 화면(Live·Waiting·Console)이 언마운트 정리에서 「내가 열었던 입장이 아직 살아 있나」를 묻는다.
+// 예전엔 `roomId`로 물었는데, **같은 방을 다시 여는 경로**에서는 번호가 같아 대조가 통과했다 —
+// 콘솔의 「라이브로 이동」이 실제로 그 경로고, 그때 지연 `$reset()`이 라이브가 방금 세운 상태를 지웠다.
+describe('useLiveStore 방 입장 일련번호 (S15P11A704-367)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+
+  it('같은 방을 다시 열어도 입장 번호가 달라진다 — roomId로는 구분되지 않는 자리다', () => {
+    const store = useLiveStore()
+
+    store.joinRoom(7)
+    const first = store.roomSession
+    store.joinRoom(7) // 콘솔 → 같은 방 라이브
+
+    expect(store.roomId).toBe(7) // 방 번호는 그대로라 대조가 통과해 버린다
+    expect(store.roomSession).not.toBe(first) // 입장 번호는 달라진다
+  })
+
+  it('입장 번호는 되돌아가지 않는다 — 이전 화면의 캡처와 절대 다시 같아지지 않게', () => {
+    const store = useLiveStore()
+
+    store.joinRoom(1)
+    const first = store.roomSession
+    store.joinRoom(2)
+    store.joinRoom(1) // 원래 방으로 되돌아와도
+
+    expect(store.roomSession).toBeGreaterThan(first)
+  })
+
+  it('$reset()은 입장 번호를 0으로 되돌린다 — 아무도 들고 있지 않은 값이라 정리가 안전하다', () => {
+    const store = useLiveStore()
+    store.joinRoom(7)
+
+    store.$reset()
+
+    expect(store.roomSession).toBe(0)
+  })
+})
