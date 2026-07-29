@@ -62,13 +62,21 @@ export function useQuestionQueue(
   /**
    * 조회 세대. 재연결 재시드(`load`)와 「더 보기」(`loadMore`)가 겹치면 **늦게 도착한 쪽이 커서를 덮는다** —
    * 재시드가 세운 커서를 낡은 응답이 덮으면, 방금 받은 목록에 남은 게 있는데도 「더 보기」가 사라진다.
-   * 번호를 둘이 공유해 나중에 시작한 쪽만 쓰게 한다 (S15P11A704-329·367과 같은 관용구).
+   *
+   * ⚠️ **번호를 올리는 것은 `load`뿐이다. 둘의 손실이 대칭이 아니다.**
+   * 「더 보기」가 취소되면 한 페이지를 잃고 버튼을 다시 누르면 끝이지만, 재시드가 취소되면
+   * **끊긴 동안 들어온 질문 전량**을 잃고 다음 재연결까지 복구 지점이 없다 — 이 티켓이 막으려던
+   * 「답변 안 한 질문이 큐에 안 보임」과 같은 증상이다. 그래서 `loadMore`는 번호를 읽기만 한다.
    */
   let seq = 0
+
+  /** 재시드가 도는 중인가 — 그동안 「더 보기」를 아예 안 내보낸다(아래 `loadMore` 주석) */
+  const loading = ref(false)
 
   /** 진입·재시드 — 첫 페이지부터 상한까지 다시 받는다 */
   async function load(): Promise<void> {
     const mine = ++seq
+    loading.value = true
     error.value = null
     try {
       const items: QuestionQueueItem[] = []
@@ -97,14 +105,24 @@ export function useQuestionQueue(
         return
       }
       error.value = apiError.message
+    } finally {
+      // 더 새로운 재시드가 이미 돌고 있으면 그쪽이 주인이다 — 여기서 풀면 그 사이 「더 보기」가 끼어든다.
+      if (mine === seq) loading.value = false
     }
   }
 
-  /** 상한 뒤로 남은 질문을 한 페이지씩 이어 받는다 */
+  /**
+   * 상한 뒤로 남은 질문을 한 페이지씩 이어 받는다.
+   *
+   * **재시드가 도는 동안에는 아예 안 나간다.** 번호를 올려 재시드를 취소시키는 것보다
+   * 클릭 한 번을 무시하는 쪽이 싸다 — 재시드가 끝나면 커서와 `hasMore`가 갱신되고 버튼은 그대로라
+   * 다시 누르면 된다. 잃는 게 없다.
+   */
   async function loadMore(): Promise<void> {
     const from = cursor.value
-    if (from === null || loadingMore.value) return
-    const mine = ++seq
+    if (from === null || loadingMore.value || loading.value) return
+    // 읽기만 한다 — 올리면 이 클릭이 재시드를 죽인다(위 `seq` 주석).
+    const mine = seq
     loadingMore.value = true
     error.value = null
     lastAppended.value = 0

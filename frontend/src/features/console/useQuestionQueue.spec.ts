@@ -175,3 +175,48 @@ describe('useQuestionQueue 재시드와 겹칠 때', () => {
     expect(api.loadingMore.value).toBe(false)
   })
 })
+
+// 세대 번호를 **대칭으로** 공유하면 이번엔 「더 보기」가 재시드를 죽인다 (!175 리뷰 2차).
+// 둘의 손실이 다르다 — 「더 보기」가 취소되면 한 페이지를 잃고 다시 누르면 끝이지만,
+// 재시드가 취소되면 끊긴 동안 들어온 질문 전량을 잃고 다음 재연결까지 복구 지점이 없다.
+describe('useQuestionQueue 재시드가 먼저 돌고 있을 때', () => {
+  it('그동안 누른 「더 보기」는 요청조차 안 나간다 — 재시드를 죽이지 않는다', async () => {
+    let releaseSeed: (value: Page) => void = () => {}
+    script(
+      ...fillerPages(),
+      page(['a'], 'c1'), // 1차 시드 완료 — 커서가 서야 「더 보기」가 시도라도 한다
+      () => new Promise<Page>((resolve) => (releaseSeed = resolve)), // 재시드 1페이지에서 붙잡는다
+      page(['a', 'b'], null), // 재시드 2페이지
+    )
+    const { api, sink } = setup()
+    await api.load()
+    expect(api.hasMore.value).toBe(true)
+
+    const reseeding = api.load() // 재연결 재시드 시작 (1페이지 응답을 붙잡아 둔 상태)
+    const callsBefore = getQueue.mock.calls.length
+
+    await api.loadMore() // 그 와중에 클릭
+
+    // 나가지 않았다. 나갔다면 재시드 2페이지 자리를 가로채고, 재시드는 세대에 밀려 죽는다.
+    expect(getQueue.mock.calls.length).toBe(callsBefore)
+
+    releaseSeed(page([], 'f0'))
+    await reseeding
+
+    // 재시드가 완주했다. (최종 목록은 두 경로가 같아져서 판별은 위 호출 수가 진다 —
+    //  「더 보기」가 가로챈 경우에도 같은 항목이 붙기 때문이다.)
+    expect(ids(sink)).toEqual(['a', 'b'])
+    expect(api.hasMore.value).toBe(false)
+  })
+
+  it('재시드가 끝난 뒤의 「더 보기」는 정상이다 — 클릭이 영구히 막히지 않는다', async () => {
+    script(...fillerPages(), page(['a'], 'c1'), page(['b'], null))
+    const { api, sink } = setup()
+    await api.load()
+
+    await api.loadMore()
+
+    expect(ids(sink)).toEqual(['a', 'b'])
+    expect(api.hasMore.value).toBe(false)
+  })
+})
