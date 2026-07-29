@@ -23,6 +23,14 @@ vi.mock('vue-router', async () => {
 
 const RouterLinkStub = { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' }
 
+// 시연 트리거(453)는 isMockApi() 게이트 뒤에 있다. 기본은 목 모드(테스트 환경 기본값)이고,
+// 실 모드 누출을 보는 테스트에서만 뒤집는다 — setup에서 한 번 읽으므로 mount 전에 세워야 한다.
+const { mockApiFlag } = vi.hoisted(() => ({ mockApiFlag: { value: true } }))
+vi.mock('@/shared/api/mock', async () => {
+  const actual = await vi.importActual<typeof import('@/shared/api/mock')>('@/shared/api/mock')
+  return { ...actual, isMockApi: () => mockApiFlag.value }
+})
+
 function member(): MemberProfile {
   return { id: 25, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null }
 }
@@ -134,6 +142,7 @@ beforeEach(() => {
   useAuthStore().user = member()
 })
 afterEach(() => {
+  mockApiFlag.value = true
   currentPath.value = '/rooms/1/live'
   restoreOffsets?.()
   vi.unstubAllGlobals()
@@ -653,21 +662,24 @@ describe('ChatPanel — 연결 상태 표시 (S15P11A704-425)', () => {
     expect(wrapper.text()).toContain('실시간 연결 중이에요')
   })
 
+  // 배너 문구로 좁혀 본다 — 전체 텍스트에서 '연결'을 찾으면 시연 버튼 라벨(453)까지 걸린다.
+  const noBanner = (wrapper: VueWrapper) => {
+    expect(wrapper.text()).not.toContain('연결이 끊겼어요')
+    expect(wrapper.text()).not.toContain('실시간 연결 중이에요')
+  }
+
   it('연결되면 안내를 띄우지 않는다', async () => {
-    const wrapper = await mountWith('connected')
-    expect(wrapper.text()).not.toContain('연결')
+    noBanner(await mountWith('connected'))
   })
 
   // 목 모드 대기방은 자체 드라이버로 돌아 connectionStatus가 계속 'idle'이다(connectWaitingRoom 미호출).
   // 여기에 배너가 뜨면 정상 화면에 상시 경고가 붙는다 — 이 티켓이 만들 수 있었던 최악의 회귀다.
   it('연결을 시작하지 않은 상태(idle)엔 배너를 띄우지 않는다 — 목 대기방 상시 경고 방지', async () => {
-    const wrapper = await mountWith('idle')
-    expect(wrapper.text()).not.toContain('연결')
+    noBanner(await mountWith('idle'))
   })
 
   it('의도적으로 끊은 상태(closed)엔 띄우지 않는다 — 퇴장은 사고가 아니다', async () => {
-    const wrapper = await mountWith('closed')
-    expect(wrapper.text()).not.toContain('연결')
+    noBanner(await mountWith('closed'))
   })
 })
 
@@ -793,5 +805,73 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
 
     expect(region(wrapper).text()).toContain('전송되지 않았어요')
     expect(region(wrapper).text()).toContain('다시 시도')
+  })
+})
+
+// 목 모드 시연·검증 트리거 (S15P11A704-453).
+// 목 드라이버가 검열 경고·전송 실패·재연결을 쏘지 않아 447(스크린리더 실측)의 셋을 띄울 방법이 없었다.
+// 실 모드에 새면 안 되는 코드라 게이트가 이 describe의 핵심이다.
+describe('ChatPanel — 목 시연 트리거 (S15P11A704-453)', () => {
+  const btn = (wrapper: VueWrapper, label: string) =>
+    wrapper.findAll('button').find((b) => b.text() === label)
+
+  const mounted = async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    return { live, wrapper }
+  }
+
+  it('검열 경고를 띄운다 — 428의 다중 라인·닫기도 함께 확인되는 긴 문구', async () => {
+    const { wrapper } = await mounted()
+    await btn(wrapper, '검열 경고')!.trigger('click')
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('외부 메신저로 거래를 유도하는')
+    expect(wrapper.find('[aria-label="검열 경고 닫기"]').exists()).toBe(true)
+  })
+
+  it('전송 실패 행을 만든다 — 표식과 재시도·닫기 경로가 함께 뜬다', async () => {
+    const { live, wrapper } = await mounted()
+    await btn(wrapper, '전송 실패')!.trigger('click')
+    await flushPromises()
+
+    expect(live.chat.some((m) => m.failed === true)).toBe(true)
+    expect(wrapper.text()).toContain('전송 실패')
+    expect(btn(wrapper, '다시 시도')).toBeTruthy()
+  })
+
+  it('재연결 상태를 토글한다 — 끊김 안내와 복구를 모두 들어봐야 순서를 본다', async () => {
+    const { live, wrapper } = await mounted()
+
+    await btn(wrapper, '재연결')!.trigger('click')
+    expect(live.connectionStatus).toBe('reconnecting')
+    expect(wrapper.text()).toContain('연결이 끊겼어요')
+
+    await btn(wrapper, '재연결')!.trigger('click')
+    expect(live.connectionStatus).toBe('connected')
+  })
+
+  it('같은 메시지를 연속 두 건 넣는다 — 통지 리전 텍스트가 동일해지는 경우', async () => {
+    const { live, wrapper } = await mounted()
+    await btn(wrapper, '같은 메시지 2연속')!.trigger('click')
+    await flushPromises()
+
+    const same = live.chat.filter((m) => m.text === '이거 실물 상태 어때요?')
+    expect(same).toHaveLength(2)
+    // messageId가 달라야 handleChatMessage의 중복 제거에 걸리지 않는다
+    expect(same[0].id).not.toBe(same[1].id)
+  })
+
+  it('실 모드에선 트리거가 아예 없다 — 시연 코드가 새면 안 된다', async () => {
+    setAnchorSupport(false)
+    mockApiFlag.value = false
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('시연')
+    for (const label of ['검열 경고', '전송 실패', '재연결', '같은 메시지 2연속']) {
+      expect(btn(wrapper, label)).toBeUndefined()
+    }
   })
 })

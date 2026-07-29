@@ -7,6 +7,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
+import { isMockApi } from '@/shared/api/mock'
+import { dispatchChatTopic } from '@/features/live/socket/handlers'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
@@ -376,6 +378,53 @@ function onEnterKey(e: KeyboardEvent) {
   e.preventDefault()
   send()
 }
+
+// ── 시연·검증 트리거 (목 모드 전용, S15P11A704-453) ───────────────────────────────
+//
+// 목 드라이버는 검열 경고·전송 실패·재연결을 쏘지 않는다. 그래서 447(스크린리더 실측)의 검증 대상 중
+// 셋을 띄울 방법이 없었고, 실연동 체크리스트 §8(검열·뮤트·실패 표시)도 서버가 뜰 때까지 확인 불가였다.
+//
+// LiveView의 `?reveal=`·WaitingRoomView의 시연 컨트롤과 같은 성격이다 — 실 모드에는 나오지 않는다.
+// ChatPanel에 둔 이유: 라이브·대기방이 이 패널을 공용하므로 한 곳이면 두 화면이 함께 커버된다.
+const showDemo = isMockApi()
+
+function demoModerationWarning() {
+  // 긴 문구로 세운다 — 428의 다중 라인 렌더와 닫기 버튼도 같이 확인된다.
+  live.moderationWarning = {
+    id: Date.now(),
+    reason: 'OFF_PLATFORM_TRADE',
+    message: '외부 메신저로 거래를 유도하는 내용이 감지되었어요. 반복되면 채팅이 제한될 수 있어요.',
+    messageId: null,
+  }
+}
+
+function demoSendFailure() {
+  live.sendChat('전송 실패 시연 메시지')
+  const mine = [...live.chat].reverse().find((m) => m.clientMessageId !== null && !m.failed)
+  if (mine?.clientMessageId) live.markChatFailed(mine.clientMessageId)
+}
+
+function demoReconnecting() {
+  // 토글 — 끊김 안내를 띄운 뒤 복구까지 들어봐야 리전 순서를 볼 수 있다.
+  live.connectionStatus = live.connectionStatus === 'reconnecting' ? 'connected' : 'reconnecting'
+}
+
+function demoDuplicateMessage() {
+  // 같은 닉네임·내용을 연속 두 번 — 통지 리전의 텍스트가 동일해지는 경우다(447 항목 1).
+  // messageId만 다르게 해야 handleChatMessage가 중복으로 걸러내지 않는다.
+  const base = {
+    memberId: 99,
+    nickname: '서연',
+    content: '이거 실물 상태 어때요?',
+    isQuestion: false,
+  }
+  for (const suffix of ['a', 'b']) {
+    dispatchChatTopic(live, {
+      type: 'CHAT_MESSAGE',
+      data: { ...base, messageId: `demo-dup-${Date.now()}-${suffix}`, clientMessageId: null },
+    })
+  }
+}
 </script>
 
 <template>
@@ -671,6 +720,44 @@ function onEnterKey(e: KeyboardEvent) {
           질문 — 체크하면 판매자가 모아서 확인해요
         </label>
       </template>
+
+      <!-- 시연·검증 트리거 (목 모드 전용, S15P11A704-453) — 목이 쏘지 않는 통지를 손으로 띄운다.
+           실 모드에는 나오지 않는다. WaitingRoomView의 시연 컨트롤과 같은 톤(중립·작은 텍스트 버튼). -->
+      <div
+        v-if="showDemo"
+        class="border-line mt-2.5 flex flex-wrap items-center gap-1 border-t pt-2"
+      >
+        <span class="text-faint pr-1 text-[10.5px]">시연</span>
+        <button
+          type="button"
+          class="text-dim hover:bg-cream rounded-full px-2 py-1 text-[11px] font-medium transition motion-reduce:transition-none"
+          @click="demoModerationWarning"
+        >
+          검열 경고
+        </button>
+        <button
+          type="button"
+          class="text-dim hover:bg-cream rounded-full px-2 py-1 text-[11px] font-medium transition motion-reduce:transition-none"
+          @click="demoSendFailure"
+        >
+          전송 실패
+        </button>
+        <button
+          type="button"
+          class="text-dim hover:bg-cream rounded-full px-2 py-1 text-[11px] font-medium transition motion-reduce:transition-none"
+          :aria-pressed="live.connectionStatus === 'reconnecting'"
+          @click="demoReconnecting"
+        >
+          재연결
+        </button>
+        <button
+          type="button"
+          class="text-dim hover:bg-cream rounded-full px-2 py-1 text-[11px] font-medium transition motion-reduce:transition-none"
+          @click="demoDuplicateMessage"
+        >
+          같은 메시지 2연속
+        </button>
+      </div>
     </div>
   </div>
 </template>
