@@ -600,8 +600,10 @@ describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', (
 // 실패 표식 강화 (S15P11A704-424). 이전 표식은 text-dim 10px 인라인이라 "주의를 끈다"는 주석 의도와
 // 실제 렌더가 어긋났다 — 빠르게 흐르는 라이브 채팅에서 내 메시지가 안 나갔다는 걸 놓친다.
 describe('ChatPanel — 전송 실패 표식 강화 (S15P11A704-424)', () => {
+  // 422에서 통지를 상주 sr-only 리전으로 모으면서 이 표식의 role="status"를 뗐다(중복 낭독 방지) —
+  // 표식은 시각 사용자용 인라인 요소라 텍스트로 찾는다.
   const failedMarker = (wrapper: VueWrapper) =>
-    wrapper.findAll('[role="status"]').find((el) => el.text().includes('전송 실패'))
+    wrapper.findAll('span').find((el) => el.text().trim() === '전송 실패')
 
   it('실패 표식에 경고 아이콘이 붙는다 — 색 없이 대비를 만든다(레드=기능색 배제)', async () => {
     setAnchorSupport(false)
@@ -666,5 +668,88 @@ describe('ChatPanel — 연결 상태 표시 (S15P11A704-425)', () => {
   it('의도적으로 끊은 상태(closed)엔 띄우지 않는다 — 퇴장은 사고가 아니다', async () => {
     const wrapper = await mountWith('closed')
     expect(wrapper.text()).not.toContain('연결')
+  })
+})
+
+// 스크린리더 통지 (S15P11A704-422).
+// 목록에 role도 라이브 리전도 없어 새 채팅을 전혀 통지하지 않았다. 통지를 상주 sr-only 리전 하나로 모으고,
+// 꼬리 추가만 대상으로 한다 — 과거 조회 prepend까지 낭독되면 고치려던 소음보다 커진다.
+describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
+  const region = (wrapper: VueWrapper) => wrapper.get('.sr-only[aria-live="polite"]')
+
+  const mounted = async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('a')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    return { live, wrapper }
+  }
+
+  it('통지 리전은 내용이 없어도 DOM에 상주한다 — 삽입 시 낭독을 놓치지 않게', async () => {
+    const { wrapper } = await mounted()
+    // find로 본다 — 상주 여부가 이 테스트의 대상이라 없으면 throw가 아니라 false로 드러나야 한다
+    expect(wrapper.find('.sr-only[aria-live="polite"]').exists()).toBe(true)
+    expect(region(wrapper).text()).toBe('')
+  })
+
+  it('메시지 목록은 role="log"이고 암시 라이브는 꺼 둔다 — prepend 낭독 방지', async () => {
+    const { wrapper } = await mounted()
+    const list = wrapper.get('[role="log"]')
+    expect(list.attributes('aria-live')).toBe('off')
+  })
+
+  it('꼬리에 붙은 새 메시지를 발신자와 함께 통지한다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [msg('a'), { ...msg('b'), nickname: '준호', text: '안녕하세요' }]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toBe('준호: 안녕하세요')
+  })
+
+  it('한 프레임에 여러 건이 들어오면 건수와 마지막만 통지한다 — 전부 읽으면 다음 묶음이 온다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [msg('a'), msg('b'), { ...msg('c'), nickname: '서연', text: '마지막' }]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toBe('새 메시지 2개. 마지막 서연: 마지막')
+  })
+
+  it('과거 조회 prepend는 새 메시지로 통지하지 않는다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [{ ...msg('old1'), older: true }, { ...msg('old2'), older: true }, msg('a')]
+    await flushPromises()
+
+    expect(region(wrapper).text()).not.toContain('새 메시지')
+  })
+
+  it('과거 조회는 시작과 끝을 알린다 — 꼬리 통지 대상이 아니어서 침묵하지 않게', async () => {
+    const { live, wrapper } = await mounted()
+
+    live.chatLoadingOlder = true
+    await flushPromises()
+    expect(region(wrapper).text()).toBe('이전 메시지 불러오는 중')
+
+    live.chatHasMore = false
+    live.chatLoadingOlder = false
+    await flushPromises()
+    expect(region(wrapper).text()).toBe('이전 메시지를 모두 불러왔어요')
+  })
+
+  it('연결 상태 변화를 통지한다 — 시각 배너는 v-if라 통지를 못 맡는다', async () => {
+    const { live, wrapper } = await mounted()
+    live.connectionStatus = 'reconnecting'
+    await flushPromises()
+
+    expect(region(wrapper).text()).toContain('연결이 끊겼어요')
+  })
+
+  it('전송 실패가 새로 생기면 조치 가능함을 함께 통지한다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [{ ...msg('a'), failed: true }]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toContain('전송되지 않았어요')
+    expect(region(wrapper).text()).toContain('다시 시도')
   })
 })

@@ -88,6 +88,22 @@ const emptyText = computed(() =>
 )
 
 /**
+ * 스크린리더 통지 리전 (S15P11A704-422).
+ *
+ * 라이브 채팅에 들어오는 새 메시지를 비시각 사용자가 전혀 알 수 없었다 — 목록에 role도 라이브 리전도 없었다.
+ *
+ * 목록 자체에 {{aria-live}}를 걸지 않고 **전용 리전 하나로 모은 이유**가 둘이다.
+ *  1. {{aria-relevant="additions"}}는 꼬리 추가와 앞단 추가를 구분하지 못한다. 과거 조회(379)가 한 번에 20건을
+ *     prepend하므로, 목록에 라이브를 걸면 사용자가 위로 스크롤한 순간 옛 메시지 20건이 낭독된다 — 고치려던
+ *     소음보다 더 크다. 이 패널은 이미 꼬리 추가만 세는 수단(appendedRowCount)을 갖고 있어 그걸 쓴다.
+ *  2. {{v-if}}로 나타나는 {{role="status"}} 요소는 내용과 함께 삽입되면 낭독을 건너뛰는 리더가 있다(MR !148 리뷰).
+ *     상주하는 리전에 텍스트만 갈아 끼우면 그 문제가 없다. 연결 안내·전송 실패도 여기로 모은다.
+ *
+ * {{role="alert"}}인 검열 경고는 그대로 둔다 — alert은 삽입 시 낭독이 규격에 포함된 역할이라 같은 문제가 없다.
+ */
+const srAnnouncement = ref('')
+
+/**
  * 실시간 연결 상태 안내 (S15P11A704-425).
  *
  * 스토어에 connectionStatus가 있었는데 템플릿 어디에도 렌더되지 않아, 소켓이 끊겨 채팅·입찰 건수·타이머
@@ -106,6 +122,31 @@ const connectionNote = computed(() => {
   if (live.connectionStatus === 'reconnecting') return '연결이 끊겼어요 — 다시 연결 중이에요'
   if (live.connectionStatus === 'connecting') return '실시간 연결 중이에요'
   return null
+})
+// 시각 요소는 v-if로 나타나므로 통지는 상주 리전이 맡는다(S15P11A704-422). 값이 사라질 때(연결 복구)는
+// 리전을 비우지 않는다 — 직전 안내를 지우려고 빈 문자열을 넣으면 리더가 그것도 변경으로 읽을 수 있다.
+watch(connectionNote, (note) => {
+  if (note) srAnnouncement.value = note
+})
+
+// 과거 조회 진행·완료 통지(S15P11A704-422). 새 메시지 통지가 꼬리 추가만 대상이라 prepend는 조용한데,
+// 그러면 위로 스크롤해 불러온 사실 자체를 비시각 사용자가 알 수 없다 — 시작과 끝을 여기서 알린다.
+watch(
+  () => live.chatLoadingOlder,
+  (loading, before) => {
+    if (loading) srAnnouncement.value = '이전 메시지 불러오는 중'
+    else if (before)
+      srAnnouncement.value = live.chatHasMore
+        ? '이전 메시지를 불러왔어요'
+        : '이전 메시지를 모두 불러왔어요'
+  },
+)
+
+// 전송 실패가 새로 생기면 알린다(S15P11A704-422). 행마다 role="status"를 두는 대신 여기서 한 번 알린다 —
+// 실패는 재시도·닫기 조치가 필요한 상태라 통지 가치가 있고, 인라인 표식은 시각 사용자용으로 남는다.
+const failedCount = computed(() => messages.value.filter((m) => m.failed === true).length)
+watch(failedCount, (now, before) => {
+  if (now > before) srAnnouncement.value = '보낸 메시지가 전송되지 않았어요. 다시 시도할 수 있어요.'
 })
 
 const draft = ref('')
@@ -240,7 +281,21 @@ watch(messages, async (next, prev) => {
     if (prependedCount > 0) el.scrollTop += measurePrependedPx(el, prependedCount)
     if (appended > 0) unreadCount.value += appended
   }
+  // 꼬리에 붙은 것만 통지한다(S15P11A704-422) — 과거 조회 prepend·에코 승격은 appended가 0이라 조용하다.
+  if (appended > 0) announceAppended(appended, next)
 })
+
+/**
+ * 새 메시지 통지 문구 (S15P11A704-422). 한 건이면 그대로 읽고, 여러 건이 한 프레임에 들어오면 건수 + 마지막만
+ * 읽는다 — 전부 읽으면 라이브 채팅에선 낭독이 끝나기 전에 다음 묶음이 온다.
+ */
+function announceAppended(count: number, rows: ChatMessage[]): void {
+  const last = rows[rows.length - 1]
+  if (!last) return
+  const who = last.nickname ?? '탈퇴한 사용자'
+  const body = `${who}: ${last.text}`
+  srAnnouncement.value = count === 1 ? body : `새 메시지 ${count}개. 마지막 ${body}`
+}
 
 // 상단 근처에 닿으면 이전 메시지를 불러온다(과거 조회, S15P11A704-379). 중복은 store가 loadingOlder로 막는다.
 const LOAD_OLDER_THRESHOLD_PX = 80
@@ -395,13 +450,19 @@ function onEnterKey(e: KeyboardEvent) {
       <div
         v-if="live.chatLoadingOlder"
         class="bg-ink text-surface absolute top-2 left-1/2 z-[1] -translate-x-1/2 rounded-full px-3 py-1 text-[11px] shadow-md backdrop-blur-sm"
-        role="status"
       >
         이전 메시지 불러오는 중…
       </div>
+      <!-- 스크린리더 통지 리전 (S15P11A704-422) — 화면에서 보이지 않고 항상 DOM에 남는다.
+           내용을 갈아 끼우는 방식이라 v-if 삽입으로 낭독을 놓치는 문제가 없다(MR !148 리뷰). -->
+      <p class="sr-only" role="status" aria-live="polite">{{ srAnnouncement }}</p>
+      <!-- role="log"은 채팅 로그의 의미를 준다(탐색에 쓰인다). 다만 log의 암시 aria-live(polite)는 끈다 —
+           그대로 두면 과거 조회 prepend 20건까지 낭독된다. 새 메시지 통지는 위 리전이 꼬리 추가만 골라 맡는다. -->
       <div
         ref="listEl"
         class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3"
+        role="log"
+        aria-live="off"
         @scroll="onScroll"
       >
         <!-- 과거 조회 끝(S15P11A704-379) — 맨 위에 도달했고 더 없을 때. 인라인이라 스크롤백 최상단에 정적으로 뜬다. -->
@@ -457,7 +518,7 @@ function onEnterKey(e: KeyboardEvent) {
           <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[11.5px]">
             <!-- 표식을 키우고(10 → 11.5px) 굵게, 아이콘을 붙였다(S15P11A704-424). 이전엔 text-dim 10px라
                  "주의를 끈다"는 의도와 실제 렌더가 어긋났다. 색이 아니라 크기·굵기·아이콘으로 대비를 만든다. -->
-            <span class="text-ink inline-flex items-center gap-1 font-semibold" role="status">
+            <span class="text-ink inline-flex items-center gap-1 font-semibold">
               <svg
                 class="h-3 w-3 flex-none"
                 viewBox="0 0 24 24"
@@ -533,7 +594,6 @@ function onEnterKey(e: KeyboardEvent) {
       <p
         v-if="connectionNote"
         class="bg-line/40 text-dim mb-2.5 flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[12px]"
-        role="status"
       >
         <svg
           class="h-3.5 w-3.5 flex-none"
