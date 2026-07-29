@@ -316,9 +316,12 @@ function onEnterKey(e: KeyboardEvent) {
         <path d="M12 17h.01" />
       </svg>
       <span class="min-w-0 flex-1 leading-relaxed">{{ warningText }}</span>
+      <!-- p-1.5는 미관이 아니라 타깃 크기다 — 14px 아이콘 + 좌우 6px = 26×26으로 WCAG 2.5.8(AA) 최소 24를 넘긴다.
+           자동 소멸을 없앤 뒤로 이 버튼이 경고를 걷는 **유일한** 수단이고, 그동안 안내가 메시지 목록을 덮고
+           있어 못 맞히면 채팅을 못 읽는다. 더 줄이지 말 것(!142 리뷰 1). -->
       <button
         type="button"
-        class="text-on-dark-dim hover:text-on-dark -mr-1 flex-none rounded p-0.5 transition-colors motion-reduce:transition-none"
+        class="text-on-dark-dim hover:text-on-dark -mr-1 flex-none rounded p-1.5 transition-colors motion-reduce:transition-none"
         aria-label="검열 경고 닫기"
         @click="dismissWarning"
       >
