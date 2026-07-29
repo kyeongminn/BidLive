@@ -6,7 +6,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
-import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
+import { resolveQuestion } from '@/shared/api/questions'
 import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
 import { isMockApi } from '@/shared/api/mock'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
@@ -20,6 +20,7 @@ import { useRoomDelete } from '@/features/room/useRoomDelete'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
 import QuestionQueue from './QuestionQueue.vue'
+import { useQuestionQueue } from './useQuestionQueue'
 
 const route = useRoute()
 const router = useRouter()
@@ -212,45 +213,43 @@ const {
 // 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고, 조회는 PENDING만 돌려준다.
 // REST로 시드한 뒤 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다 — 단일 소스는 live.questions(S15P11A704-364).
 
-const questionError = ref<string | null>(null)
+const {
+  error: questionError,
+  loadingMore: questionsLoadingMore,
+  hasMore: hasMoreQuestions,
+  lastAppended: lastAppendedQuestions,
+  load: loadQuestions,
+  loadMore: loadMoreQuestions,
+} = useQuestionQueue(
+  () => auctionId.value,
+  live,
+  () => {
+    sellerRejectedByServer.value = true
+  },
+)
+
 /** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
 const resolvingQuestionIds = ref<string[]>([])
 
-// 커서 페이지 상한 — 20건씩 5페이지(100건).
-// ⚠️ 소켓 배선(-328/-364)이 이 상한을 걷어주지는 **않는다** — /questions는 신규 QUESTION_ADDED만 나르므로,
-//    시드 시점에 이미 100건을 넘겨 밀려 있던 과거 질문은 그대로 잘린 채 남는다(S15P11A704-371).
-const MAX_QUESTION_PAGES = 5
+/**
+ * 「더 보기」 결과를 스크린리더에 알린다 (S15P11A704-371).
+ * 버튼을 눌러도 붙은 항목이 화면 아래에 조용히 늘 뿐이라, 비시각 사용자에겐 아무 일도 안 난 것처럼 들린다.
+ * 총 건수를 함께 넣는 이유: 같은 건수가 연달아 붙으면 문구가 안 바뀌어 리더가 통지를 건너뛴다.
+ */
+const questionAnnouncement = ref('')
 
-async function loadQuestions() {
-  questionError.value = null
-  try {
-    const items: QuestionQueueItem[] = []
-    let cursor: string | null = null
-    for (let page = 0; page < MAX_QUESTION_PAGES; page += 1) {
-      const result = await getQuestionQueue(auctionId.value, cursor === null ? {} : { cursor })
-      items.push(...result.items)
-      if (!result.hasNext || result.nextCursor === null) break
-      cursor = result.nextCursor
-    }
-    // 스토어를 시드한다(단일 소스). 소켓이 이미 추가한 항목이 있으면 dedupe해 유지 — 시드가 델타를 덮지 않게.
-    const seeded = items.map((i) => ({
-      questionId: i.questionId,
-      nickname: i.nickname,
-      content: i.content,
-    }))
-    const seededIds = new Set(seeded.map((q) => q.questionId))
-    const socketOnly = live.questions.filter((q) => !seededIds.has(q.questionId))
-    live.questions = [...seeded, ...socketOnly]
-  } catch (error) {
-    const apiError = toApiError(error)
-    // 질문 큐는 호스트 전용이라 아니면 여기서 막힌다. 이제 진입 판정은 `isSeller`가 하고,
-    // 이건 서버가 화면 판정과 다르게 본 경우의 방어다.
-    if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_HOST)) {
-      sellerRejectedByServer.value = true
-      return
-    }
-    questionError.value = apiError.message
+async function onLoadMoreQuestions() {
+  await loadMoreQuestions()
+  if (questionError.value !== null) return
+  if (lastAppendedQuestions.value > 0) {
+    questionAnnouncement.value = `질문 ${lastAppendedQuestions.value}건을 더 불러왔어요 · 지금 ${live.questions.length}건`
+    return
   }
+  // 0건이어도 뜻이 둘이다. 뒤에 더 남았는데 그 페이지가 이미 다 들어와 있던 경우와,
+  // 정말 끝인 경우 — 전자에 「더 불러올 질문이 없어요」라고 하면 버튼이 그대로 있는 것과 모순된다.
+  questionAnnouncement.value = hasMoreQuestions.value
+    ? '새로 불러온 질문은 없어요'
+    : '더 불러올 질문이 없어요'
 }
 
 /**
@@ -452,7 +451,11 @@ onUnmounted(() => {
           <QuestionQueue
             :items="live.questions"
             :resolving-ids="resolvingQuestionIds"
+            :has-more="hasMoreQuestions"
+            :loading-more="questionsLoadingMore"
+            :announcement="questionAnnouncement"
             @answer="markAnswered"
+            @more="onLoadMoreQuestions"
           />
           <p v-if="questionError" class="text-red mt-2 text-[11.5px]" role="alert">
             {{ questionError }}

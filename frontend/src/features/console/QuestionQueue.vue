@@ -6,11 +6,19 @@ const props = defineProps<{
   items: { questionId: string; nickname: string; content: string }[]
   /** 답변 완료 요청이 나가 있는 questionId들 — 질문끼리 독립이라 여러 건이 동시에 처리될 수 있다 */
   resolvingIds?: string[]
+  /**
+   * 진입 시 받아 온 상한(100건) 뒤로 아직 남은 질문이 있는가 (S15P11A704-371).
+   * 개수는 모른다 — 「질문 큐 조회」가 `hasNext`만 주고 총계를 안 준다. 그래서 「N건 더」로 못 쓴다.
+   */
+  hasMore?: boolean
+  loadingMore?: boolean
+  /** 「더 보기」 결과를 스크린리더에 알릴 문구 — 화면에는 안 보인다 (S15P11A704-371) */
+  announcement?: string
 }>()
 
 const isResolving = (questionId: string) => props.resolvingIds?.includes(questionId) ?? false
 
-const emit = defineEmits<{ answer: [questionId: string] }>()
+const emit = defineEmits<{ answer: [questionId: string]; more: [] }>()
 </script>
 
 <template>
@@ -42,5 +50,26 @@ const emit = defineEmits<{ answer: [questionId: string] }>()
         </button>
       </li>
     </ul>
+
+    <!--
+      상한 뒤로 남은 질문이 있을 때만 나온다 (S15P11A704-371).
+      **개수를 안 쓰는 이유**: 「질문 큐 조회」가 `hasNext`만 주고 총계를 안 준다.
+      "N건 더"라고 쓰려면 숫자를 지어내야 하고, 큐 위쪽 카운트(`items.length`)와 어긋나 보인다.
+    -->
+    <!--
+      상주 리전이다 (S15P11A704-422의 교훈) — `v-if`로 나타나는 `role="status"`는 내용과 함께
+      삽입되면 낭독을 건너뛰는 리더가 있다. 여기서는 텍스트만 갈아 끼운다.
+    -->
+    <p class="sr-only" role="status">{{ announcement }}</p>
+
+    <button
+      v-if="hasMore"
+      type="button"
+      class="border-line text-dim hover:text-ink mt-2 w-full rounded-xl border py-2.5 text-[12px] transition disabled:opacity-45"
+      :disabled="loadingMore"
+      @click="emit('more')"
+    >
+      {{ loadingMore ? '불러오는 중…' : '남은 질문 더 보기' }}
+    </button>
   </div>
 </template>
