@@ -152,6 +152,37 @@ export const MAX_EXTENSIONS = 3
 // 목 모드(미주입)에선 null이라 sendChat은 낙관 반영만 한다(전송 대상 서버가 없으므로).
 let chatPublish: ((payload: ChatSendPayload) => void) | null = null
 
+/**
+ * 연결 세대 (S15P11A704-329).
+ *
+ * `connect`·`connectWaitingRoom`·`disconnect`는 셋 다 **동적 import를 await한 뒤에** 실제 정리·연결과
+ * 상태 쓰기를 한다. 그런데 라우터는 이전 화면의 `onUnmounted`가 끝나기를 기다리지 않는다 — 다음 화면이
+ * 먼저 마운트되는 경우가 있어서, **A의 꼬리가 B가 연결을 세운 뒤에 도착**할 수 있다.
+ *
+ * 그때 벌어지는 일이 둘이다.
+ *  ① A의 `connectionStatus = 'closed'`가 B의 `'connecting'`/`'connected'`를 덮는다.
+ *  ② 더 나쁜 쪽 — A의 `disconnectLiveSocket()`이 **B가 만든 연결을 끊는다.**
+ *     `liveSocket`의 `active`는 누가 만든 것인지 보지 않는다.
+ *
+ * 그래서 각 진입점이 시작할 때 번호를 하나 올리고, await를 건넌 뒤 **자기 번호가 아직 최신일 때만**
+ * 손을 댄다. `stores/room.ts`의 `requestSeq`·`stores/wallet.ts`의 `walletGeneration`과 같은 관용구다.
+ *
+ * 방 id로 대조하지 않는 이유: **같은 방을 다시 여는 경로**(콘솔 → 같은 방 라이브)에서 id가 같아 통과해
+ * 버린다. 번호에는 그 구멍이 없다.
+ *
+ * ⚠️ 이 가드가 서는 전제는 **떠나는 쪽이 먼저 번호를 받는다**는 것이다. Vue는 컴포넌트를 갈아 끼울 때
+ * 이전 것을 unmount한 뒤 새 것을 mount하고, 두 훅 모두 post-flush 큐에 그 순서로 들어간다 — 그래서
+ * `onUnmounted`의 `disconnect()`가 `onMounted`의 `connect()`보다 **먼저 호출**된다. 늦는 것은 호출이 아니라
+ * await 뒤의 꼬리이고, 그 꼬리를 막는 것이 이 번호다.
+ *
+ * 만약 반대 순서로 부르는 호출부가 생기면(다음 화면을 먼저 연결하고 이전 화면을 나중에 정리)
+ * **번호만으로는 못 막는다.** 이 가드는 await **뒤**만 지키는데, `disconnect()`의 앞부분은 동기라
+ * `chatPublish = null`이 그대로 실행돼 **다음 화면의 전송 함수를 지운다.** 증상은 "채팅이 안 나감"이고,
+ * 소켓은 멀쩡히 붙어 있어서 원인을 찾기 어렵다. 지금은 그 순서로 부르는 곳이 없다.
+ * 생기면 번호가 아니라 호출부가 자기 연결을 식별할 수단이 필요하다.
+ */
+let connectionGeneration = 0
+
 // 목 모드에서 connect()가 돌린 목 라이브 피드의 정지 함수. disconnect()가 호출해 타이머를 정리한다.
 let stopMockFeed: (() => void) | null = null
 // 목 모드 전용 — 내 입찰을 집계에 즉시 반영하는 진입점(bumpMyBid). 실 모드는 서버 BID_ACCEPTED가 담당해 null.
@@ -301,6 +332,7 @@ export const useLiveStore = defineStore('live', {
      * (화면이 목 드라이버 대신 이 액션을 호출하도록 바꾸는 것은 FE1 LiveView 전환, S15P11A704-299.)
      */
     async connect(roomId: number): Promise<void> {
+      const generation = ++connectionGeneration
       // 이전 소스 정리 — disconnect 없이 재호출(방 전환)돼도 목 피드가 이중으로 돌지 않게(리뷰 1).
       // 실 모드는 connectLiveSocket 선두에서 자체 정리하므로 여기선 목 피드·전송함수만 비운다.
       stopMockFeed?.()
@@ -311,13 +343,16 @@ export const useLiveStore = defineStore('live', {
       this.connectionStatus = 'connecting' // 모드 무관 연결 상태 UI (리뷰 3)
       if (isMockApi()) {
         // 목 모드 — 실 WS 서버가 없으므로 목 피드가 스토어를 구동한다. 채팅은 낙관 반영만.
+        // ⚠️ 목도 await한다 — 여기도 늦은 꼬리가 가능하다. 가드 없이 두면 떠난 화면의 피드가 되살아난다.
         const { startMockLiveFeed } = await import('@/mocks/liveFeed')
+        if (generation !== connectionGeneration) return
         const feed = startMockLiveFeed(this)
         stopMockFeed = feed.stop
         bumpMockBid = feed.bump
         this.connectionStatus = 'connected'
       } else {
         const socket = await import('@/features/live/socket/liveSocket')
+        if (generation !== connectionGeneration) return
         socket.connectLiveSocket(this, roomId)
         chatPublish = socket.publishChat
         // 재연결 대기 큐 폐기 통지 — 폐기된 낙관 행을 '전송 실패'로 표시한다(S15P11A704-383).
@@ -336,9 +371,12 @@ export const useLiveStore = defineStore('live', {
      * 목 모드 대기방은 컴포넌트가 mocks/waitingRoom 드라이버로 구동하므로 이 액션은 **실 모드에서만** 호출된다.
      */
     async connectWaitingRoom(roomId: number): Promise<void> {
+      // 대기방 → 라이브는 실제로 제일 자주 밟는 전환이라 여기에도 세대 가드가 필요하다 (S15P11A704-329)
+      const generation = ++connectionGeneration
       chatPublish = null
       this.connectionStatus = 'connecting'
       const socket = await import('@/features/live/socket/liveSocket')
+      if (generation !== connectionGeneration) return
       socket.connectLiveSocket(this, roomId)
       chatPublish = socket.publishChat
       socket.setChatDroppedHandler((id) => this.markChatFailed(id))
@@ -354,6 +392,7 @@ export const useLiveStore = defineStore('live', {
 
     /** 퇴장 — 목 피드/실 연결 중 돌던 쪽을 정리하고 전송 함수를 비운다 */
     async disconnect(): Promise<void> {
+      const generation = ++connectionGeneration
       chatPublish = null
       bumpMockBid = null
       // 대기 타이머 전량 정리 (S15P11A704-424) — 방을 나간 뒤 뒤늦게 도는 타이머를 남기지 않는다.
@@ -362,10 +401,17 @@ export const useLiveStore = defineStore('live', {
       sendTimers.clear()
       if (isMockApi()) {
         // 목 모드 — 목 번들 순수성 유지를 위해 liveSocket을 import하지 않는다(리뷰 2)
+        // 여기에 세대 가드가 없는 것은 **await가 없어 꼬리가 생기지 않기** 때문이다.
+        // ⚠️ 이 분기에 await를 추가하게 되면(예: 목 모듈 동적 import) `connect()`의 목 분기처럼
+        //    가드도 같이 넣어야 한다. 안 넣으면 가드가 조용히 사라진다.
         stopMockFeed?.()
         stopMockFeed = null
       } else {
         const socket = await import('@/features/live/socket/liveSocket')
+        // 그사이 다음 화면이 연결을 세웠으면 **그 연결을 끊으면 안 된다.**
+        // `disconnectLiveSocket`은 `active`를 누가 만들었는지 보지 않아서, 여기서 막지 않으면
+        // 남의 STOMP 연결이 끊긴다. 상태 쓰기도 같이 건너뛴다 — 지금 상태의 주인은 다음 화면이다.
+        if (generation !== connectionGeneration) return
         socket.setChatDroppedHandler(null)
         socket.disconnectLiveSocket()
       }
