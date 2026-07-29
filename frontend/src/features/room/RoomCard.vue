@@ -45,7 +45,7 @@ const THUMB_BY_CATEGORY: Record<string, string> = {
 const thumbClass = computed(
   () => THUMB_BY_CATEGORY[props.room.categoryCode] ?? 'from-line to-faint/40',
 )
-// TODO: 카테고리 표시명은 「경매방 카테고리 목록 조회」 응답으로 교체 (S15P11A704-397)
+// 표시명은 「경매방 카테고리 목록 조회」 응답에서 온다 (397에서 하드코딩 표를 걷어냈다).
 // 목록을 아직 못 받았으면 코드가 그대로 보인다 — 빈칸보다 낫고 무엇이 빠졌는지 드러난다
 const categoryLabel = computed(() => categoryStore.nameByCode(props.room.categoryCode))
 </script>

@@ -163,10 +163,14 @@ const scheduledLabel = computed(() => {
         판매자가 시작하면 자동으로 라이브 화면으로 넘어가요
       </p>
 
+      <!-- aria-live를 뗐다(S15P11A704-422). 문장 전체에 polite가 걸려 있어 인원이 바뀔 때마다
+           "먼저 온 N명이 채팅 중이에요"가 통째로 재낭독됐다 — 목 드라이버는 5.2초마다 인원을 올리고
+           (mocks/waitingRoom viewerIntervalMs), 실 서버도 VIEWER_COUNT를 주기적으로 브로드캐스트하므로
+           대기 내내 같은 문장이 반복된다. 대기 인원은 정보성이라 바뀔 때마다 알릴 값이 아니고,
+           지금 벌어지는 일(시작 여부)은 상단 칩과 라이브 전환이 담당한다. -->
       <p
         v-if="waitingCount !== null"
         class="text-on-dark mt-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2.5 text-[12.5px] backdrop-blur-md"
-        aria-live="polite"
       >
         <svg
           class="h-4 w-4 flex-none"

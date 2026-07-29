@@ -10,12 +10,16 @@ const h = vi.hoisted(() => {
   const handlers = new Map<string, (p: unknown) => void>()
   const subscribeToVideo = vi.fn()
   const subscriber = { addVideoElement: vi.fn(), subscribeToVideo }
+  // connect()를 deferred로 둔다 — 실서버는 기존 퍼블리셔의 streamCreated를 동기 emit한 뒤 resolve하므로,
+  // 그 순서(emit → resolve)를 재현하려면 테스트가 resolve 시점을 제어해야 한다. 기본 미완료라도 기존 테스트는
+  // connect resolve를 안 기다리고 streamCreated 이후 상태만 보므로 영향이 없다.
+  let resolveConnect: () => void = () => {}
   const session = {
     on: (ev: string, cb: (p: unknown) => void) => {
       handlers.set(ev, cb)
     },
     subscribe: () => subscriber,
-    connect: () => Promise.resolve(),
+    connect: () => new Promise<void>((r) => (resolveConnect = r)),
     disconnect: () => {},
   }
   return {
@@ -23,6 +27,7 @@ const h = vi.hoisted(() => {
     subscribeToVideo,
     session,
     emit: (ev: string, p?: unknown) => handlers.get(ev)?.(p),
+    finishConnect: () => resolveConnect(),
     reset: () => handlers.clear(),
   }
 })
@@ -40,12 +45,27 @@ vi.mock('openvidu-browser', () => ({
 // 토글 버튼(실 라이브/목에서 노출). aria-pressed는 토글 버튼에만 있다.
 const toggle = (w: ReturnType<typeof mount>) => w.get('[aria-pressed]')
 
+// <video>의 playing 이벤트 발화 — 실 모드에서 status='live'는 실제 재생 시작 뒤에만 서므로(S15P11A704-421),
+// 스트림 수신(streamCreated) 후 이걸 쳐야 live로 전환된다.
+const play = (w: ReturnType<typeof mount>) =>
+  w.find('video').element.dispatchEvent(new Event('playing'))
+
+// jsdom엔 Fullscreen API가 없어 document.fullscreenEnabled가 undefined다 — 컴포넌트는 그걸 feature-detect로
+// 읽어 버튼을 감추므로(!136 리뷰 1), 기본값을 "지원하는 브라우저"로 두고 미지원은 개별 테스트에서 뒤집는다.
+// setup에서 한 번만 읽는 값이라 mount 전에 세워야 한다.
+const setFullscreenEnabled = (enabled: boolean) =>
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => enabled })
+
 beforeEach(() => {
   vi.clearAllMocks()
   h.reset()
   h.isMock.value = true
+  setFullscreenEnabled(true)
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(document, 'fullscreenEnabled')
+})
 
 describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
   it('실 모드: 토글로 영상을 끄면 subscribeToVideo(false)를 부르고, 재구독에도 유지된다', async () => {
@@ -57,6 +77,8 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     h.emit('streamCreated', { stream: {} })
     await flushPromises()
     expect(h.subscribeToVideo).toHaveBeenLastCalledWith(true)
+    play(wrapper) // 실제 재생 시작 → status='live'(토글 노출 조건)
+    await flushPromises()
 
     // 토글: 영상 끔 → subscribeToVideo(false)
     await toggle(wrapper).trigger('click')
@@ -72,7 +94,8 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     h.isMock.value = false
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
-    h.emit('streamCreated', { stream: {} }) // status='live', hasStream=true
+    h.emit('streamCreated', { stream: {} }) // hasStream=true
+    play(wrapper) // 재생 시작 → status='live'
     await flushPromises()
 
     await toggle(wrapper).trigger('click') // 영상 끔
@@ -91,6 +114,7 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
     h.emit('streamCreated', { stream: {} })
+    play(wrapper) // 재생 시작 → status='live'
     await flushPromises()
 
     h.subscribeToVideo.mockImplementationOnce(() => {
@@ -114,5 +138,324 @@ describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
     expect(wrapper.text()).toContain('오디오만 재생 중')
     expect(toggle(wrapper).text()).toContain('영상 켜기')
     expect(h.subscribeToVideo).not.toHaveBeenCalled() // 목 모드는 subscriber가 null
+  })
+})
+
+describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
+  it('스트림 수신 직후엔 아직 live가 아니고(영상 연결 중), playing 이벤트 뒤에야 live로 전환한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+
+    h.emit('streamCreated', { stream: {} })
+    await flushPromises()
+    // 재생 전 — 검은/멈춘 화면에 LIVE로 표시하지 않는다. 연결 중 오버레이 유지 + live 전용 토글 미노출.
+    expect(wrapper.text()).toContain('영상에 연결 중')
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(false)
+
+    play(wrapper)
+    await flushPromises()
+    // 실제 재생 시작 → LIVE 확정. 오버레이 사라지고 토글 노출.
+    expect(wrapper.text()).not.toContain('영상에 연결 중')
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true)
+  })
+
+  it('초기엔 음소거로 자동재생을 보장하고 「소리 켜기」로 음소거를 푼다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element as HTMLVideoElement
+    expect(video.muted).toBe(true) // 자동재생 정책 통과용 초기 음소거
+
+    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
+    expect(video.muted).toBe(false) // 사용자 제스처로 오디오 켜짐
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false) // 켜면 버튼 사라짐
+  })
+
+  it('이미 송출 중인 방 입장(connect resolve 전 streamCreated)에서 no-publisher로 덮이지 않는다 (리뷰 1)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises() // 토큰·import·session.on 등록, connect는 pending
+
+    // 실서버 순서: connect가 resolve되기 전에 기존 퍼블리셔의 streamCreated가 동기 emit된다
+    h.emit('streamCreated', { stream: {} })
+    h.finishConnect()
+    await flushPromises()
+
+    // connect resolve 직후의 no-publisher가 방금 받은 스트림을 덮지 않아야 한다
+    expect(wrapper.text()).not.toContain('아직 송출')
+
+    play(wrapper)
+    await flushPromises()
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // 재생 시작 → live → 토글 노출
+  })
+
+  it('빈 방 입장(스트림 없이 connect 완료)이면 송출 전 안내가 뜬다 (S15P11A704-431)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises() // 토큰·import·session.on 등록, connect는 pending
+
+    // 판매자가 아직 송출하지 않은 방 — streamCreated 없이 connect만 resolve된다.
+    // 위 「이미 송출 중인 방 입장」이 잠근 조건의 반대 분기다(둘이 짝이라 함께 있어야 양쪽이 고정된다).
+    h.finishConnect()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('판매자가 아직 송출을 시작하지 않았어요')
+  })
+
+  it('오디오-온리로 전환한 뒤 재송출되면 즉시 복구 가능하다(토글 유지) (리뷰 2)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live
+
+    await toggle(wrapper).trigger('click') // 영상 끔 → 오디오-온리(videoEnabled=false)
+
+    // 판매자가 송출 종료(normal) 후 재송출 — 영상 꺼진 상태라 playing이 오지 않는다
+    h.emit('streamDestroyed', {}) // networkDisconnect 아님 → stream-ended (S15P11A704-426)
+    h.emit('streamCreated', { stream: {} }) // 재송출
+    await flushPromises()
+
+    // connecting에 갇히지 않고 즉시 live → 「영상 켜기」 토글이 남아 복구할 수 있다
+    expect(toggle(wrapper).text()).toContain('영상 켜기')
+  })
+})
+
+describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423)', () => {
+  it('음소거를 켜고 다시 끌 수 있다 — 421은 한 방향이라 되돌릴 수 없었다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element as HTMLVideoElement
+    expect(video.muted).toBe(true) // 자동재생 정책 통과용 초기 음소거(S15P11A704-421)
+
+    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
+    expect(video.muted).toBe(false)
+    // 421에선 버튼이 사라져 다시 줄일 방법이 시스템 볼륨뿐이었다 — 이제 반대 방향이 남는다
+    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true)
+
+    await wrapper.get('[aria-label="음소거"]').trigger('click')
+    expect(video.muted).toBe(true)
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+  })
+
+  it('전체화면 버튼이 스테이지 루트에 requestFullscreen을 요청한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    // jsdom엔 Fullscreen API가 없다 — 루트에 직접 심어 호출 대상까지 확인한다
+    const requestFullscreen = vi.fn(() => Promise.resolve())
+    Object.assign(wrapper.element, { requestFullscreen })
+
+    await wrapper.get('[aria-label="전체화면"]').trigger('click')
+    expect(requestFullscreen).toHaveBeenCalledOnce()
+  })
+
+  it('브라우저 UI(ESC·F11)로 나가도 라벨이 실제 상태를 따라간다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const setFullscreenElement = (el: Element | null) =>
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el })
+    try {
+      // 클릭이 아니라 이벤트로 상태가 선다 — 클릭 시점에 뒤집으면 브라우저 UI 이탈과 어긋난다
+      setFullscreenElement(wrapper.element)
+      document.dispatchEvent(new Event('fullscreenchange'))
+      await flushPromises()
+      expect(wrapper.find('[aria-label="전체화면 종료"]').exists()).toBe(true)
+
+      setFullscreenElement(null)
+      document.dispatchEvent(new Event('fullscreenchange'))
+      await flushPromises()
+      expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true)
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement')
+    }
+  })
+
+  it('전체화면을 지원하지 않는 브라우저(iPhone Safari)에선 버튼을 감춘다', async () => {
+    // requestFullscreen이 없으면 옵셔널 호출이 조용히 통과해 눌러도 아무 일이 없다 — 그래서 감춘다
+    setFullscreenEnabled(false)
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
+    // 나머지 컨트롤은 그대로 살아 있어야 한다
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true)
+  })
+
+  it('내가 전체화면이 아니면 exitFullscreen을 부르지 않는다 — 남의 전체화면을 끄지 않는다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    // 다른 요소가 전체화면인 상황 — isFullscreen은 false다(내 루트가 아니므로)
+    const exitFullscreen = vi.fn(() => Promise.resolve())
+    const requestFullscreen = vi.fn(() => Promise.resolve())
+    Object.assign(document, { exitFullscreen })
+    Object.assign(wrapper.element, { requestFullscreen })
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => document.body,
+    })
+    try {
+      await wrapper.get('[aria-label="전체화면"]').trigger('click')
+      expect(exitFullscreen).not.toHaveBeenCalled()
+      expect(requestFullscreen).toHaveBeenCalledOnce()
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement')
+      Reflect.deleteProperty(document, 'exitFullscreen')
+    }
+  })
+
+  it('목 모드엔 오디오 컨트롤이 없다 — 소리가 없는 플레이스홀더다', async () => {
+    h.isMock.value = true
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true) // 플레이스홀더 확대는 가능
+  })
+})
+
+// no-publisher는 세 곳에서 세워진다(:167 connect resolve · :133 streamDestroyed · :144 reconnected).
+// 426은 그중 "받다가 소멸"(:133)만 stream-ended로 가른다 — 셋을 한 곳에서 짝으로 고정해,
+// 나중에 한 진입점만 고치고 나머지를 놓치는 일을 막는다(!133 리뷰 참고사항).
+describe('LiveStage 송출 전 vs 송출 중단 구분 (S15P11A704-426)', () => {
+  it('받다가 소멸하면(:133) 송출 전이 아니라 중단 안내로 갈린다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live — 보고 있던 상태
+
+    // 판매자 unpublish·이탈 등. 내 회선 끊김(networkDisconnect)이 아니라 재연결 경로가 아니다.
+    h.emit('streamDestroyed', { reason: 'unpublish' })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('판매자 송출이 중단됐어요')
+    // 방금까지 보던 방송인데 "아직 시작 안 함"으로 안내하던 것이 이 티켓의 증상이다
+    expect(wrapper.text()).not.toContain('아직 송출을 시작하지 않았어요')
+  })
+
+  it('중단 뒤 재송출되면 자동 복귀한다 — 문구의 "다시 시작되면"이 사실이어야 한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    h.emit('streamDestroyed', { reason: 'unpublish' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('중단됐어요')
+
+    h.emit('streamCreated', { stream: {} }) // 판매자 재송출
+    play(wrapper)
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('중단됐어요')
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // live 복귀 → 토글 노출
+  })
+
+  // 아래 둘은 "정상 종료"와 "회선 재연결"이 겹칠 때의 경로다(!134 리뷰 1).
+  // reconnecting이 status를 무조건 덮어 'stream-ended'가 지워지므로, 복귀 판정은 hasStream이 아니라
+  // everHadStream("받은 적 있나")으로 해야 한다. 순서를 뒤집은 두 케이스를 함께 잠근다.
+  it('중단된 뒤 회선 재연결이 돌아도 중단 안내를 유지한다 (everHadStream)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live
+
+    h.emit('streamDestroyed', { reason: 'unpublish' }) // 정상 종료 → stream-ended
+    await flushPromises()
+
+    // 그 뒤 내 회선이 일시 끊겼다 복구된다 — 판매자 송출 종료와는 별개의 사이클이다
+    h.emit('reconnecting')
+    h.emit('reconnected')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('중단됐어요')
+    expect(wrapper.text()).not.toContain('아직 송출을 시작하지 않았어요')
+  })
+
+  it('재연결 중에 판매자가 송출을 멈추면 복귀 후에도 중단 안내다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live
+
+    h.emit('reconnecting')
+    h.emit('streamDestroyed', { reason: 'unpublish' }) // 재연결 중 판매자 종료
+    h.emit('reconnected')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('중단됐어요')
+    expect(wrapper.text()).not.toContain('아직 송출을 시작하지 않았어요')
+  })
+
+  it('스트림을 받은 적 없이 재연결되면(:144) 송출 전 안내를 유지한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.finishConnect() // 빈 방 — streamCreated 없이 connect만 완료
+    await flushPromises()
+
+    h.emit('reconnecting')
+    h.emit('reconnected')
+    await flushPromises()
+
+    // hasStream이 선 적 없으므로 "받다가 끊김"이 아니다 — 여전히 송출 전이다
+    expect(wrapper.text()).toContain('판매자가 아직 송출을 시작하지 않았어요')
+    expect(wrapper.text()).not.toContain('중단됐어요')
+  })
+
+  it('내 회선 끊김(networkDisconnect)은 중단 안내로 새지 않는다 — 재연결 경로 유지', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    h.emit('reconnecting')
+    h.emit('streamDestroyed', { reason: 'networkDisconnect' })
+    await flushPromises()
+
+    // 프레임을 남긴 채 재연결 배지로 안내한다. 판매자는 계속 송출 중일 수 있으므로 중단이라 말하면 안 된다.
+    expect(wrapper.text()).toContain('재연결 중')
+    expect(wrapper.text()).not.toContain('중단됐어요')
   })
 })

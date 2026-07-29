@@ -18,7 +18,7 @@ import PredictionDock from '@/features/prediction/PredictionDock.vue'
 import LockNote from '@/shared/ui/LockNote.vue'
 import RevealOverlay from '@/features/result/RevealOverlay.vue'
 import { useRevealState } from '@/features/result/revealState'
-import type { BidResult } from '@/features/bid/api'
+import type { PlaceBidResponse } from '@/shared/api/bids'
 import { asRevealScenario, startMockRevealFeed } from '@/mocks/resultReveal'
 import { isMockApi } from '@/shared/api/mock'
 import LiveStage from '@/features/live/media/LiveStage.vue'
@@ -140,7 +140,7 @@ onUnmounted(() => {
 })
 
 /** BID-06 접수 성공 — 개인 결과는 REST 응답이 단일 소스다(소켓엔 집계값만 온다) */
-function onBidSubmitted(result: BidResult) {
+function onBidSubmitted(result: PlaceBidResponse) {
   live.$patch({ myBid: result.myBidAmount, myParticipationType: 'BID' })
 
   const tradeWallet = wallet.wallets.find((w) => w.walletType === 'TRADE')

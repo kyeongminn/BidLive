@@ -1,31 +1,15 @@
-// BID-06 금액 직접 입력 입찰 — POST /api/v1/auctions/{auctionId}/bids
-// 명세: 「최종(종합) 명세서」 > API 명세 테이블 > 금액 직접 입력 입찰
+// BID-06 금액 직접 입력 입찰 — **화면 표현 계층** (S15P11A704-395)
+//
+// 제출 함수·요청/응답 타입·목은 `shared/api/bids.ts`의 `placeBid`가 갖는다.
+// 여기 남은 것은 화면에만 필요한 것 둘뿐이다: 서버 오류 코드 → 문장 매핑, 배타 잠금 신호 판정.
+// 한때 이 파일에도 제출 함수가 있었고 두 벌 중 화면이 쓰는 쪽만 경로가 틀려
+// 실 모드에서 404였다 — 엔드포인트당 구현은 하나로 둔다.
 //
 // 입찰은 **소켓이 아니라 REST**다(docs/03 §6-4). 개인 결과는 201 응답으로 즉시 돌아오고,
 // 소켓으로는 집계값(BID_ACCEPTED)만 브로드캐스트된다.
 // 공개 원칙: 응답에는 본인 금액·홀드만 있고 타인 금액·최고가·2등가·순위는 없다 (AGENTS.md 규칙 6).
 
-import { http } from '@/shared/api/http'
-import { AUCTIONS_PATH } from '@/shared/api/bids'
-import { isMockApi } from '@/shared/api/mock'
 import { extractApiErrorCode } from '@/shared/lib/apiError'
-import { mockSubmitBid } from '@/mocks/liveActions'
-
-/** 201 Created 응답 (명세 Response 예시와 필드 1:1) */
-export interface BidResult {
-  auctionId: number
-  /** 갱신된 내 입찰가 */
-  myBidAmount: number
-  /** 직전 내 입찰가 — 첫 입찰이면 null로 가정한다(명세 예시는 갱신 케이스뿐) */
-  previousBidAmount: number | null
-  /** 이번 요청으로 추가 홀드된 금액 = myBidAmount - previousBidAmount */
-  additionalHoldAmount: number
-  /** 이 경매에서 홀드 중인 총액 */
-  totalHeldAmount: number
-  /** 홀드 반영 후 거래 지갑 가용 잔액 */
-  availableBalance: number
-  submittedAt: string
-}
 
 /** 명세 「오류 응답」 표의 코드 집합 */
 export type BidErrorCode =
@@ -65,35 +49,4 @@ export function bidErrorMessage(error: unknown): string {
 /** 서버가 "이미 예측에 참여했다"고 거절한 경우 — 화면 잠금을 서버 판정으로 되돌리는 신호 */
 export function isPredictionAlreadyJoined(error: unknown): boolean {
   return extractApiErrorCode(error) === 'PREDICTION_ALREADY_JOINED'
-}
-
-/**
- * 입찰 제출.
- *
- * `idempotencyKey`는 **호출부가 만들어 재시도 때 같은 값을 다시 넘긴다.**
- * `bid.idempotency_key`가 NOT NULL UNIQUE라 키를 새로 만들면 네트워크 재시도가 중복 입찰이 된다.
- */
-export async function submitBid(
-  auctionId: number,
-  amount: number,
-  idempotencyKey: string,
-  mockContext?: { previousBidAmount: number | null; availableBalance: number },
-): Promise<BidResult> {
-  if (isMockApi()) {
-    return mockSubmitBid(
-      auctionId,
-      amount,
-      mockContext?.previousBidAmount ?? null,
-      mockContext?.availableBalance ?? 0,
-    )
-  }
-
-  // 경로는 baseURL(`/api/v1`) 기준 상대경로다(shared/api 규약, `/v1` 프리픽스 없음) —
-  // 이전의 `/v1/auctions/...`는 최종 URL이 `/api/v1/v1/...`가 되던 버그였다(목 모드에선 이 줄에 안 와서 안 드러남).
-  const { data } = await http.post<BidResult>(
-    `${AUCTIONS_PATH}/${auctionId}/bids`,
-    { amount },
-    { headers: { 'Idempotency-Key': idempotencyKey } },
-  )
-  return data
 }

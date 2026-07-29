@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
 import type { RoomState } from '@/mocks/rooms'
 import {
-  AUCTION_STATUS_BY_ROOM_STATE,
   ROOM_STATE_BY_AUCTION_STATUS,
+  createAuctionRoom,
   getAuctionRoom,
   getAuctionRooms,
   type AuctionRoomCounts,
@@ -11,7 +11,6 @@ import {
   type AuctionStatus,
 } from '@/shared/api/rooms'
 import { toApiError } from '@/shared/api/errors'
-import { toIsoDateTime } from '@/shared/api/types'
 
 export type { RoomState }
 export type { AuctionRoomSummary }
@@ -78,9 +77,17 @@ export interface CreateRoomPayload {
   }
 }
 
+/**
+ * 개설 결과는 **서버가 준 id뿐**이다.
+ *
+ * 예전에는 `startType`도 함께 돌려줬는데, 화면이 그걸로 이동처를 갈랐기 때문이다
+ * (`IMMEDIATE`면 `/live`). 개설 직후 상태는 시작 방식과 무관하게 항상 `WAITING`이라
+ * 그 분기 자체가 사라졌고(무조건 콘솔), 남은 필드는 아무도 읽지 않는 값이 됐다.
+ * 되살릴 일이 있으면 그때 `getAuctionRoom` 상세에서 읽는 게 맞다 — 개설 응답을
+ * 들고 다니면 그 값이 언제 찍힌 것인지 화면에서 알 수 없다.
+ */
 export interface CreateRoomResult {
   roomId: number
-  startType: StartType
 }
 
 /** 한 번에 받을 방 수. 명세 기본값 8을 그대로 쓴다 (최대 20) */
@@ -97,10 +104,17 @@ const ROOM_PAGE_SIZE = 8
 let requestSeq = 0
 
 /**
- * 목 개설 방의 id 시드. 실제 목 방이 16번까지라 그 위에서 시작한다 —
- * 실 API 전환 시 서버가 id를 주므로 통째로 사라진다.
+ * 대표 이미지 한 장을 고른다. 명세의 `product.imageUrl`은 **단일 값**이라
+ * 여러 장을 올려도 하나만 나간다 — 대표로 지정한 것, 없으면 첫 장.
+ *
+ * ⚠️ Step1은 파일을 고르면 `blob:` URL을 넣는다. 서버는 "미리 업로드한 URL"만 받으므로
+ * 그대로 보내면 거절된다. 개설 화면에는 그 업로드 단계가 아직 없다(수정 화면에만 있다).
+ * 한 장도 안 올린 경우의 `''`도 같은 뿌리다 — `imageUrl`은 옵셔널이 아니라 빈 값도 거절된다.
+ * 둘 다 443에서 처리한다 (업로드 단계 + "최소 1장" 검증).
  */
-let createdSeq = 100
+function thumbnailUrlOf(images: ProductImageDraft[]): string {
+  return images.find((image) => image.isThumbnail)?.imageUrl ?? images[0]?.imageUrl ?? ''
+}
 
 /** 목록 조회 조건. 서버가 거른다 — 클라이언트에서 다시 거르지 않는다 */
 export interface RoomListQuery {
@@ -252,42 +266,43 @@ export const useRoomStore = defineStore('room', {
       }
     },
 
-    // ROOM-01 방 개설 (상품 등록 + 경매 조건)
+    /**
+     * ROOM-01 방 개설 (상품 등록 + 경매 조건). 서버 한 트랜잭션이다.
+     *
+     * **생성 직후 상태는 시작 방식과 무관하게 항상 `WAITING`이다** (명세 §검증 규칙).
+     * 예전에는 `IMMEDIATE`면 `LIVE`를 지어냈는데, 명세는 "판매자가 방송 시작 API를 호출하기
+     * 전에는 입찰·예측을 받을 수 없다"고 못 박았다 — 개설과 방송 시작은 별개 호출이다(ROOM-05).
+     *
+     * `auctionId`도 서버가 준다. 목 시절의 로컬 시퀀스는 사라졌다.
+     */
     async createRoom(payload: CreateRoomPayload): Promise<CreateRoomResult> {
-      // TODO: shared/api/http.ts 경유 실API로 교체 (POST /rooms) — 컴포넌트에서 직접 호출 금지
       this.creating = true
       try {
-        await new Promise((resolve) => setTimeout(resolve, 400))
+        const created = await createAuctionRoom({
+          product: {
+            title: payload.product.title,
+            description: payload.product.description,
+            // 요청 필드명은 `category`이고 값은 **코드**다 (목록 응답의 `categoryCode`와 같은 값)
+            category: payload.product.categoryCode,
+            // 명세상 단일 이미지다 — 대표로 지정한 것, 없으면 첫 장
+            imageUrl: thumbnailUrlOf(payload.product.images),
+          },
+          auction: {
+            reservePrice: payload.room.reservePrice,
+            durationMinutes: payload.room.durationMinutes,
+            startType: payload.room.startType,
+            // `IMMEDIATE`면 생략한다 (명세 §검증 규칙)
+            ...(payload.room.startType === 'SCHEDULED' && payload.room.scheduledAt !== null
+              ? { scheduledAt: payload.room.scheduledAt }
+              : {}),
+          },
+        })
 
-        // 목 전용 id. 예전에는 "전체 목록의 최댓값 + 1"이었는데 목록이 **한 페이지**가 되면서
-        // 그 전제가 깨졌다 — 실 API(`createAuctionRoom`)는 서버가 id를 주므로 이 계산은 사라진다.
-        const roomId = (createdSeq += 1)
-        const immediate = payload.room.startType === 'IMMEDIATE'
-
-        // 목 응답: 서버가 만들어 줄 방을 목록 앞에 끼워 넣어 개설 직후 화면에서 보이게 한다.
-        // 진행 시간은 서버가 endAt(절대 시각)으로 확정하며, 여기서는 목 값일 뿐이다 (BID-05).
-        const created: AuctionRoomSummary = {
-          auctionId: roomId,
-          title: payload.product.title,
-          thumbnailUrl: null,
-          categoryCode: payload.product.categoryCode,
-          sellerNickname: '나',
-          reservePrice: payload.room.reservePrice,
-          bidCount: 0,
-          predictionParticipantCount: 0,
-          scheduledAt: payload.room.scheduledAt,
-          endAt: immediate
-            ? toIsoDateTime(Date.now() + payload.room.durationMinutes * 60_000)
-            : null,
-          // 개설 직후에는 종료 결과가 없다
-          soldPrice: null,
-          endedAt: null,
-          status: AUCTION_STATUS_BY_ROOM_STATE[immediate ? 'live' : 'waiting'],
-          viewerCount: 0,
-        }
-        this.rooms = [created, ...this.rooms]
-
-        return { roomId, startType: payload.room.startType }
+        // **목록에는 끼워 넣지 않는다.** 예전에는 지어낸 방을 앞에 붙여 개설 직후 보이게 했는데,
+        // 396 이후로는 `rooms`가 "현재 질의의 서버 결과"라 두 가지가 어긋난다 —
+        // 목록 화면은 진입할 때마다 다시 조회해서 그 항목을 곧바로 덮어쓰고, 새 방은 `WAITING`이라
+        // 진행중 탭을 보고 있으면 **서버 필터에 없는 방이 한 장 껴 있는** 상태가 된다.
+        return { roomId: created.auctionId }
       } finally {
         this.creating = false
       }

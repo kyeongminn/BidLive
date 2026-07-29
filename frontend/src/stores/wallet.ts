@@ -86,6 +86,20 @@ const toWallet = (walletType: WalletType, balance: WalletBalance): Wallet => ({
 let inFlightWallet: Promise<void> | null = null
 
 /**
+ * 회원 세대 (S15P11A704-332).
+ *
+ * `$reset()`은 스토어 **상태**만 비운다 — 모듈 변수인 `inFlightWallet`은 그대로다.
+ * 그래서 회원이 바뀌어도 **떠 있던 이전 회원의 요청이 살아 있고**, 그 응답이 도착하면
+ * 비워 둔 스토어에 남의 잔액이 기록된다. 게다가 그동안 들어온 `loadWallet()`은
+ * `if (inFlightWallet) return`으로 **그 프라미스를 재사용**해서 새 요청이 아예 안 나간다.
+ *
+ * `stores/auth.ts`의 `resetMemberScope` 주석이 "이전 회원 잔액이 그대로 보인다"를 막으려고
+ * 존재한다고 적어 둔 바로 그 사고인데, 모듈 레벨 single-flight가 그 방어를 통과한다.
+ * 그래서 **await를 건넌 뒤에는 자기 세대일 때만 쓴다** (S15P11A704-329·432와 같은 방식).
+ */
+let walletGeneration = 0
+
+/**
  * 원장 한 번에 받을 행 수. 명세 기본값은 20이지만 **화면 페이지 크기를 그대로 보낸다** —
  * 서버가 준 20을 받아 화면에서 8씩 잘라 보여주면 "더 보기"가 세 번은 서버를 안 거치고,
  * 그 사이 새 행이 생겨도 안 보인다. 요청 단위와 표시 단위를 맞춘다. (최대 100)
@@ -141,24 +155,39 @@ export const useWalletStore = defineStore('wallet', {
     },
   },
   actions: {
+    /**
+     * 회원이 바뀔 때 떠 있는 조회를 버린다. **`$reset()`과 함께 부른다** —
+     * 세대를 올려 이전 응답이 스토어에 쓰지 못하게 하고, 재사용될 프라미스도 끊는다.
+     */
+    discardInFlight() {
+      walletGeneration += 1
+      inFlightWallet = null
+    },
+
     /** PNT-01 지갑 잔액 + PNT-02 원장 첫 페이지 */
     loadWallet(): Promise<void> {
       if (inFlightWallet) return inFlightWallet
+      const generation = walletGeneration
       this.loadError = null
       inFlightWallet = (async () => {
         try {
           const wallets = await getMyWallets()
+          if (generation !== walletGeneration) return
           this.wallets = [
             toWallet('TRADE', wallets.tradeWallet),
             toWallet('BETTING', wallets.bettingWallet),
           ]
           // 두 재화의 원장은 따로 페이지를 센다 — 합치면 커서가 엉킨다
           await Promise.all([this.reloadLedger('TRADE'), this.reloadLedger('BETTING')])
+          if (generation !== walletGeneration) return
           this.loaded = true
         } catch (error) {
+          if (generation !== walletGeneration) return
           this.loadError = toApiError(error).message
         } finally {
-          inFlightWallet = null
+          // **내 세대일 때만** 슬롯을 비운다. 남의 것을 지우면 그사이 시작된 새 회원의
+          // 조회가 single-flight 밖으로 새어 중복 요청이 된다.
+          if (generation === walletGeneration) inFlightWallet = null
         }
       })()
       return inFlightWallet
@@ -176,18 +205,22 @@ export const useWalletStore = defineStore('wallet', {
      * 사용자는 돈이 나간 줄 모르고 다시 누른다 — 이중 충전이 된다.
      */
     async reloadLedger(walletType: WalletType) {
+      const generation = walletGeneration
       const page = walletType === 'TRADE' ? this.tradeLedger : this.bettingLedger
       page.loading = true
       page.error = null
       try {
         const result = await getPointLedgers({ walletType, size: LEDGER_PAGE_SIZE })
+        // 잔액과 같은 이유로 세대를 대조한다 — 남의 원장이 새 회원 화면에 남으면 안 된다
+        if (generation !== walletGeneration) return
         page.items = result.items
         page.nextCursor = result.nextCursor
         page.hasNext = result.hasNext
       } catch (error) {
+        if (generation !== walletGeneration) return
         page.error = toApiError(error).message
       } finally {
-        page.loading = false
+        if (generation === walletGeneration) page.loading = false
       }
     },
 
@@ -196,6 +229,7 @@ export const useWalletStore = defineStore('wallet', {
      * 명세: "프론트는 커서 내부를 해석하지 않고 다음 요청에 그대로 전달한다".
      */
     async loadMoreLedger() {
+      const generation = walletGeneration
       const walletType = this.activeWalletType
       const page = walletType === 'TRADE' ? this.tradeLedger : this.bettingLedger
       if (page.loading || !page.hasNext || page.nextCursor === null) return
@@ -206,14 +240,16 @@ export const useWalletStore = defineStore('wallet', {
           cursor: page.nextCursor,
           size: LEDGER_PAGE_SIZE,
         })
+        if (generation !== walletGeneration) return
         page.items = [...page.items, ...result.items]
         page.nextCursor = result.nextCursor
         page.hasNext = result.hasNext
       } catch (error) {
+        if (generation !== walletGeneration) return
         // 더 보기 실패는 이미 보이는 목록을 지우지 않는다 — 다시 누르면 된다
         page.error = toApiError(error).message
       } finally {
-        page.loading = false
+        if (generation === walletGeneration) page.loading = false
       }
     },
 

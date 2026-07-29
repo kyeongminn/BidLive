@@ -45,11 +45,20 @@ auction_result 확정
 → payoutAmount 계산
 → BETTING 지갑 반영
 → point_ledger 배당 기록
-→ prediction HIT/MISS 갱신
+→ prediction_result HIT/MISS 생성
+→ prediction_achievement 등급 갱신
+→ 새로 획득한 prediction_badge 기록
 ```
 - 입찰·낙찰 정산 트랜잭션과 분리한다.
 - 동일 예측은 한 번만 정산한다.
 - `NO_BID`, `HOST_LEFT`, `FORCED`이면 전액 환불하고 `REFUNDED` 처리한다.
+- `prediction_result` 행의 생성은 해당 예측의 정산 완료를 의미한다.
+- 등급 점수와 뱃지는 최초 `prediction_result` 생성에 성공한 경우에만 반영한다.
+- 회원별 현재 등급은 `prediction_achievement`에 갱신한다.
+- 획득한 뱃지는 `prediction_badge`에 기록하며 같은 회원에게 같은 `badgeCode`를 중복
+  부여하지 않는다.
+- 재처리 요청은 이미 존재하는 `prediction_result`를 기준으로 등급 점수와 뱃지
+  갱신까지 함께 건너뛴다.
 
 ## 출처
 

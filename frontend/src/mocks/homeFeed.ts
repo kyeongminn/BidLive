@@ -1,4 +1,4 @@
-// ROOM-08·PRED-05 홈(main) 목 데이터 (S15P11A704-309).
+// ROOM-08 홈(main) 목 데이터 (S15P11A704-309).
 //
 // **백엔드 연동 전 임시 파일이다.** 값은 디자인 단일 소스(`비드라이브 인터랙티브.html`)의
 // `LEADERS`·`HEROES` 배열에서 그대로 옮겼다.
@@ -8,38 +8,9 @@
 
 import { endAtMs, roomStateOf, type AuctionRoomSummary } from '@/stores/room'
 
-/**
- * 오늘 낙찰가 예측 수익률 순위 (PRED-05).
- *
- * ⚠️ **정산된 베팅만** 집계한다. 진행 중 베팅을 넣으면 예측이 새어나가 herding 방지 원칙이 깨진다
- * (AGENTS.md 규칙 7 — 라이브 중 분포 노출 금지). 정본도 같은 주석을 달고 있다.
- */
-export interface LeaderEntry {
-  name: string
-  /** 수익률 % */
-  rate: number
-  /** 정산된 베팅 수 */
-  bets: number
-  hits: number
-}
-
-export const mockLeaders: LeaderEntry[] = [
-  { name: '가온', rate: 312, bets: 9, hits: 6 },
-  { name: '제이든', rate: 268, bets: 14, hits: 8 },
-  { name: '루미', rate: 240, bets: 7, hits: 5 },
-  { name: '현우', rate: 205, bets: 11, hits: 7 },
-  { name: '소라', rate: 188, bets: 6, hits: 4 },
-  { name: '테오', rate: 171, bets: 19, hits: 10 },
-  { name: '민지', rate: 150, bets: 8, hits: 5 },
-  { name: '재하', rate: 133, bets: 12, hits: 6 },
-  { name: '유나', rate: 119, bets: 5, hits: 3 },
-  { name: '도윤', rate: 104, bets: 15, hits: 7 },
-]
-
-/** 1~3위는 메달, 그 아래는 `N위` (정본 `medal()`) */
-export function rankLabel(index: number): string {
-  return ['🥇', '🥈', '🥉'][index] ?? `${index + 1}위`
-}
+// PRED-05 리더보드 목(`mockLeaders`·`rankLabel`)은 여기 없다 — 홈 티커가 계약 레이어의
+// `getDailyLeaderboard()`를 쓰게 되면서(S15P11A704-76) 목도 `mocks/leaderboard.ts` 한 곳으로
+// 모였다. 목이 두 벌이면 홈과 마이페이지가 다른 순위를 보여 준다.
 
 /** 히어로 배너 한 장 — 방 데이터 + 정본의 편집 카피 */
 export interface HeroSlide {

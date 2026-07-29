@@ -344,7 +344,17 @@ onUnmounted(() => {
       </p>
       <p v-if="loadError" class="text-red mb-4 text-[13px]" role="alert">{{ loadError }}</p>
 
-      <div class="grid gap-4 lg:grid-cols-[1fr_320px]">
+      <!--
+        우측 열 `400px` — 프리뷰가 `aspect-video w-full`이라 **열 폭이 곧 프리뷰 크기**다.
+        와이어프레임은 `320px`이었는데, 그건 프리뷰 자리가 `height:150px` 회색 자리표시자일 때
+        맞춘 폭이다. 실제 카메라는 16:9라 320px에서 약 288×162px가 되고, 판매자가 송출 전
+        자기 구도·조명을 점검하기엔 작다. 400px에서 약 368×207px.
+        왼쪽은 여전히 800px 이상이라 지표 3박스가 눌리지 않는다.
+
+        **와이어프레임도 같이 고쳤다** (디자인 레포 PR #8: 열 400px + 자리표시자 16:9).
+        구현만 바꿔 두면 다음에 대조하는 사람이 되돌린다 — 근거는 docs/02 「console 담당」.
+      -->
+      <div class="grid gap-4 lg:grid-cols-[1fr_400px]">
         <section class="bg-surface border-line rounded-2xl border p-5">
           <div class="flex items-center gap-2">
             <span
@@ -438,7 +448,12 @@ onUnmounted(() => {
           </p>
         </section>
 
-        <aside class="bg-surface border-line rounded-2xl border p-4">
+        <!--
+          `self-start` — 그리드 아이템은 기본으로 왼쪽 열 높이에 맞춰 늘어난다. 왼쪽은
+          지표 3박스 + 연장 + 질문 큐라 훨씬 길어서, 이 카드가 내용이 끝난 뒤로 빈 채 이어졌다.
+          내용 높이로 두면 그 빈칸이 사라진다.
+        -->
+        <aside class="bg-surface border-line self-start rounded-2xl border p-4">
           <BroadcastSlot
             :state="displayState"
             :pending="actionPending"
@@ -448,9 +463,6 @@ onUnmounted(() => {
             @end="endBroadcast"
             @delete="requestDelete"
           />
-          <p v-if="endConfirming" class="text-red mt-2 text-[11.5px]" role="alert">
-            한 번 더 누르면 방송이 종료돼요. 되돌릴 수 없습니다.
-          </p>
         </aside>
       </div>
 

@@ -189,12 +189,18 @@ async function submit() {
 
   try {
     const result = await roomStore.createRoom(payload)
-    // 즉시 시작이면 라이브, 예약이면 대기방으로 (ROOM-07)
-    await router.push(
-      result.startType === 'IMMEDIATE'
-        ? `/rooms/${result.roomId}/live`
-        : `/rooms/${result.roomId}/waiting`,
-    )
+    /**
+     * **시작 방식과 무관하게 콘솔로 보낸다.**
+     *
+     * 방금 방을 만든 사람은 판매자다. `/live`·`/waiting`은 시청자 화면이고,
+     * 방송 시작(ROOM-05)·송출·질문 큐가 있는 판매자 화면은 콘솔뿐이다.
+     *
+     * 개설 직후 상태는 **시작 방식과 무관하게 `WAITING`**이다(ROOM-01 §검증 규칙) —
+     * "판매자가 방송 시작 API를 호출하기 전에는 입찰·예측을 받을 수 없다".
+     * 예전에는 `IMMEDIATE`면 곧장 `/live`로 보냈는데, 스토어가 `LIVE`를 지어내고 있어서
+     * 화면상 맞아 보였을 뿐이다. 계약대로면 그 자리에 아직 아무것도 없다.
+     */
+    await router.push(`/rooms/${result.roomId}/console`)
   } catch {
     submitError.value = '방 개설에 실패했어요. 잠시 후 다시 시도해 주세요.'
   }

@@ -1,10 +1,34 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { CHAT_OLDER_MAX, capChat, useLiveStore, type ChatMessage } from './live'
+import {
+  CHAT_OLDER_MAX,
+  CHAT_SEND_TIMEOUT_MS,
+  capChat,
+  useLiveStore,
+  type ChatMessage,
+} from './live'
 
 // 과거 조회(S15P11A704-379) — loadOlderChat이 동적 import하는 fetch를 대역으로 통제한다.
 const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }))
 vi.mock('@/features/chat/history', () => ({ fetchChatHistory: fetchMock }))
+
+// 전송 타임아웃(S15P11A704-424)은 pending 행에만 걸리고, pending은 chatPublish가 주입된 **실 모드**에서만
+// 선다. 그래서 이 파일에서 실 모드 connect()를 한 번 태울 수 있어야 한다 — 모드 스위치를 값으로 바꿀 수 있게
+// 두고(기본은 기존과 같은 목 모드), STOMP 계층은 대역으로 막는다.
+const { mockApi, socketMock } = vi.hoisted(() => ({
+  mockApi: { value: true },
+  socketMock: {
+    connectLiveSocket: vi.fn(),
+    disconnectLiveSocket: vi.fn(),
+    setChatDroppedHandler: vi.fn(),
+    publishChat: vi.fn(),
+  },
+}))
+vi.mock('@/shared/api/mock', async () => {
+  const actual = await vi.importActual<typeof import('@/shared/api/mock')>('@/shared/api/mock')
+  return { ...actual, isMockApi: () => mockApi.value }
+})
+vi.mock('@/features/live/socket/liveSocket', () => socketMock)
 
 // markChatFailed는 소켓 없이 스토어만으로 검증되는 순수 액션이다(S15P11A704-383).
 // 재연결 대기 큐가 상한 초과·방 전환으로 폐기될 때 liveSocket이 통지하며, 폐기 통지가
@@ -293,5 +317,117 @@ describe('useLiveStore 전송 실패 조치 (S15P11A704-400)', () => {
     store.dismissChatFailed('c1')
 
     expect(store.chat).toHaveLength(1)
+  })
+})
+
+// 낙관 행 전송 타임아웃 (S15P11A704-424).
+//
+// pending은 서버 에코 승격이나 큐 폐기 신호(markChatFailed)로만 풀렸다. 둘 다 오지 않는 경우
+// — 순단으로 SEND가 새거나 에코만 유실되면 — 「전송 중…」이 영구히 남고, pending은 capChat 보호 행이라
+// 트림도 안 되며 재시도·닫기(400)는 failed 행만 대상이라 그 경로로도 못 들어갔다.
+describe('useLiveStore 낙관 행 전송 타임아웃 (S15P11A704-424)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    mockApi.value = false // 실 모드 — connect()가 chatPublish를 주입해 pending이 선다
+    vi.useFakeTimers()
+  })
+  afterEach(async () => {
+    vi.useRealTimers()
+    // chatPublish는 createPinia()로 리셋되지 않는 **모듈 상태**다. 비우지 않으면 이 파일 다른 테스트의
+    // `pending === false` 단정이 실행 순서에 따라 깨진다(파일 상단 sendChat 테스트의 경고 그대로).
+    await useLiveStore().disconnect()
+    mockApi.value = true
+  })
+
+  const connected = async () => {
+    const store = useLiveStore()
+    await store.connect(1)
+    return store
+  }
+
+  it('응답이 없으면 타임아웃 뒤 pending을 failed로 승격시킨다', async () => {
+    const store = await connected()
+    store.sendChat('안녕하세요')
+    expect(store.chat[0].pending).toBe(true)
+
+    vi.advanceTimersByTime(CHAT_SEND_TIMEOUT_MS)
+
+    expect(store.chat[0].pending).toBe(false)
+    expect(store.chat[0].failed).toBe(true) // 재시도·닫기 경로로 떨어진다
+  })
+
+  it('타임아웃 전에는 대기 상태를 유지한다 — 정상 왕복을 실패로 만들지 않는다', async () => {
+    const store = await connected()
+    store.sendChat('안녕하세요')
+
+    vi.advanceTimersByTime(CHAT_SEND_TIMEOUT_MS - 1)
+
+    expect(store.chat[0].pending).toBe(true)
+    expect(store.chat[0].failed).toBeUndefined()
+  })
+
+  it('에코가 먼저 오면 확정 메시지를 실패로 만들지 않는다', async () => {
+    const store = await connected()
+    store.sendChat('안녕하세요')
+    const id = store.chat[0].clientMessageId
+    if (!id) throw new Error('clientMessageId 없음')
+
+    // 에코 승격을 흉내 낸다 — handlers.handleChatMessage는 같은 clientMessageId를 유지한 채 행을 **교체**하고
+    // pending 플래그는 서버 값에 없다. 그래서 타임아웃이 pending을 안 보면 전송된 메시지가 실패로 표시된다.
+    store.chat = [
+      {
+        id: 'srv-1',
+        nickname: '나',
+        text: '안녕하세요',
+        isQuestion: false,
+        clientMessageId: id,
+        maskedFields: [],
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+
+    vi.advanceTimersByTime(CHAT_SEND_TIMEOUT_MS)
+
+    expect(store.chat[0].failed).toBeUndefined()
+    expect(store.chat[0].id).toBe('srv-1') // 확정 행 그대로
+  })
+
+  it('재시도한 행에도 타임아웃을 다시 건다 — 재시도만 영구 대기에 빠지지 않게', async () => {
+    const store = await connected()
+    store.chat = [chatRow({ clientMessageId: 'c1', pending: false, failed: true })]
+
+    store.retryChat('c1')
+    expect(store.chat[0].pending).toBe(true)
+
+    vi.advanceTimersByTime(CHAT_SEND_TIMEOUT_MS)
+
+    expect(store.chat[0].failed).toBe(true)
+  })
+
+  // failed가 되는 경로가 타이머를 이미 없애므로 dismissChatFailed엔 정리 코드가 없다 — 그 불변식을 잠근다.
+  it('실패 표시 후 닫기까지 가도 타이머가 남지 않는다', async () => {
+    const store = await connected()
+    store.sendChat('안녕하세요')
+    const id = store.chat[0].clientMessageId
+    if (!id) throw new Error('clientMessageId 없음')
+    expect(vi.getTimerCount()).toBe(1)
+
+    store.markChatFailed(id)
+    store.dismissChatFailed(id)
+
+    expect(vi.getTimerCount()).toBe(0) // 지운 행을 뒤늦게 승격시킬 타이머가 없다
+    expect(store.chat).toHaveLength(0)
+  })
+
+  it('퇴장하면 대기 타이머를 전량 정리한다', async () => {
+    const store = await connected()
+    store.sendChat('하나')
+    store.sendChat('둘')
+    expect(vi.getTimerCount()).toBe(2)
+
+    await store.disconnect()
+
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

@@ -13,6 +13,7 @@ import { newRequestId } from '@/shared/api/idempotency'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { AUCTIONS_PATH } from '@/shared/api/bids'
 import { mockDailyLeaderboard } from '@/mocks/leaderboard'
+import { mockSubmitPrediction } from '@/mocks/liveActions'
 import type { CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 // ── 베팅 접수 (PRED-01) ──
@@ -81,8 +82,13 @@ export interface PredictionResultsResponse {
 // ── 엔드포인트 ──
 
 /**
- * PRED-01 예측 베팅 제출. 방당 1회뿐이고, 같은 방에서 입찰한 사용자는 참여할 수 없다(배타).
+ * PRED-01 예측 베팅 제출. **이 엔드포인트의 유일한 구현이다** (S15P11A704-395).
+ * 방당 1회뿐이고, 같은 방에서 입찰한 사용자는 참여할 수 없다(배타).
+ *
+ * 화면 문장 매핑과 배타 잠금 판정은 `features/prediction/api.ts`가 갖는다.
+ *
  * @param clientRequestId 재시도 시 같은 값을 넘긴다. 생략하면 새로 만든다(= 최초 시도).
+ *   방당 1회 제약이 있어 **재시도에 키를 새로 만들면 "이미 베팅함" 거절로 바뀐다.**
  */
 export async function submitPrediction(
   auctionId: Id,
@@ -92,17 +98,10 @@ export async function submitPrediction(
   const body: SubmitPredictionRequest = { ...request, clientRequestId }
 
   if (isMockApi()) {
-    await mockDelay(350)
-    return {
-      predictionId: Date.now() % 100_000,
-      auctionId,
-      predictedPrice: body.predictedPrice,
-      stakeAmount: body.stakeAmount,
-      status: 'PLACED',
-      submittedAt: new Date().toISOString(),
-    }
+    return mockSubmitPrediction(auctionId, body.predictedPrice, body.stakeAmount)
   }
 
+  // 경로는 baseURL(`/api/v1`) 기준 상대경로다 — `/v1`을 또 붙이면 `/api/v1/v1/...`가 된다(394).
   const { data } = await http.post<SubmitPredictionResponse>(
     `${AUCTIONS_PATH}/${auctionId}/predictions`,
     body,

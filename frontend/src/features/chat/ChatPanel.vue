@@ -3,8 +3,10 @@
 //
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
+import { useAuthStore } from '@/stores/auth'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
@@ -33,6 +35,8 @@ const props = withDefaults(
 )
 
 const live = useLiveStore()
+const auth = useAuthStore()
+const route = useRoute()
 
 const messages = computed(() => live.chat)
 const pinned = computed(() => live.pinnedNotice)
@@ -40,10 +44,32 @@ const pinned = computed(() => live.pinnedNotice)
 // 과거 조회 보관 상한 도달 여부(S15P11A704-406) — 스토어 getter를 읽는다(loadOlderChat 가드와 단일 소스, 리뷰 nit).
 const atOlderCap = computed(() => live.atOlderChatCap)
 
-// 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
-const locked = computed(() => props.disabled || live.muted)
+// 입력 잠금 사유를 한 값으로 모은다 — 문구와 액션(로그인 유도)이 같은 근거를 읽어야 어긋나지 않는다.
+// 우선순위: 컨테이너 잠금 > 비로그인 > 뮤트.
+//  - 컨테이너 잠금이 먼저인 이유: 그쪽이 이 패널보다 방 상태를 많이 안다. 로그인으로 풀리지 않는 사유일 수
+//    있으므로(종료 등) 로그인을 권하면 헛걸음이 된다.
+//    ⚠️ 'disabled-by-container'라고 이름을 붙인 것은 이 값이 종료 전용이 아니기 때문이다 — props 주석대로
+//    사유는 컨테이너가 정하고, 실제로 대기방은 권한(!permissions.chat)으로 쓴다. 권한은 로그인으로 바뀔 수
+//    있는 값이라, 컨테이너가 비로그인에게도 이 prop을 켜서 넘기면 로그인 유도가 가려진다.
+//    **그게 터미널 사유라는 보장은 컨테이너에 있다.** 지금은 도달 경로가 없다 — 라이브는 이 prop을 안 넘기고,
+//    대기방은 실 모드에서 비로그인 join이 401로 error phase가 되어 패널 자체가 안 그려진다. 그 전제가 깨지면
+//    (예: 비로그인 join이 성공하며 chat:false를 주면) 사유를 컨테이너가 구분해 넘기게 계약을 넓혀야 한다.
+//  - 비로그인이 뮤트보다 앞인 이유: 뮤트는 개인 큐(/user/queue/moderation, AI-05)로 오는 값이라
+//    비로그인 상태에서는 설 수 없다. 혹시 남아 있어도 지금 할 수 있는 행동을 먼저 안내한다.
+type LockReason = 'disabled-by-container' | 'anonymous' | 'muted'
+const lockReason = computed<LockReason | null>(() => {
+  if (props.disabled) return 'disabled-by-container'
+  if (!auth.isLoggedIn) return 'anonymous'
+  if (live.muted) return 'muted'
+  return null
+})
+const locked = computed(() => lockReason.value !== null)
 const lockText = computed(() => {
-  if (props.disabled) return props.disabledText ?? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
+  if (lockReason.value === 'disabled-by-container')
+    return props.disabledText ?? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
+  // 라이브 진입 자체는 비로그인도 허용한다(구경 허용 정책, 라우터 가드가 안 막는다) — 잠그는 건 전송뿐이다.
+  if (lockReason.value === 'anonymous')
+    return '🔒 로그인하면 채팅에 참여할 수 있어요. 구경은 로그인 없이도 계속할 수 있어요.'
   // 뮤트 해제 시각은 서버값(mutedUntil) 기준 표시(규칙 5). 재접속 복원 전(null, S15P11A704-300)이면 폴백 문구.
   if (live.mutedUntil !== null) {
     const t = new Date(live.mutedUntil)
@@ -54,39 +80,102 @@ const lockText = computed(() => {
   return '🔒 채팅이 일시 제한되었어요. 잠시 후 다시 시도해 주세요.'
 })
 
+// 빈 목록 문구 (S15P11A704-428) — 잠긴 방에서 "먼저 인사를 건네보세요"를 권하면 바로 아래 입력창이
+// LockNote로 막힌 것과 모순된다. 사실("아직 채팅이 없어요")은 같고 권유만 보낼 수 있을 때 붙인다.
+// 잠금 사유는 여기서 다시 안내하지 않는다 — LockNote가 바로 아래에서 이미 말한다(중복 방지).
+const emptyText = computed(() =>
+  locked.value ? '아직 채팅이 없어요' : '아직 채팅이 없어요 — 먼저 인사를 건네보세요',
+)
+
+/**
+ * 스크린리더 통지 리전 (S15P11A704-422).
+ *
+ * 라이브 채팅에 들어오는 새 메시지를 비시각 사용자가 전혀 알 수 없었다 — 목록에 role도 라이브 리전도 없었다.
+ *
+ * 목록 자체에 {{aria-live}}를 걸지 않고 **전용 리전 하나로 모은 이유**가 둘이다.
+ *  1. {{aria-relevant="additions"}}는 꼬리 추가와 앞단 추가를 구분하지 못한다. 과거 조회(379)가 한 번에 20건을
+ *     prepend하므로, 목록에 라이브를 걸면 사용자가 위로 스크롤한 순간 옛 메시지 20건이 낭독된다 — 고치려던
+ *     소음보다 더 크다. 이 패널은 이미 꼬리 추가만 세는 수단(appendedRowCount)을 갖고 있어 그걸 쓴다.
+ *  2. {{v-if}}로 나타나는 {{role="status"}} 요소는 내용과 함께 삽입되면 낭독을 건너뛰는 리더가 있다(MR !148 리뷰).
+ *     상주하는 리전에 텍스트만 갈아 끼우면 그 문제가 없다. 연결 안내·전송 실패도 여기로 모은다.
+ *
+ * {{role="alert"}}인 검열 경고는 그대로 둔다 — alert은 삽입 시 낭독이 규격에 포함된 역할이라 같은 문제가 없다.
+ */
+const srAnnouncement = ref('')
+
+/**
+ * 실시간 연결 상태 안내 (S15P11A704-425).
+ *
+ * 스토어에 connectionStatus가 있었는데 템플릿 어디에도 렌더되지 않아, 소켓이 끊겨 채팅·입찰 건수·타이머
+ * 동기화가 멈춘 상태와 "그냥 조용한 상태"를 구분할 수 없었다 — 사용자는 허공에 타이핑하게 된다.
+ *
+ * 'idle'·'closed'·'connected'는 안내하지 않는다.
+ *  - 'idle': 아직 연결을 시작하지 않은 상태. **목 모드 대기방은 자체 드라이버로 돌아 이 값이 계속 'idle'이다**
+ *    (WaitingRoomView가 목에선 connectWaitingRoom을 부르지 않는다) — 여기에 배너를 띄우면 정상 화면에
+ *    상시 경고가 붙는다.
+ *  - 'closed': 사용자가 방을 떠나 의도적으로 끊은 상태.
+ *
+ * 재연결 주기 중 'connecting'으로 되돌아가지 않는다 — liveSocket이 activate() 시점에만 'connecting'을 세우고
+ * 재연결 진입은 onWebSocketClose가 'reconnecting'으로 잡으므로, 복구까지 문구가 흔들리지 않는다.
+ */
+const connectionNote = computed(() => {
+  if (live.connectionStatus === 'reconnecting') return '연결이 끊겼어요 — 다시 연결 중이에요'
+  if (live.connectionStatus === 'connecting') return '실시간 연결 중이에요'
+  return null
+})
+// 시각 요소는 v-if로 나타나므로 통지는 상주 리전이 맡는다(S15P11A704-422). 값이 사라질 때(연결 복구)는
+// 리전을 비우지 않는다 — 직전 안내를 지우려고 빈 문자열을 넣으면 리더가 그것도 변경으로 읽을 수 있다.
+watch(connectionNote, (note) => {
+  if (note) srAnnouncement.value = note
+})
+
+// 과거 조회 진행·완료 통지(S15P11A704-422). 새 메시지 통지가 꼬리 추가만 대상이라 prepend는 조용한데,
+// 그러면 위로 스크롤해 불러온 사실 자체를 비시각 사용자가 알 수 없다 — 시작과 끝을 여기서 알린다.
+watch(
+  () => live.chatLoadingOlder,
+  (loading, before) => {
+    if (loading) srAnnouncement.value = '이전 메시지 불러오는 중'
+    else if (before)
+      srAnnouncement.value = live.chatHasMore
+        ? '이전 메시지를 불러왔어요'
+        : '이전 메시지를 모두 불러왔어요'
+  },
+)
+
+// 전송 실패가 새로 생기면 알린다(S15P11A704-422). 행마다 role="status"를 두는 대신 여기서 한 번 알린다 —
+// 실패는 재시도·닫기 조치가 필요한 상태라 통지 가치가 있고, 인라인 표식은 시각 사용자용으로 남는다.
+const failedCount = computed(() => messages.value.filter((m) => m.failed === true).length)
+watch(failedCount, (now, before) => {
+  if (now > before) srAnnouncement.value = '보낸 메시지가 전송되지 않았어요. 다시 시도할 수 있어요.'
+})
+
 const draft = ref('')
 const asQuestion = ref(false)
 
-// AI-05 개인 검열 경고(MODERATION_WARNING) — 발신자에게만 일시 배너로 띄우고 몇 초 뒤 사라진다.
-// 스토어의 moderationWarning.id가 바뀔 때마다(같은 사유 반복 포함) 다시 띄운다. 입력 잠금은 CHAT_MUTED(locked) 담당.
-const WARNING_VISIBLE_MS = 6000
+// AI-05 개인 검열 경고(MODERATION_WARNING) — 발신자에게만 보이는 안내. 입력 잠금은 CHAT_MUTED(locked) 담당.
+// 스토어의 moderationWarning.id가 바뀔 때마다(같은 사유 반복 포함) 다시 띄운다.
+//
+// **자동으로 사라지지 않는다(S15P11A704-428).** 6초 자동 소멸 + 한 줄 말줄임이던 동안엔 사유가 길면 읽기 전에
+// 사라지고 다시 불러올 방법이 없었다 — 이유를 모른 채 같은 이유로 재차 경고·뮤트를 받게 된다. 이 안내의 목적이
+// "왜 걸렸는지"를 전달하는 것이므로 사용자가 닫을 때까지 남긴다(그래서 타이머가 없다).
 const warningText = ref<string | null>(null)
-let warningTimer: ReturnType<typeof setTimeout> | null = null
 watch(
   () => live.moderationWarning,
   (w) => {
     if (!w) {
-      // 스토어에서 경고가 지워지면($reset·방 재입장) 떠 있던 토스트도 즉시 내린다(리뷰 3).
+      // 스토어에서 경고가 지워지면($reset·방 재입장) 떠 있던 안내도 즉시 내린다(리뷰 3).
       warningText.value = null
-      if (warningTimer !== null) {
-        clearTimeout(warningTimer)
-        warningTimer = null
-      }
       return
     }
     // 최종 명세(414): message가 사용자 표시 문구다 → 그대로 띄운다. reason은 공개 enum(서버 코드)이라
     // 사용자에게 노출하지 않고 콘솔로만 남긴다(356 해소). message가 비어 오면 안전한 폴백 문구로 대체한다.
     if (w.reason) console.warn('[chat] MODERATION_WARNING reason:', w.reason)
     warningText.value = w.message || '부적절한 내용으로 검열 경고를 받았어요'
-    if (warningTimer !== null) clearTimeout(warningTimer)
-    warningTimer = setTimeout(() => {
-      warningText.value = null
-    }, WARNING_VISIBLE_MS)
   },
 )
-onUnmounted(() => {
-  if (warningTimer !== null) clearTimeout(warningTimer)
-})
+function dismissWarning() {
+  warningText.value = null
+}
 
 // 검열 표시 정책 (CHAT-03, 최종 명세 정합 S15P11A704-413).
 // 구 per-message moderationStatus(FLAGGED/BLOCKED) 모델은 폐기됐다. 최종 명세는:
@@ -192,7 +281,41 @@ watch(messages, async (next, prev) => {
     if (prependedCount > 0) el.scrollTop += measurePrependedPx(el, prependedCount)
     if (appended > 0) unreadCount.value += appended
   }
+  // 꼬리에 붙은 것만 통지한다(S15P11A704-422) — 과거 조회 prepend·에코 승격은 appended가 0이라 조용하다.
+  // 내가 방금 보낸 낙관 행은 빼고 통지한다(!150 리뷰 1) — 직접 친 문장을 되읽으면 통지 채널을 가장
+  // 아깝게 쓰는 것이고, 전송 결과는 실패 통지가 따로 맡는다.
+  if (appended > 0) {
+    const others = next.slice(next.length - appended).filter((m) => !isMyOptimistic(m))
+    if (others.length > 0) announceAppended(others.length, others)
+  }
 })
+
+/**
+ * 내가 보낸 뒤 아직 서버 에코로 승격되지 않은 행 (S15P11A704-422).
+ *
+ * 낙관 행 id는 `opt-` 프리픽스로 발급되고(stores/live.ts nextOptimisticId, 416) 서버 id는 ULID라 겹치지
+ * 않는다. 에코가 오면 행이 서버 값으로 통째 교체돼 이 판정에서 빠지지만, 그 프레임은 꼬리 키가 그대로라
+ * appended가 0이므로 애초에 통지 대상이 아니다.
+ *
+ * 리뷰가 제안한 `pinned`(= send()가 세운 pinNextToBottom) 대신 이걸 쓰는 이유: pinned는 프레임 단위
+ * 불리언이라 "이 프레임에 내 전송이 있었다"까지만 알려 준다. 내 전송과 남의 메시지가 같은 프레임에 들어오면
+ * 남의 메시지까지 함께 조용해진다 — 행 단위로 가리면 그 경우에도 남의 메시지는 통지된다.
+ */
+function isMyOptimistic(m: ChatMessage): boolean {
+  return m.id.startsWith('opt-')
+}
+
+/**
+ * 새 메시지 통지 문구 (S15P11A704-422). 한 건이면 그대로 읽고, 여러 건이 한 프레임에 들어오면 건수 + 마지막만
+ * 읽는다 — 전부 읽으면 라이브 채팅에선 낭독이 끝나기 전에 다음 묶음이 온다.
+ */
+function announceAppended(count: number, rows: ChatMessage[]): void {
+  const last = rows[rows.length - 1]
+  if (!last) return
+  const who = last.nickname ?? '탈퇴한 사용자'
+  const body = `${who}: ${last.text}`
+  srAnnouncement.value = count === 1 ? body : `새 메시지 ${count}개. 마지막 ${body}`
+}
 
 // 상단 근처에 닿으면 이전 메시지를 불러온다(과거 조회, S15P11A704-379). 중복은 store가 loadingOlder로 막는다.
 const LOAD_OLDER_THRESHOLD_PX = 80
@@ -233,7 +356,7 @@ function send() {
   // 내 메시지는 위치와 무관하게 바닥으로 보내고, 미읽음으로 오인하지 않게 한다(위 watch가 pinned로 처리).
   // pinNextToBottom은 아래 sendChat이 반드시 chat을 교체해 watch가 돌 때 소비된다 — 안 돌면 다음 남의
   // 메시지에서 잘못 소비되므로, 이 함수의 가드가 sendChat의 내부 가드(muted·빈 문자열)를 이미 덮어야 한다:
-  // locked = props.disabled || live.muted(muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
+  // locked(종료·비로그인·뮤트 — muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
   // 같은 tick이라 경합도 없다. ⚠️ sendChat에 가드가 더 붙으면 여기 조건도 함께 맞춰야 이 소비 보장이 유지된다.
   pinNextToBottom = true
   live.sendChat(draft.value, asQuestion.value)
@@ -264,20 +387,23 @@ function onEnterKey(e: KeyboardEvent) {
       {{ title }}
     </div>
 
-    <!-- AI-05 개인 검열 경고 토스트 — 발신자에게만, 몇 초 뒤 사라짐. 레드=기능색이라 중립 다크 pill 사용(규칙 1) -->
+    <!-- AI-05 개인 검열 경고 — 발신자에게만. 닫을 때까지 남는다(S15P11A704-428): 이유를 읽는 것이 목적이라
+         자동 소멸·말줄임을 걷어냈다. 여러 줄로 늘어나므로 rounded-full 대신 각을 죽인 박스이고, 아이콘은
+         첫 줄에 맞춘다(items-start). 레드=라이브·입찰 기능색이라 중립 다크 톤(규칙 1). -->
     <div
       v-if="warningText"
-      class="text-on-dark bg-ink/90 absolute top-14 left-1/2 z-[2] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full px-3.5 py-2 text-[12px] shadow-lg backdrop-blur-md"
+      class="text-on-dark bg-ink/90 absolute top-14 left-1/2 z-[2] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-start gap-2 rounded-[12px] px-3.5 py-2 text-[12px] shadow-lg backdrop-blur-md"
       role="alert"
     >
       <svg
-        class="h-3.5 w-3.5 flex-none"
+        class="mt-[3px] h-3.5 w-3.5 flex-none"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
         stroke-width="2"
         stroke-linecap="round"
         stroke-linejoin="round"
+        aria-hidden="true"
       >
         <path
           d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
@@ -285,7 +411,29 @@ function onEnterKey(e: KeyboardEvent) {
         <path d="M12 9v4" />
         <path d="M12 17h.01" />
       </svg>
-      <span class="truncate">{{ warningText }}</span>
+      <span class="min-w-0 flex-1 leading-relaxed">{{ warningText }}</span>
+      <!-- p-1.5는 미관이 아니라 타깃 크기다 — 14px 아이콘 + 좌우 6px = 26×26으로 WCAG 2.5.8(AA) 최소 24를 넘긴다.
+           자동 소멸을 없앤 뒤로 이 버튼이 경고를 걷는 **유일한** 수단이고, 그동안 안내가 메시지 목록을 덮고
+           있어 못 맞히면 채팅을 못 읽는다. 더 줄이지 말 것(!142 리뷰 1). -->
+      <button
+        type="button"
+        class="text-on-dark-dim hover:text-on-dark -mr-1 flex-none rounded p-1.5 transition-colors motion-reduce:transition-none"
+        aria-label="검열 경고 닫기"
+        @click="dismissWarning"
+      >
+        <svg
+          class="h-3.5 w-3.5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
     </div>
 
     <!-- 정적 안내(대기방 문맥 등) — 서버 공지(pinnedNotice)와 별개. 디자인 원본 `.notice`는 레드 틴트 -->
@@ -322,13 +470,19 @@ function onEnterKey(e: KeyboardEvent) {
       <div
         v-if="live.chatLoadingOlder"
         class="bg-ink text-surface absolute top-2 left-1/2 z-[1] -translate-x-1/2 rounded-full px-3 py-1 text-[11px] shadow-md backdrop-blur-sm"
-        role="status"
       >
         이전 메시지 불러오는 중…
       </div>
+      <!-- 스크린리더 통지 리전 (S15P11A704-422) — 화면에서 보이지 않고 항상 DOM에 남는다.
+           내용을 갈아 끼우는 방식이라 v-if 삽입으로 낭독을 놓치는 문제가 없다(MR !148 리뷰). -->
+      <p class="sr-only" role="status" aria-live="polite">{{ srAnnouncement }}</p>
+      <!-- role="log"은 채팅 로그의 의미를 준다(탐색에 쓰인다). 다만 log의 암시 aria-live(polite)는 끈다 —
+           그대로 두면 과거 조회 prepend 20건까지 낭독된다. 새 메시지 통지는 위 리전이 꼬리 추가만 골라 맡는다. -->
       <div
         ref="listEl"
         class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3"
+        role="log"
+        aria-live="off"
         @scroll="onScroll"
       >
         <!-- 과거 조회 끝(S15P11A704-379) — 맨 위에 도달했고 더 없을 때. 인라인이라 스크롤백 최상단에 정적으로 뜬다. -->
@@ -346,8 +500,12 @@ function onEnterKey(e: KeyboardEvent) {
           이전 메시지가 많아 여기까지만 불러왔어요
         </p>
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
-          아직 채팅이 없어요 — 먼저 인사를 건네보세요
+          {{ emptyText }}
         </p>
+        <!-- 실패 행은 좌측 보더로 행 자체를 표시한다(S15P11A704-424) — 인라인 문구만으로는 빠르게 흐르는
+             라이브 채팅에서 내 메시지가 안 나갔다는 걸 놓친다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
+             (설명을 :class 배열 안에 줄 주석으로 두지 않는다 — 속성이 한 줄로 접히면 뒤 항목이 통째로
+              주석 처리돼 클래스가 조용히 사라진다. 빌드는 그대로 통과한다.) -->
         <div
           v-for="m in messages"
           :key="m.clientMessageId ?? m.id"
@@ -356,6 +514,7 @@ function onEnterKey(e: KeyboardEvent) {
           :class="[
             highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
             m.pending ? 'opacity-60' : '',
+            m.failed ? 'border-faint border-l-2 pl-2' : '',
           ]"
         >
           <span
@@ -376,8 +535,28 @@ function onEnterKey(e: KeyboardEvent) {
           >
           <!-- 전송 실패(S15P11A704-383·400) — 대기 큐 상한 초과로 폐기됨. 재입력 신호라 흐리게 안 하고
              중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1). 재시도(같은 clientMessageId, 멱등)·닫기 경로 -->
-          <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[10px]">
-            <span class="text-dim font-medium" role="status">· 전송 실패</span>
+          <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[11.5px]">
+            <!-- 표식을 키우고(10 → 11.5px) 굵게, 아이콘을 붙였다(S15P11A704-424). 이전엔 text-dim 10px라
+                 "주의를 끈다"는 의도와 실제 렌더가 어긋났다. 색이 아니라 크기·굵기·아이콘으로 대비를 만든다. -->
+            <span class="text-ink inline-flex items-center gap-1 font-semibold">
+              <svg
+                class="h-3 w-3 flex-none"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+                />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+              </svg>
+              전송 실패
+            </span>
             <button
               type="button"
               class="text-ink disabled:text-faint font-semibold underline underline-offset-2 hover:no-underline disabled:no-underline"
@@ -429,7 +608,45 @@ function onEnterKey(e: KeyboardEvent) {
 
     <!-- 입력 -->
     <div class="border-line flex-none border-t p-3">
-      <LockNote v-if="locked" :text="lockText" />
+      <!-- 연결 상태 안내 (S15P11A704-425) — 입력 바로 위에 둔다. 타이핑하는 자리 옆이 가장 눈에 걸리고,
+           헤더 아래는 검열 경고(absolute top-14)와 박스가 겹친다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1) —
+           끊김을 레드로 칠하면 "지금 벌어지는 일" 신호와 뜻이 섞인다. -->
+      <p
+        v-if="connectionNote"
+        class="bg-line/40 text-dim mb-2.5 flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[12px]"
+      >
+        <svg
+          class="h-3.5 w-3.5 flex-none"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3" />
+          <path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3" />
+          <path d="M3 17v-5h5M21 7v5h-5" />
+        </svg>
+        {{ connectionNote }}
+      </p>
+      <template v-if="locked">
+        <LockNote :text="lockText" />
+        <!-- 비로그인 잠금에는 갈 곳을 함께 준다 — 사유만 알려주고 경로가 없으면 안내가 끝이 되어 버린다.
+             복귀 지점은 헤더 지갑 칩과 같은 방식으로 redirect 쿼리에 실어 보낸다(useKakaoAuth가 소비).
+             LockNote(shared/ui)에 액션 슬롯을 만들지 않고 바깥에 둔 이유는 둘이다 — shared는 FE1 소유라
+             계약 변경이 합의 대상이고(규칙 4), 액션이 필요한 호출부가 아직 하나뿐이라 공용화 근거도 없다
+             (AGENTS 컨벤션: 같은 UI가 두 번째로 등장할 때 추출).
+             레드(terra)는 라이브·입찰 기능색이라 안내엔 쓰지 않고 중립 ink 링크로 둔다(규칙 1). -->
+        <RouterLink
+          v-if="lockReason === 'anonymous'"
+          :to="{ name: 'login', query: { redirect: route.fullPath } }"
+          class="text-ink mt-2 inline-block text-[12px] font-semibold underline underline-offset-2 hover:no-underline"
+        >
+          로그인하기
+        </RouterLink>
+      </template>
       <template v-else>
         <div class="flex items-end gap-2">
           <textarea

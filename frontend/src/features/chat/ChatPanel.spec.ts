@@ -1,8 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
 import { CHAT_OLDER_MAX, useLiveStore, type ChatMessage } from '@/stores/live'
+import { useAuthStore, type MemberProfile } from '@/stores/auth'
 import ChatPanel from './ChatPanel.vue'
+
+// ChatPanel이 setup에서 useRoute()를 부른다 — 비로그인 잠금의 로그인 링크가 복귀 경로를 실어 보내기 때문이다
+// (S15P11A704-430). 라우터 없이 부르면 undefined라 AppHeader.spec과 같은 방식으로 최소 스텁만 준다.
+const currentPath = ref('/rooms/1/live')
+vi.mock('vue-router', async () => {
+  const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
+  return {
+    ...actual,
+    useRoute: () => ({
+      get fullPath() {
+        return currentPath.value
+      },
+    }),
+  }
+})
+
+const RouterLinkStub = { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' }
+
+function member(): MemberProfile {
+  return { id: 25, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null }
+}
 
 // older 보관 상한(406) 검증용 — 상한만큼의 older 행 배열.
 const olderRowsAtCap = (): ChatMessage[] =>
@@ -104,8 +127,14 @@ async function mountAndTrim(supported: boolean, scrollTop: number) {
   return geo
 }
 
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  // 기본 픽스처는 로그인 상태다 — 채팅의 정상 시나리오이고, 비로그인은 전송 자체가 잠긴다(S15P11A704-430).
+  // 이걸 빼면 입력창을 만지는 모든 테스트가 잠금 안내만 보게 된다.
+  useAuthStore().user = member()
+})
 afterEach(() => {
+  currentPath.value = '/rooms/1/live'
   restoreOffsets?.()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -387,5 +416,382 @@ describe('ChatPanel — Enter 전송 · IME 조합 가드 (S15P11A704-420)', () 
 
     expect(send).not.toHaveBeenCalled() // 미완성 문장 전송 방지
     expect(evt.defaultPrevented).toBe(false) // 조합 확정을 막지 않는다(이 수정의 절반)
+  })
+})
+
+// 비로그인 시청자의 채팅 전송 (S15P11A704-430).
+// 이전에는 locked가 로그인 여부를 보지 않아 입력창이 그대로 열려 있었고, sendChat이 닉네임 null로 낙관 행을
+// 올린 뒤 실 서버(WS 인증 필요)가 거절했다 — 사용자는 왜 안 되는지도, 어디로 가야 하는지도 알 수 없었다.
+describe('ChatPanel — 비로그인 채팅 안내 (S15P11A704-430)', () => {
+  const mountAnonymous = (props: Record<string, unknown> = {}) => {
+    useAuthStore().user = null
+    return mount(ChatPanel, {
+      props: { roomId: 1, ...props },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+  }
+
+  it('비로그인이면 입력창을 잠그고 로그인 안내를 띄운다 — 열람은 계속 허용', async () => {
+    const live = useLiveStore()
+    live.chat = [msg('a')]
+    const wrapper = mountAnonymous()
+    await flushPromises()
+
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).toContain('로그인하면 채팅에 참여할 수 있어요')
+    // 구경 허용 정책 — 라이브 진입 자체는 막지 않으므로 메시지는 계속 보여야 한다
+    expect(wrapper.text()).toContain('a')
+  })
+
+  it('로그인 링크가 지금 화면을 복귀 지점으로 실어 보낸다', async () => {
+    currentPath.value = '/rooms/7/live'
+    const wrapper = mountAnonymous()
+    await flushPromises()
+
+    const link = wrapper.getComponent({ name: 'RouterLink' })
+    expect(link.props('to')).toEqual({ name: 'login', query: { redirect: '/rooms/7/live' } })
+  })
+
+  it('비로그인 Enter는 전송되지 않는다 — 닉네임 null 낙관 행이 올라가지 않아야 한다', async () => {
+    const live = useLiveStore()
+    const send = vi.spyOn(live, 'sendChat').mockImplementation(() => {})
+    const wrapper = mountAnonymous()
+    await flushPromises()
+
+    // 입력창 자체가 없으므로 Enter를 칠 대상도 없다 — 그게 이 잠금의 요점이다
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('컨테이너가 잠근 방이면 로그인을 권하지 않는다 — 로그인으로 풀리지 않을 수 있다', async () => {
+    const wrapper = mountAnonymous({ disabled: true })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('종료된 방송이라 채팅을 보낼 수 없어요')
+    expect(wrapper.text()).not.toContain('로그인하면')
+    expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
+  })
+
+  // 컨테이너가 사유를 직접 지정하는 경로(대기방의 !permissions.chat)도 같은 우선순위를 탄다.
+  // 이 값이 터미널 사유라는 보장은 컨테이너 몫이라는 계약을 여기서 고정한다 — 그 전제가 바뀌면
+  // 사유를 구분해 넘기도록 계약을 넓혀야 하고, 그때 이 테스트가 먼저 걸린다(!140 리뷰 1).
+  it('컨테이너가 사유 문구를 지정하면 그것만 보여준다 — 로그인 유도로 덮지 않는다', async () => {
+    const wrapper = mountAnonymous({
+      disabled: true,
+      disabledText: '🔒 이 방에서는 채팅이 제한됐어요',
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('이 방에서는 채팅이 제한됐어요')
+    expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
+  })
+
+  it('로그인 상태에선 잠금도 링크도 없다', async () => {
+    const wrapper = mount(ChatPanel, {
+      props: { roomId: 1 },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('textarea').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
+  })
+})
+
+// 채팅 상태 문구·검열 경고 표시 정합 (S15P11A704-428).
+// 경고는 6초 뒤 사라지고 한 줄로 잘려서, 왜 걸렸는지 못 읽은 채 같은 이유로 재차 뮤트될 수 있었다.
+// 빈 목록은 잠금 여부와 무관하게 "먼저 인사를 건네보세요"를 권해, 막힌 입력창과 모순됐다.
+describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', () => {
+  const warn = (message: string) => ({
+    id: 1,
+    reason: 'OFF_PLATFORM_TRADE',
+    message,
+    messageId: 'srv-1',
+  })
+
+  it('경고는 시간이 지나도 사라지지 않는다 — 이유를 읽는 것이 목적이다', async () => {
+    vi.useFakeTimers()
+    try {
+      setAnchorSupport(false)
+      const live = useLiveStore()
+      const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+      await flushPromises()
+
+      live.moderationWarning = warn('외부 거래 유도는 제한됩니다.')
+      await flushPromises()
+      expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.')
+
+      // 이전 구현은 6초 뒤 지웠다 — 그 자리로 돌아가면 여기서 걸린다
+      vi.advanceTimersByTime(60_000)
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('닫기 버튼으로만 사라진다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = warn('연락처 공유는 제한됩니다.')
+    await flushPromises()
+
+    await wrapper.get('[aria-label="검열 경고 닫기"]').trigger('click')
+
+    expect(wrapper.text()).not.toContain('연락처 공유는 제한됩니다.')
+    wrapper.unmount()
+  })
+
+  it('긴 사유를 말줄임으로 자르지 않는다 — 잘리면 읽을 수 없다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = warn(
+      '외부 메신저로 거래를 유도하는 내용이 감지되었어요. 반복되면 채팅이 제한될 수 있어요.',
+    )
+    await flushPromises()
+
+    // jsdom엔 레이아웃이 없어 실제 잘림은 못 본다 — truncate 클래스 부재로 고정한다(이 티켓의 실제 결함).
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.html()).not.toContain('truncate')
+    wrapper.unmount()
+  })
+
+  it('잠긴 방의 빈 목록은 인사를 권하지 않는다 — 입력창이 막혀 있다', async () => {
+    setAnchorSupport(false)
+    const wrapper = mount(ChatPanel, {
+      props: { roomId: 1, disabled: true },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('아직 채팅이 없어요')
+    expect(wrapper.text()).not.toContain('먼저 인사를 건네보세요')
+  })
+
+  it('비로그인 잠금에서도 인사를 권하지 않는다', async () => {
+    setAnchorSupport(false)
+    useAuthStore().user = null
+    const wrapper = mount(ChatPanel, {
+      props: { roomId: 1 },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('먼저 인사를 건네보세요')
+  })
+
+  it('보낼 수 있으면 인사를 권한다 — 권유는 실행 가능할 때만', async () => {
+    setAnchorSupport(false)
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('먼저 인사를 건네보세요')
+  })
+})
+
+// 실패 표식 강화 (S15P11A704-424). 이전 표식은 text-dim 10px 인라인이라 "주의를 끈다"는 주석 의도와
+// 실제 렌더가 어긋났다 — 빠르게 흐르는 라이브 채팅에서 내 메시지가 안 나갔다는 걸 놓친다.
+describe('ChatPanel — 전송 실패 표식 강화 (S15P11A704-424)', () => {
+  // 422에서 통지를 상주 sr-only 리전으로 모으면서 이 표식의 role="status"를 뗐다(중복 낭독 방지) —
+  // 표식은 시각 사용자용 인라인 요소라 텍스트로 찾는다.
+  const failedMarker = (wrapper: VueWrapper) =>
+    wrapper.findAll('span').find((el) => el.text().trim() === '전송 실패')
+
+  it('실패 표식에 경고 아이콘이 붙는다 — 색 없이 대비를 만든다(레드=기능색 배제)', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true }]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const marker = failedMarker(wrapper)
+    if (!marker) throw new Error('전송 실패 표식을 찾지 못함')
+    expect(marker.find('svg').exists()).toBe(true)
+  })
+
+  it('실패 행 자체에 좌측 표시가 붙는다 — 인라인 문구만으로는 스캔이 안 된다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true }, msg('ok')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-chat-row]')
+    // 클래스 이름 자체가 아니라 "실패 행만 좌측 보더를 갖는다"는 대비를 본다
+    expect(rows[0].classes().some((c) => c.startsWith('border-l'))).toBe(true)
+    expect(rows[1].classes().some((c) => c.startsWith('border-l'))).toBe(false)
+  })
+})
+
+// 실시간 연결 상태 표시 (S15P11A704-425).
+// 스토어의 connectionStatus가 어디에도 렌더되지 않아, 끊긴 상태와 조용한 상태를 구분할 수 없었다.
+describe('ChatPanel — 연결 상태 표시 (S15P11A704-425)', () => {
+  const mountWith = async (status: ReturnType<typeof useLiveStore>['connectionStatus']) => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.connectionStatus = status
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('재연결 중이면 끊김을 알린다', async () => {
+    const wrapper = await mountWith('reconnecting')
+    expect(wrapper.text()).toContain('연결이 끊겼어요')
+  })
+
+  it('연결 중이면 진행 중임을 알린다 — 조용한 것과 구분된다', async () => {
+    const wrapper = await mountWith('connecting')
+    expect(wrapper.text()).toContain('실시간 연결 중이에요')
+  })
+
+  it('연결되면 안내를 띄우지 않는다', async () => {
+    const wrapper = await mountWith('connected')
+    expect(wrapper.text()).not.toContain('연결')
+  })
+
+  // 목 모드 대기방은 자체 드라이버로 돌아 connectionStatus가 계속 'idle'이다(connectWaitingRoom 미호출).
+  // 여기에 배너가 뜨면 정상 화면에 상시 경고가 붙는다 — 이 티켓이 만들 수 있었던 최악의 회귀다.
+  it('연결을 시작하지 않은 상태(idle)엔 배너를 띄우지 않는다 — 목 대기방 상시 경고 방지', async () => {
+    const wrapper = await mountWith('idle')
+    expect(wrapper.text()).not.toContain('연결')
+  })
+
+  it('의도적으로 끊은 상태(closed)엔 띄우지 않는다 — 퇴장은 사고가 아니다', async () => {
+    const wrapper = await mountWith('closed')
+    expect(wrapper.text()).not.toContain('연결')
+  })
+})
+
+// 스크린리더 통지 (S15P11A704-422).
+// 목록에 role도 라이브 리전도 없어 새 채팅을 전혀 통지하지 않았다. 통지를 상주 sr-only 리전 하나로 모으고,
+// 꼬리 추가만 대상으로 한다 — 과거 조회 prepend까지 낭독되면 고치려던 소음보다 커진다.
+describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
+  const region = (wrapper: VueWrapper) => wrapper.get('.sr-only[aria-live="polite"]')
+
+  const mounted = async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('a')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    return { live, wrapper }
+  }
+
+  // 남의 메시지는 서버 id(ULID)로 도착한다 — 내 낙관 행의 `opt-` 프리픽스와 구분되는 지점이고,
+  // 통지가 자기 발신을 거르는 근거다(!150 리뷰 1). msg()는 opt- id라 "내 행" 픽스처로 쓴다.
+  const from = (nickname: string, text: string, key: string): ChatMessage => ({
+    ...msg(key),
+    id: `srv-${key}`,
+    nickname,
+    text,
+  })
+
+  it('통지 리전은 내용이 없어도 DOM에 상주한다 — 삽입 시 낭독을 놓치지 않게', async () => {
+    const { wrapper } = await mounted()
+    // find로 본다 — 상주 여부가 이 테스트의 대상이라 없으면 throw가 아니라 false로 드러나야 한다
+    expect(wrapper.find('.sr-only[aria-live="polite"]').exists()).toBe(true)
+    expect(region(wrapper).text()).toBe('')
+  })
+
+  it('메시지 목록은 role="log"이고 암시 라이브는 꺼 둔다 — prepend 낭독 방지', async () => {
+    const { wrapper } = await mounted()
+    const list = wrapper.get('[role="log"]')
+    expect(list.attributes('aria-live')).toBe('off')
+  })
+
+  it('꼬리에 붙은 새 메시지를 발신자와 함께 통지한다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [msg('a'), from('준호', '안녕하세요', 'b')]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toBe('준호: 안녕하세요')
+  })
+
+  it('한 프레임에 여러 건이 들어오면 건수와 마지막만 통지한다 — 전부 읽으면 다음 묶음이 온다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [msg('a'), from('준호', '먼저', 'b'), from('서연', '마지막', 'c')]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toBe('새 메시지 2개. 마지막 서연: 마지막')
+  })
+
+  it('내가 보낸 메시지는 통지하지 않는다 — 직접 친 문장을 되읽는 소비다', async () => {
+    const { live, wrapper } = await mounted()
+    // sendChat이 올리는 낙관 행과 같은 모양(opt- id)
+    live.chat = [msg('a'), msg('mine')]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toBe('')
+  })
+
+  it('실제 전송 경로(입력 → 전송)로도 통지하지 않는다 — 스토어가 올린 낙관 행 기준', async () => {
+    const { wrapper } = await mounted()
+
+    // 목이 아닌 실제 sendChat을 태운다 — 낙관 행 id가 opt-로 발급되는 경로를 그대로 지난다
+    await wrapper.get('textarea').setValue('안녕하세요')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '전송')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('안녕하세요') // 목록엔 들어갔다
+    expect(region(wrapper).text()).toBe('') // 통지는 안 한다
+  })
+
+  it('내 전송과 남의 메시지가 같은 프레임이면 남의 것만 통지한다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [msg('a'), msg('mine'), from('서연', '안녕', 'other')]
+    await flushPromises()
+
+    // 내 행을 빼고 한 건이라 요약 없이 그대로 읽는다 — pinned 불리언으로 걸렀다면 둘 다 조용해진다
+    expect(region(wrapper).text()).toBe('서연: 안녕')
+  })
+
+  it('과거 조회 prepend는 새 메시지로 통지하지 않는다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [{ ...msg('old1'), older: true }, { ...msg('old2'), older: true }, msg('a')]
+    await flushPromises()
+
+    expect(region(wrapper).text()).not.toContain('새 메시지')
+  })
+
+  it('과거 조회는 시작과 끝을 알린다 — 꼬리 통지 대상이 아니어서 침묵하지 않게', async () => {
+    const { live, wrapper } = await mounted()
+
+    live.chatLoadingOlder = true
+    await flushPromises()
+    expect(region(wrapper).text()).toBe('이전 메시지 불러오는 중')
+
+    live.chatHasMore = false
+    live.chatLoadingOlder = false
+    await flushPromises()
+    expect(region(wrapper).text()).toBe('이전 메시지를 모두 불러왔어요')
+  })
+
+  it('연결 상태 변화를 통지한다 — 시각 배너는 v-if라 통지를 못 맡는다', async () => {
+    const { live, wrapper } = await mounted()
+    live.connectionStatus = 'reconnecting'
+    await flushPromises()
+
+    expect(region(wrapper).text()).toContain('연결이 끊겼어요')
+  })
+
+  it('전송 실패가 새로 생기면 조치 가능함을 함께 통지한다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [{ ...msg('a'), failed: true }]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toContain('전송되지 않았어요')
+    expect(region(wrapper).text()).toContain('다시 시도')
   })
 })

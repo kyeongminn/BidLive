@@ -28,7 +28,12 @@ import { issueSubscriberToken } from './api'
 
 const props = defineProps<{ roomId: number }>()
 
-type StageStatus = 'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'error' | 'mock'
+// 'no-publisher'와 'stream-ended'는 둘 다 "영상이 없다"지만 사용자에게 뜻이 반대다(S15P11A704-426) —
+// 전자는 아직 시작 전(기다리면 시작된다), 후자는 보던 방송이 사라짐(다시 이어질 수 있다).
+// 한 상태로 뭉쳐 두면 방금까지 보던 방송이 끊겼는데 "아직 시작 안 함"으로 안내돼,
+// 계속 기다려야 할지 나가야 할지 판단할 근거가 없어진다.
+type StageStatus =
+  'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'stream-ended' | 'error' | 'mock'
 const status = ref<StageStatus>('connecting')
 
 const videoRef = ref<HTMLVideoElement | null>(null)
@@ -39,8 +44,16 @@ let session: Session | null = null
 let subscriber: Subscriber | null = null
 // 스트림 수신 여부 — 재연결 복귀 지점 판정 + 남길 프레임 유무로 오버레이/배지를 가른다(반응형, 리뷰 5)
 const hasStream = ref(false)
+// "지금 받고 있나"(hasStream)와 "받은 적 있나"(everHadStream)는 다르다 — 재연결 복귀 문구는 후자로 갈라야 한다.
+// 정상 종료로 hasStream이 내려간 뒤 별개의 재연결 사이클이 돌면, hasStream만으로는 "받은 적 없음"과
+// 구분되지 않아 중단 안내가 '아직 시작 안 함'으로 되돌아간다(!134 리뷰 1). 세션 단위 값이라 connect()에서 함께 내린다.
+const everHadStream = ref(false)
 // 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
 let disposed = false
+
+// 자동재생 정책 대응 (S15P11A704-421) — 오디오가 있는 원격 스트림은 사용자 제스처 없이 자동재생이 차단된다.
+// 초기엔 muted로 재생을 보장(검은 화면·무음 방지)하고, 사용자가 「소리 켜기」로 음소거를 푼다(제스처 컨텍스트).
+const muted = ref(true)
 
 // LIVE-04 저대역폭 대응 — 수동 1단계(S15P11A704-378). 영상 트랙만 내려(subscribeToVideo(false)) 대역폭을 확보하고
 // 오디오는 유지한다. 자동 감지(networkQualityLevelChanged)는 OpenVidu CE 미지원(S15P11A704-359)이라 우선 수동 토글로 시작한다.
@@ -53,6 +66,45 @@ const canToggle = computed(
     (status.value === 'reconnecting' && hasStream.value),
 )
 const showAudioOnly = computed(() => !videoEnabled.value && canToggle.value)
+
+// 음소거 토글 (S15P11A704-423) — 첫 클릭은 자동재생 정책상의 「소리 켜기」 제스처를 겸한다(S15P11A704-421).
+// 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다.
+function toggleMute(): void {
+  muted.value = !muted.value
+  if (videoRef.value) videoRef.value.muted = muted.value
+}
+
+// 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안(목 모드는 소리가 없다).
+const canControlAudio = computed(() => hasStream.value)
+
+// 전체화면 (S15P11A704-423) — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇혀 몰입 시청이 안 되는 문제.
+// 대상은 이 컴포넌트의 루트다. 프레임(FE1)의 스테이지 컨테이너를 잡으려면 DOM 구조에 결합해야 하는데,
+// 레이아웃은 프레임 책임이라(docs/03 §4) 남의 구조를 가정하지 않는다.
+// ⚠️ 그래서 전체화면에는 상단 타이머 칩(FE1)이 따라오지 않는다 — 남은 시간이 안 보인다. 별도 협의 대상.
+const stageRef = ref<HTMLElement | null>(null)
+const isFullscreen = ref(false)
+
+// iPhone Safari엔 Element.requestFullscreen이 없다(iPadOS엔 있다). 옵셔널 호출이라 예외도 안 나고
+// catch도 안 타서 버튼이 조용히 무반응이 된다 — 웹모바일이 주 환경이라 아예 감춘다(!136 리뷰 1).
+// 표준 feature-detect이며 allowfullscreen 없는 iframe에서도 false다. 런타임에 바뀌지 않으므로 반응형이 아니다.
+const canFullscreen = document.fullscreenEnabled === true
+
+async function toggleFullscreen(): Promise<void> {
+  try {
+    // document.fullscreenElement가 아니라 내 상태로 판정한다 — 전자는 "아무 요소가 전체화면이면"이라,
+    // 프레임이 전체화면을 담당하게 되면 라벨은 「전체화면」인데 남의 전체화면을 끄게 된다(!136 리뷰 2).
+    if (isFullscreen.value) await document.exitFullscreen()
+    else await stageRef.value?.requestFullscreen?.()
+  } catch (error) {
+    // 브라우저가 거부할 수 있다(권한·제스처 컨텍스트). 상태는 fullscreenchange가 잡으므로 여기선 흘린다.
+    console.warn('[live/media] 전체화면 전환 실패:', error)
+  }
+}
+
+// 브라우저 UI(ESC·F11)로도 빠져나올 수 있어 상태는 이벤트로만 따라간다 — 클릭 시점에 뒤집지 않는다.
+function syncFullscreen(): void {
+  isFullscreen.value = document.fullscreenElement === stageRef.value
+}
 
 function toggleVideo(): void {
   videoEnabled.value = !videoEnabled.value
@@ -72,6 +124,10 @@ const overlayText = computed(() => {
       return '영상에 연결 중…'
     case 'no-publisher':
       return '판매자가 아직 송출을 시작하지 않았어요'
+    case 'stream-ended':
+      // 재송출되면 streamCreated가 다시 와서 자동 복귀한다 — 기다려도 된다는 근거를 문구에 담는다.
+      // 'reconnecting'과 같은 'A — B' 패턴을 따른다(오버레이는 한 줄 렌더).
+      return '판매자 송출이 중단됐어요 — 다시 시작되면 이어서 보여드려요'
     case 'error':
       return '영상 연결에 실패했어요'
     case 'reconnecting':
@@ -89,6 +145,8 @@ async function connect(): Promise<void> {
   session = null
   subscriber = null
   hasStream.value = false
+  everHadStream.value = false // 새 세션(첫 입장·방 전환·수동 재시도)은 아직 받은 적 없음으로 시작
+  muted.value = true // 새 연결은 자동재생 정책이 다시 적용되므로 음소거로 시작(S15P11A704-421)
   status.value = 'connecting'
   try {
     const { token } = await issueSubscriberToken(props.roomId)
@@ -105,14 +163,23 @@ async function connect(): Promise<void> {
       // 껐던 상태(재연결 재구독 등)면 새 구독에도 오디오만 유지한다(S15P11A704-378)
       subscriber.subscribeToVideo(videoEnabled.value)
       hasStream.value = true
-      status.value = 'live'
+      everHadStream.value = true
+      // status='live'는 <video>의 playing 이벤트가 세운다(S15P11A704-421) — 스트림 수신과 실제 재생 시작은
+      // 다르다. 검은/멈춘 화면에 LIVE로 표시되지 않도록 재생 대기(connecting)로 두고, playing이 live로 올린다.
+      // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다. 두 예외:
+      //  (a) 재연결 흐름은 reconnecting/reconnected가 관리하므로 건드리지 않는다.
+      //  (b) 영상 끈 오디오-온리(videoEnabled=false)는 <video>가 숨겨져 playing이 안 오니 스트림 도착 즉시 live로
+      //      올린다 — 안 그러면 connecting에 갇혀 「영상 켜기」 토글이 사라져 복구가 불가능하다(리뷰 2).
+      if (status.value === 'reconnecting') return
+      status.value = videoEnabled.value ? 'connecting' : 'live'
     })
     session.on('streamDestroyed', (event) => {
       // 내 회선 끊김으로 인한 소멸은 재연결 경로다 — 상태·hasStream을 유지한다(reconnecting을 덮지 않게, 리뷰 4)
       if ((event as StreamEvent).reason === 'networkDisconnect') return
       subscriber = null
       hasStream.value = false
-      status.value = 'no-publisher'
+      // 여기 오는 건 "받다가 소멸"뿐이다(판매자 unpublish·이탈, 서버측 종료) — 송출 전이 아니다(S15P11A704-426).
+      status.value = 'stream-ended'
     })
 
     // ── 네트워크 대응 (LIVE-04) ──
@@ -121,7 +188,16 @@ async function connect(): Promise<void> {
       status.value = 'reconnecting'
     })
     session.on('reconnected', () => {
-      status.value = hasStream.value ? 'live' : 'no-publisher'
+      // 재연결은 SDK가 마지막 프레임을 유지한 채 복구하므로 playing이 재발화하지 않을 수 있다 —
+      // 재생 게이트(S15P11A704-421)를 의도적으로 우회하고 hasStream 기준으로 즉시 복귀한다(리뷰 3).
+      // 프레임이 없을 때 무엇으로 복귀하느냐는 hasStream으로 못 가른다 — 위 reconnecting이 status를 무조건
+      // 덮으므로 직전의 'stream-ended'가 이미 지워져 있고, "정상 종료 → 별개의 재연결"과 "받은 적 없는 방의
+      // 재연결"이 둘 다 !hasStream으로 보인다. 그래서 everHadStream으로 판정한다(!134 리뷰 1).
+      status.value = hasStream.value
+        ? 'live'
+        : everHadStream.value
+          ? 'stream-ended'
+          : 'no-publisher'
     })
     // 자동 재연결이 최종 실패(networkDisconnect)하면 에러로. 우리가 끊은 정상 종료는 무시한다.
     session.on('sessionDisconnected', (event) => {
@@ -142,12 +218,19 @@ async function connect(): Promise<void> {
       session = null
       return
     }
-    // 연결됐지만 아직 스트림이 없으면 판매자가 송출 전이다
-    if (status.value === 'connecting') status.value = 'no-publisher'
+    // 스트림을 아직 못 받았을 때만 '송출 전'이다. connect()는 기존 퍼블리셔의 streamCreated를 동기 emit한 뒤
+    // resolve할 수 있어(이미 송출 중인 방 입장), 그 경우 hasStream이 이미 서 있으니 no-publisher로 덮지 않는다(리뷰 1).
+    if (!hasStream.value && status.value === 'connecting') status.value = 'no-publisher'
   } catch (error) {
     console.warn('[live/media] 영상 연결 실패:', error)
     if (!disposed) status.value = 'error'
   }
+}
+
+// <video>가 실제로 재생을 시작하면 LIVE로 확정한다(S15P11A704-421). 스트림이 붙은 뒤(hasStream)에만 유효하며,
+// 재연결 프레임 복귀는 reconnected가 별도로 처리하므로 여기서 재판정하지 않아도 된다.
+function onStreamPlaying(): void {
+  if (hasStream.value && status.value === 'connecting') status.value = 'live'
 }
 
 function start(): void {
@@ -158,7 +241,10 @@ function start(): void {
   void connect()
 }
 
-onMounted(start)
+onMounted(() => {
+  document.addEventListener('fullscreenchange', syncFullscreen)
+  start()
+})
 
 // 방이 바뀌면(vue-router가 컴포넌트 재사용) 이전 세션을 끊고 새 방으로 재연결한다(리뷰 2)
 watch(
@@ -167,6 +253,7 @@ watch(
 )
 
 onUnmounted(() => {
+  document.removeEventListener('fullscreenchange', syncFullscreen)
   disposed = true
   session?.disconnect()
   session = null
@@ -176,15 +263,27 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative h-full w-full overflow-hidden">
+  <div ref="stageRef" class="bg-stage relative h-full w-full overflow-hidden">
+    <!-- 루트에 ref를 잡는 이유는 전체화면 대상이기 때문이다(S15P11A704-423).
+         주석을 루트 밖에 두면 프래그먼트가 되어 루트 엘리먼트를 잡을 수 없으므로 안에 둔다.
+         bg-stage를 여기 깐 것도 전체화면용이다 — 전체화면 요소는 부모 배경을 상속하지 않아 흰 배경이 된다. -->
     <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5).
          저대역폭 토글로 영상을 끄면(videoEnabled=false) 숨기고 아래 오디오-온리 오버레이가 대신 뜬다(S15P11A704-378) -->
+    <!-- 스트림이 붙으면(hasStream) connecting 동안에도 화면에 두고(위 오버레이가 덮음) 실제 재생을 기다린다 —
+         playing 이벤트가 보이는 <video>에서 확실히 발화해 LIVE로 전환하게 한다(S15P11A704-421).
+         muted 초기값은 자동재생 정책 통과용이고, 「소리 켜기」로 푼다. -->
     <video
-      v-show="videoEnabled && (status === 'live' || (status === 'reconnecting' && hasStream))"
+      v-show="
+        videoEnabled &&
+        hasStream &&
+        (status === 'live' || status === 'connecting' || status === 'reconnecting')
+      "
       ref="videoRef"
       class="h-full w-full object-cover"
+      :muted="muted"
       autoplay
       playsinline
+      @playing="onStreamPlaying"
     ></video>
 
     <!-- 재연결 중(프레임 유지 시) 배지. 프레임이 없으면 아래 오버레이가 안내한다. -->
@@ -193,9 +292,12 @@ onUnmounted(() => {
     <!-- 영상을 껐어도(videoEnabled=false) 재연결 배지는 띄운다(S15P11A704-378 리뷰 1) — networkDisconnect면
          오디오도 끊기는 중이라, 오디오-온리 오버레이의 "소리는 계속 들려요"만 남으면 오해를 준다. 배경 없는
          오버레이라 배지와 겹치지 않는다. -->
+    <!-- 중앙 정렬을 버리고 좌측으로 붙인 이유(S15P11A704-423): 시청 컨트롤이 같은 top-16 행으로 내려와
+         중앙 정렬이면 좁은 화면에서 컨트롤 아래로 파고든다. 배지는 재연결 중에만 뜨고 컨트롤은 그때도
+         살아 있어야 하므로(378 리뷰 1) 둘이 공존한다 — 가로를 나눠 갖는다. max-w는 컨트롤 폭 확보용. -->
     <div
       v-if="status === 'reconnecting' && hasStream"
-      class="text-on-dark bg-ink/80 absolute top-16 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
+      class="text-on-dark bg-ink/80 absolute top-16 left-4 flex max-w-[calc(100%-10rem)] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
       role="status"
     >
       <svg
@@ -271,15 +373,93 @@ onUnmounted(() => {
       <p class="text-[13px]">오디오만 재생 중이에요 — 소리는 계속 들려요</p>
     </div>
 
-    <!-- 저대역폭 토글 (S15P11A704-378, LIVE-04) — 볼 게 있을 때만. 영상만 끄고 오디오는 유지한다. -->
-    <button
-      v-if="canToggle"
-      type="button"
-      class="text-on-dark bg-ink/70 hover:bg-ink/85 absolute top-4 right-4 z-[5] flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
-      :aria-pressed="!videoEnabled"
-      @click="toggleVideo"
+    <!-- 시청 컨트롤 (S15P11A704-423) — 저대역폭·음소거·전체화면을 우상단 한 묶음으로 모은다.
+         하단(right-4 bottom-4)에 두면 프레임의 prodbar(inset-x-0 bottom-0 z-[6], FE1)가 덮는다 —
+         그쪽은 pointer-events를 풀지 않아 클릭까지 막히고, 모바일에선 prodbar가 상시 노출이라 상시 불가다.
+
+         top-4가 아니라 top-16인 이유: 타이머 칩(top-4 left-1/2 z-[6], FE1)이 중앙 정렬 + whitespace-nowrap이라
+         좁은 화면에서 폭이 줄지 않아 우측 컨트롤과 겹친다. 칩이 z-[6]이라 겹치면 컨트롤이 덮여, prodbar에서
+         고친 것과 같은 모양이 위쪽에서 재현된다(!136 리뷰 3). 위 재연결 배지가 같은 이유로 이미 top-16을 쓴다.
+         가로로 늘리지 않고 세로로 쌓는 것도 그 폭 경쟁을 만들지 않기 위해서다. -->
+    <div
+      v-if="canToggle || canControlAudio"
+      class="absolute top-16 right-4 z-[5] flex flex-col items-end gap-2"
     >
-      {{ videoEnabled ? '영상 끄기 · 소리만' : '영상 켜기' }}
-    </button>
+      <!-- 저대역폭 토글 (S15P11A704-378, LIVE-04) — 볼 게 있을 때만. 영상만 끄고 오디오는 유지한다. -->
+      <button
+        v-if="canToggle"
+        type="button"
+        class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
+        :aria-pressed="!videoEnabled"
+        @click="toggleVideo"
+      >
+        {{ videoEnabled ? '영상 끄기 · 소리만' : '영상 켜기' }}
+      </button>
+
+      <div class="flex items-center gap-2">
+        <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
+             눈에 걸리게 한다(S15P11A704-421의 의도 유지). 소리가 켜진 뒤엔 아이콘만 남겨 폭을 줄인다.
+             레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
+        <button
+          v-if="canControlAudio"
+          type="button"
+          class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
+          :aria-label="muted ? '소리 켜기' : '음소거'"
+          :title="muted ? '소리 켜기' : '음소거'"
+          @click="toggleMute"
+        >
+          <svg
+            class="h-3.5 w-3.5 flex-none"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+            <template v-if="muted">
+              <path d="M23 9l-6 6M17 9l6 6" />
+            </template>
+            <template v-else>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+            </template>
+          </svg>
+          <template v-if="muted">소리 켜기</template>
+        </button>
+
+        <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
+             상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
+        <button
+          v-if="canToggle && canFullscreen"
+          type="button"
+          class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors motion-reduce:transition-none"
+          :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
+          :title="isFullscreen ? '전체화면 종료' : '전체화면'"
+          @click="toggleFullscreen"
+        >
+          <svg
+            class="h-3.5 w-3.5 flex-none"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <template v-if="isFullscreen">
+              <path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4" />
+              <path d="M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4" />
+            </template>
+            <template v-else>
+              <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3" />
+              <path d="M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
+            </template>
+          </svg>
+        </button>
+      </div>
+    </div>
   </div>
 </template>
