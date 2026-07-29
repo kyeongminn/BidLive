@@ -11,7 +11,8 @@ import { commafyInput, parseAmount } from '@/shared/lib/amountInput'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { BID_LOCK_NOTE } from '@/shared/lib/participation'
 import LockNote from '@/shared/ui/LockNote.vue'
-import { bidErrorMessage, isPredictionAlreadyJoined, submitBid, type BidResult } from './api'
+import { placeBid, type PlaceBidResponse } from '@/shared/api/bids'
+import { bidErrorMessage, isPredictionAlreadyJoined } from './api'
 
 const props = defineProps<{
   auctionId: number
@@ -29,7 +30,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   /** 접수 성공 — 부모가 myBid 갱신 + 역할 확정 처리 */
-  submitted: [result: BidResult]
+  submitted: [result: PlaceBidResponse]
   /** 서버가 "이미 예측에 참여함"으로 거절 — 화면 잠금을 서버 판정에 맞춘다 */
   lockedByServer: []
 }>()
@@ -134,7 +135,7 @@ async function doSubmit() {
   idempotencyKey.value ??= crypto.randomUUID()
   pending.value = true
   try {
-    const result = await submitBid(props.auctionId, amount.value, idempotencyKey.value, {
+    const result = await placeBid(props.auctionId, { amount: amount.value }, idempotencyKey.value, {
       previousBidAmount: props.myBid,
       availableBalance: props.availableBalance,
     })

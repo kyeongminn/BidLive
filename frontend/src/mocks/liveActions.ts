@@ -1,11 +1,12 @@
 // 라이브 액션(BID-06 입찰 · PRED-01 예측 · WS-03 스냅샷) 목 응답.
 //
 // **백엔드 연동 전 임시 파일이다.** 응답 필드는 「최종(종합) 명세서」의 각 API 명세를 그대로 옮겼고,
-// 실 API가 붙으면 이 파일을 지우고 `features/*/api.ts`의 목 분기만 걷어내면 된다.
+// 실 API가 붙으면 이 파일을 지우고 `shared/api/*`의 목 분기만 걷어내면 된다.
+// 타입은 계약 레이어(`shared/api/*`)에서 가져온다 — 목이 계약을 정의하면 계약이 둘로 갈린다.
 // 목이 만든 값이라도 **명세에 없는 필드를 지어내지 않는다** — 붙일 때 계약이 어긋나기 때문이다.
 
-import type { BidResult } from '@/features/bid/api'
-import type { PredictionResult } from '@/features/prediction/api'
+import type { PlaceBidResponse } from '@/shared/api/bids'
+import type { SubmitPredictionResponse } from '@/shared/api/predictions'
 import type { RealtimeState } from '@/features/live/socket/realtimeState'
 
 /** 네트워크 왕복 흉내 — 제출 중 상태(pending)가 화면에서 보이게 하는 최소 지연 */
@@ -22,7 +23,7 @@ export async function mockSubmitBid(
   amount: number,
   previousBidAmount: number | null,
   availableBalance: number,
-): Promise<BidResult> {
+): Promise<PlaceBidResponse> {
   await delay(320)
   const additionalHoldAmount = amount - (previousBidAmount ?? 0)
   return {
@@ -41,7 +42,7 @@ export async function mockSubmitPrediction(
   auctionId: number,
   predictedPrice: number,
   stakeAmount: number,
-): Promise<PredictionResult> {
+): Promise<SubmitPredictionResponse> {
   await delay(320)
   return {
     predictionId: Date.now(),
