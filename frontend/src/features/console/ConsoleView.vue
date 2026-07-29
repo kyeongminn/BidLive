@@ -345,10 +345,14 @@ onUnmounted(() => {
       <p v-if="loadError" class="text-red mb-4 text-[13px]" role="alert">{{ loadError }}</p>
 
       <!--
-        우측 열은 와이어프레임이 `320px`인데 **의도적으로 넓혔다** (S15P11A704-445).
-        프리뷰가 `aspect-video w-full`이라 열 폭이 곧 프리뷰 크기인데, 320px에서는
-        약 288×162px라 판매자가 자기 구도·조명을 점검하기에 작다. 400px에서 약 368×207px다.
+        우측 열 `400px` — 프리뷰가 `aspect-video w-full`이라 **열 폭이 곧 프리뷰 크기**다.
+        와이어프레임은 `320px`이었는데, 그건 프리뷰 자리가 `height:150px` 회색 자리표시자일 때
+        맞춘 폭이다. 실제 카메라는 16:9라 320px에서 약 288×162px가 되고, 판매자가 송출 전
+        자기 구도·조명을 점검하기엔 작다. 400px에서 약 368×207px.
         왼쪽은 여전히 800px 이상이라 지표 3박스가 눌리지 않는다.
+
+        **와이어프레임도 같이 고쳤다** (디자인 레포 PR #8: 열 400px + 자리표시자 16:9).
+        구현만 바꿔 두면 다음에 대조하는 사람이 되돌린다 — 근거는 docs/02 「console 담당」.
       -->
       <div class="grid gap-4 lg:grid-cols-[1fr_400px]">
         <section class="bg-surface border-line rounded-2xl border p-5">

@@ -5,11 +5,12 @@ import BroadcastSlot from './BroadcastSlot.vue'
 // FE2 소유 프리뷰는 getUserMedia를 잡으므로 스텁으로 대체한다 (이 파일의 관심사는 액션 줄뿐).
 const stubs = { PublisherPreview: true }
 
-function render(props: Partial<InstanceType<typeof BroadcastSlot>['$props']> = {}) {
-  return mount(BroadcastSlot, {
-    props: { state: 'live', pending: false, ...props } as never,
-    global: { stubs },
-  })
+type SlotProps = InstanceType<typeof BroadcastSlot>['$props']
+
+// 캐스트 없이 필수 prop을 다 채운다 — `as never`로 지우면 props 계약이 바뀌어도 vue-tsc가 여기서 안 멈춘다
+function render(props: Partial<SlotProps> = {}) {
+  const merged: SlotProps = { state: 'live', pending: false, ...props }
+  return mount(BroadcastSlot, { props: merged, global: { stubs } })
 }
 
 function labels(wrapper: ReturnType<typeof render>) {
