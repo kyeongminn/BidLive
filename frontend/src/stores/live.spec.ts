@@ -431,3 +431,55 @@ describe('useLiveStore 낙관 행 전송 타임아웃 (S15P11A704-424)', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+// 화면 전환의 늦은 꼬리 (S15P11A704-329).
+//
+// connect·connectWaitingRoom·disconnect는 셋 다 동적 import를 await한 뒤에야 실제 연결·정리와 상태 쓰기를
+// 한다. 떠나는 화면의 꼬리가 다음 화면이 연결을 세운 뒤에 도착하면 (a) connectionStatus를 덮고
+// (b) `disconnectLiveSocket`이 `active`의 주인을 안 보므로 **다음 화면의 STOMP 연결을 끊는다.**
+//
+// ⚠️ **실 모드 경합은 이 하네스에서 재현할 수 없다.** vitest는 같은 모듈의 동적 import가 겹치면 목 모듈을
+//    한 번 더 인스턴스화한다 — 스토어가 실제로 부른 함수가 여기 hoisted된 것과 다른 객체가 되고
+//    (호출은 되는데 `mock.calls`는 0), 상태 단정도 어느 인스턴스를 보는지에 따라 흔들린다.
+//    실제로 가드를 전부 빼고 돌려 봤더니 **경합 테스트가 그대로 통과했다** — 즉 아무것도 못 지킨다.
+//    브라우저에는 없는 현상이라(같은 specifier의 `import()`는 항상 같은 모듈) 그런 테스트는 두지 않는다.
+//
+// 남긴 둘은 **가드를 빼면 실제로 깨지는 것만** 골랐다:
+//   · 목 모드 connect 꼬리 — 목도 `await import('@/mocks/liveFeed')`를 거쳐 같은 구멍이 있다
+//   · 겹치지 않는 정상 퇴장 — 가드가 평소 동작을 막지 않는지
+describe('useLiveStore 연결 세대 가드 (S15P11A704-329)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+  })
+  afterEach(async () => {
+    mockApi.value = true
+    await useLiveStore().disconnect()
+  })
+
+  it('떠난 뒤 도착한 connect 꼬리가 목 피드를 되살리지 않는다', async () => {
+    // 목 disconnect는 await가 없어 동기로 끝난다. 그래서 순서를
+    // 「connect 시작 → disconnect 완료 → connect 꼬리 도착」으로 만들 수 있다.
+    // 가드가 없으면 이미 떠난 화면의 꼬리가 connected로 되돌리고 피드까지 다시 돌린다.
+    mockApi.value = true
+    const store = useLiveStore()
+
+    const entering = store.connect(1)
+    await store.disconnect()
+    await entering
+
+    expect(store.connectionStatus).toBe('closed')
+  })
+
+  it('겹치지 않으면 평소대로 끊고 closed로 간다 — 가드가 정상 퇴장을 막지 않는다', async () => {
+    mockApi.value = false
+    const store = useLiveStore()
+    await store.connect(1)
+    vi.clearAllMocks()
+
+    await store.disconnect()
+
+    expect(socketMock.disconnectLiveSocket).toHaveBeenCalledTimes(1)
+    expect(store.connectionStatus).toBe('closed')
+  })
+})
