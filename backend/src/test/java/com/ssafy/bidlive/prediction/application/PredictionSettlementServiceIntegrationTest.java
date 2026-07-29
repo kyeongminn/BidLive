@@ -5,22 +5,28 @@ import static com.ssafy.bidlive.prediction.application.PredictionSettlementComma
 import static com.ssafy.bidlive.wallet.application.BettingPointSettlementErrorCode.BETTING_WALLET_NOT_FOUND;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.ssafy.bidlive.prediction.api.dto.PredictionSettledMessage;
 import com.ssafy.bidlive.wallet.application.BettingPointSettlementException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 실제 DB에서 PRED-03 결과·지갑 원장·업적이 한 트랜잭션으로 반영되는지 검증한다. */
+/** 실제 DB 정산 트랜잭션과 커밋 후 완료 이벤트 발행을 함께 검증한다. */
 @SpringBootTest
 class PredictionSettlementServiceIntegrationTest {
 
@@ -35,6 +41,9 @@ class PredictionSettlementServiceIntegrationTest {
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
+
+	@MockitoBean
+	private SimpMessagingTemplate messagingTemplate;
 
 	@Test
 	@Transactional
@@ -161,6 +170,43 @@ class PredictionSettlementServiceIntegrationTest {
 	}
 
 	@Test
+	void broadcastsCompletionOnlyAfterTransactionCommit() {
+		TransactionTemplate transaction = new TransactionTemplate(
+			transactionManager
+		);
+		Fixture fixture = transaction.execute(status -> createFixture(
+			10_100L,
+			10_000L,
+			"NORMAL",
+			true
+		));
+		reset(messagingTemplate);
+
+		try {
+			transaction.executeWithoutResult(status -> {
+				service.settle(
+					new PredictionSettlementCommand(
+						fixture.auctionId(),
+						fixture.auctionResultId(),
+						fixture.finalPrice(),
+						SOLD
+					)
+				);
+				verify(messagingTemplate, never()).convertAndSend(
+					"/topic/auctions/" + fixture.auctionId(),
+					PredictionSettledMessage.completed()
+				);
+			});
+			verify(messagingTemplate).convertAndSend(
+				"/topic/auctions/" + fixture.auctionId(),
+				PredictionSettledMessage.completed()
+			);
+		} finally {
+			transaction.executeWithoutResult(status -> cleanup(fixture));
+		}
+	}
+
+	@Test
 	void rollsBackPredictionResultWhenBettingWalletIsMissing() {
 		TransactionTemplate transaction = new TransactionTemplate(
 			transactionManager
@@ -171,6 +217,7 @@ class PredictionSettlementServiceIntegrationTest {
 			"NORMAL",
 			false
 		));
+		reset(messagingTemplate);
 
 		try {
 			assertThatThrownBy(() -> service.settle(
@@ -190,6 +237,10 @@ class PredictionSettlementServiceIntegrationTest {
 			assertThat(ledgerRows(fixture.predictionId())).isEmpty();
 			assertThat(achievementCount(fixture.predictorMemberId()))
 				.isZero();
+			verify(messagingTemplate, never()).convertAndSend(
+				"/topic/auctions/" + fixture.auctionId(),
+				PredictionSettledMessage.completed()
+			);
 		} finally {
 			transaction.executeWithoutResult(status -> cleanup(fixture));
 		}

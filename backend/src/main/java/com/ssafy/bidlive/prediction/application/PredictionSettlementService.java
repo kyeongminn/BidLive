@@ -11,10 +11,11 @@ import com.ssafy.bidlive.prediction.domain.PredictionSettlementPolicy;
 import com.ssafy.bidlive.wallet.application.BettingPointSettlementCommand;
 import com.ssafy.bidlive.wallet.application.BettingPointSettlementService;
 import com.ssafy.bidlive.wallet.domain.BettingPointSettlementType;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 경매별 예측 결과 생성과 신규 지갑 정산·업적 반영을 조율한다. */
+/** 경매별 예측 결과·지갑·업적 반영 후 정산 완료 이벤트 등록을 조율한다. */
 @Service
 public class PredictionSettlementService {
 
@@ -24,16 +25,19 @@ public class PredictionSettlementService {
 	private final PredictionSettlementPersistence persistence;
 	private final BettingPointSettlementService walletSettlementService;
 	private final PredictionAchievementSettlementService achievementService;
+	private final ApplicationEventPublisher eventPublisher;
 	private final PredictionSettlementPolicy policy;
 
 	public PredictionSettlementService(
 		PredictionSettlementPersistence persistence,
 		BettingPointSettlementService walletSettlementService,
-		PredictionAchievementSettlementService achievementService
+		PredictionAchievementSettlementService achievementService,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this.persistence = persistence;
 		this.walletSettlementService = walletSettlementService;
 		this.achievementService = achievementService;
+		this.eventPublisher = eventPublisher;
 		this.policy = new PredictionSettlementPolicy();
 	}
 
@@ -77,7 +81,7 @@ public class PredictionSettlementService {
 			settleAchievement(target, saved);
 		}
 
-		return new PredictionSettlementResult(
+		PredictionSettlementResult result = new PredictionSettlementResult(
 			command.auctionId(),
 			targets.size(),
 			settledCount,
@@ -85,6 +89,10 @@ public class PredictionSettlementService {
 			totalStakedPoints,
 			totalPayoutPoints
 		);
+		eventPublisher.publishEvent(
+			new PredictionSettlementCompletedEvent(command.auctionId())
+		);
+		return result;
 	}
 
 	private PredictionSettlementDecision decision(

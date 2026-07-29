@@ -29,8 +29,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** PRED-03 최초 결과의 지갑 정산과 업적 반영 흐름을 검증한다. */
+/** PRED-03 최초 결과 반영과 정산 완료 이벤트 등록 흐름을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class PredictionSettlementServiceTest {
 
@@ -43,6 +44,9 @@ class PredictionSettlementServiceTest {
 	@Mock
 	private PredictionAchievementSettlementService achievementService;
 
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
+
 	private PredictionSettlementService service;
 
 	@BeforeEach
@@ -50,7 +54,8 @@ class PredictionSettlementServiceTest {
 		service = new PredictionSettlementService(
 			persistence,
 			walletSettlementService,
-			achievementService
+			achievementService,
+			eventPublisher
 		);
 	}
 
@@ -186,6 +191,28 @@ class PredictionSettlementServiceTest {
 		));
 		verify(walletSettlementService, never()).settle(any());
 		verify(achievementService, never()).apply(any(), any(), any());
+	}
+
+	@Test
+	void publishesCompletionWhenBatchFinishesWithoutTargets() {
+		when(persistence.findUnsettledTargets(100L))
+			.thenReturn(List.of());
+
+		PredictionSettlementResult result = service.settle(
+			new PredictionSettlementCommand(100L, 501L, 10_000L, SOLD)
+		);
+
+		assertThat(result).isEqualTo(new PredictionSettlementResult(
+			100L,
+			0,
+			0,
+			0,
+			0L,
+			0L
+		));
+		verify(eventPublisher).publishEvent(
+			new PredictionSettlementCompletedEvent(100L)
+		);
 	}
 
 	@Test
