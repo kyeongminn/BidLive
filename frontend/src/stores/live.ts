@@ -183,6 +183,9 @@ let chatPublish: ((payload: ChatSendPayload) => void) | null = null
  */
 let connectionGeneration = 0
 
+/** 방 입장 일련번호의 발급기 (S15P11A704-367). `joinRoom`만 올린다 — 자세한 이유는 state의 `roomSession` 주석. */
+let roomSessionSeq = 0
+
 // 목 모드에서 connect()가 돌린 목 라이브 피드의 정지 함수. disconnect()가 호출해 타이머를 정리한다.
 let stopMockFeed: (() => void) | null = null
 // 목 모드 전용 — 내 입찰을 집계에 즉시 반영하는 진입점(bumpMyBid). 실 모드는 서버 BID_ACCEPTED가 담당해 null.
@@ -248,6 +251,15 @@ export const useLiveStore = defineStore('live', {
   state: () => ({
     // ── 연결·방 ──
     roomId: null as number | null,
+    /**
+     * 이 방 **입장**의 일련번호 (S15P11A704-367). `joinRoom`이 들어올 때마다 새 값을 받는다.
+     *
+     * 화면이 언마운트 정리에서 **"내가 열었던 그 입장이 아직 살아 있는가"**를 물을 때 쓴다.
+     * `roomId` 대조로는 **같은 방을 다시 여는 경로**에서 값이 같아 통과해 버린다 —
+     * 콘솔의 「라이브로 이동」이 실제로 그 경로이고, 그때 지연 `$reset()`이 라이브가 방금 세운
+     * 상태를 지운다. 방 번호가 아니라 입장 번호를 봐야 구분된다.
+     */
+    roomSession: 0,
     connectionStatus: 'idle' as ConnectionStatus,
     /**
      * WS-03 단조 증가 버전 — 재접속 시 이벤트 역전·누락 판정에 쓸 값.
@@ -323,6 +335,8 @@ export const useLiveStore = defineStore('live', {
     joinRoom(roomId: number): void {
       this.$reset()
       this.roomId = roomId || null
+      // `$reset()`이 0으로 되돌린 뒤에 새 번호를 받는다 — 같은 방을 다시 열어도 값이 달라진다.
+      this.roomSession = ++roomSessionSeq
     },
 
     /**

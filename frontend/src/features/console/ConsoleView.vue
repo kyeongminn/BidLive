@@ -311,11 +311,22 @@ onMounted(async () => {
 onUnmounted(() => {
   cancelled = true
   if (endConfirmTimer !== null) clearTimeout(endConfirmTimer)
-  // ⚠️ `$reset()`은 **동기로 먼저** 부른다. 프라미스(`disconnect()`) 뒤에 붙이면
-  // 그 사이 라우터가 다음 컴포넌트를 마운트해 채운 상태를 뒤늦게 지운다
-  // (실 모드 disconnect는 소켓 청크를 동적 import 하느라 더 늦다). LiveView도 동기로 부른다.
-  live.$reset()
-  void live.disconnect()
+  // 소켓 종료가 끝난 뒤 초기화한다 — 나란히 두면 소켓이 살아 있는 사이 `$reset`이 먼저 돌아,
+  // 초기화된 스토어로 이벤트가 dispatch되고 `connectionStatus`도 뒤늦게 덮인다.
+  // `LiveView`(355)·`WaitingRoomView`(347)와 같은 모양이다 (S15P11A704-367).
+  //
+  // 예전에는 여기만 `$reset()`을 동기로 먼저 불렀다. 프라미스 뒤에 붙이면 그사이 마운트된
+  // 다음 화면의 상태를 뒤늦게 지운다는 이유였는데, 아래 **입장 캡처 가드**가 그걸 막는다.
+  //
+  // ⚠️ `roomId` 대조로는 부족하다 — 이 화면의 「라이브로 이동」이 **같은 방** 라이브로 가서
+  //    번호가 같다. 그래서 입장 일련번호(`roomSession`)를 본다 (S15P11A704-367).
+  const leaving = live.roomSession
+  void live.disconnect().then(() => {
+    // 다음 화면이 이미 입장했으면(같은 방이어도) 건드리지 않는다. 그쪽 `connect()`가
+    // `joinRoom()`에서 이미 초기화했으므로 여기서 또 지울 이유도 없다.
+    if (leaving !== live.roomSession) return
+    live.$reset()
+  })
 })
 </script>
 
