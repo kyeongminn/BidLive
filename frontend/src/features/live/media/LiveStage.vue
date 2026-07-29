@@ -44,6 +44,10 @@ let session: Session | null = null
 let subscriber: Subscriber | null = null
 // 스트림 수신 여부 — 재연결 복귀 지점 판정 + 남길 프레임 유무로 오버레이/배지를 가른다(반응형, 리뷰 5)
 const hasStream = ref(false)
+// "지금 받고 있나"(hasStream)와 "받은 적 있나"(everHadStream)는 다르다 — 재연결 복귀 문구는 후자로 갈라야 한다.
+// 정상 종료로 hasStream이 내려간 뒤 별개의 재연결 사이클이 돌면, hasStream만으로는 "받은 적 없음"과
+// 구분되지 않아 중단 안내가 '아직 시작 안 함'으로 되돌아간다(!134 리뷰 1). 세션 단위 값이라 connect()에서 함께 내린다.
+const everHadStream = ref(false)
 // 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
 let disposed = false
 
@@ -108,6 +112,7 @@ async function connect(): Promise<void> {
   session = null
   subscriber = null
   hasStream.value = false
+  everHadStream.value = false // 새 세션(첫 입장·방 전환·수동 재시도)은 아직 받은 적 없음으로 시작
   muted.value = true // 새 연결은 자동재생 정책이 다시 적용되므로 음소거로 시작(S15P11A704-421)
   status.value = 'connecting'
   try {
@@ -125,6 +130,7 @@ async function connect(): Promise<void> {
       // 껐던 상태(재연결 재구독 등)면 새 구독에도 오디오만 유지한다(S15P11A704-378)
       subscriber.subscribeToVideo(videoEnabled.value)
       hasStream.value = true
+      everHadStream.value = true
       // status='live'는 <video>의 playing 이벤트가 세운다(S15P11A704-421) — 스트림 수신과 실제 재생 시작은
       // 다르다. 검은/멈춘 화면에 LIVE로 표시되지 않도록 재생 대기(connecting)로 두고, playing이 live로 올린다.
       // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다. 두 예외:
@@ -151,10 +157,14 @@ async function connect(): Promise<void> {
     session.on('reconnected', () => {
       // 재연결은 SDK가 마지막 프레임을 유지한 채 복구하므로 playing이 재발화하지 않을 수 있다 —
       // 재생 게이트(S15P11A704-421)를 의도적으로 우회하고 hasStream 기준으로 즉시 복귀한다(리뷰 3).
-      // 여기서 !hasStream은 "받은 적 없음"만 뜻한다 — networkDisconnect 소멸은 위에서 조기 반환해
-      // hasStream을 지우지 않으므로, 받다가 끊긴 경우가 이 분기로 내려오지 않는다. 그래서 'stream-ended'가
-      // 아니라 'no-publisher'가 맞다(S15P11A704-426).
-      status.value = hasStream.value ? 'live' : 'no-publisher'
+      // 프레임이 없을 때 무엇으로 복귀하느냐는 hasStream으로 못 가른다 — 위 reconnecting이 status를 무조건
+      // 덮으므로 직전의 'stream-ended'가 이미 지워져 있고, "정상 종료 → 별개의 재연결"과 "받은 적 없는 방의
+      // 재연결"이 둘 다 !hasStream으로 보인다. 그래서 everHadStream으로 판정한다(!134 리뷰 1).
+      status.value = hasStream.value
+        ? 'live'
+        : everHadStream.value
+          ? 'stream-ended'
+          : 'no-publisher'
     })
     // 자동 재연결이 최종 실패(networkDisconnect)하면 에러로. 우리가 끊은 정상 종료는 무시한다.
     session.on('sessionDisconnected', (event) => {

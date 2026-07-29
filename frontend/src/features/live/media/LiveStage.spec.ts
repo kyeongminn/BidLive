@@ -258,6 +258,46 @@ describe('LiveStage 송출 전 vs 송출 중단 구분 (S15P11A704-426)', () => 
     expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // live 복귀 → 토글 노출
   })
 
+  // 아래 둘은 "정상 종료"와 "회선 재연결"이 겹칠 때의 경로다(!134 리뷰 1).
+  // reconnecting이 status를 무조건 덮어 'stream-ended'가 지워지므로, 복귀 판정은 hasStream이 아니라
+  // everHadStream("받은 적 있나")으로 해야 한다. 순서를 뒤집은 두 케이스를 함께 잠근다.
+  it('중단된 뒤 회선 재연결이 돌아도 중단 안내를 유지한다 (everHadStream)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live
+
+    h.emit('streamDestroyed', { reason: 'unpublish' }) // 정상 종료 → stream-ended
+    await flushPromises()
+
+    // 그 뒤 내 회선이 일시 끊겼다 복구된다 — 판매자 송출 종료와는 별개의 사이클이다
+    h.emit('reconnecting')
+    h.emit('reconnected')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('중단됐어요')
+    expect(wrapper.text()).not.toContain('아직 송출을 시작하지 않았어요')
+  })
+
+  it('재연결 중에 판매자가 송출을 멈추면 복귀 후에도 중단 안내다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live
+
+    h.emit('reconnecting')
+    h.emit('streamDestroyed', { reason: 'unpublish' }) // 재연결 중 판매자 종료
+    h.emit('reconnected')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('중단됐어요')
+    expect(wrapper.text()).not.toContain('아직 송출을 시작하지 않았어요')
+  })
+
   it('스트림을 받은 적 없이 재연결되면(:144) 송출 전 안내를 유지한다', async () => {
     h.isMock.value = false
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
