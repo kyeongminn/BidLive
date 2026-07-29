@@ -267,6 +267,81 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
   })
 })
 
+// 우하단 hover 클러스터 (S15P11A704-464).
+//
+// 여기만 **클래스 문자열을 단정한다.** 노출·위치가 순수 CSS(hover·미디어쿼리·z 경쟁)라 jsdom이 계산해 주지
+// 않기 때문이다. 그러면서 깨지면 조용한 것들이다 — hover가 안 걸리면 컨트롤이 영구히 숨고, z가 낮으면
+// prodbar 뒤로 들어가 눌리지 않는다. 둘 다 테스트 없이는 실기기에서만 드러난다.
+// 리팩터로 클래스가 바뀌면 여기가 먼저 깨지는 것이 의도다: 그때 아래 이유를 다시 읽고 옮기면 된다.
+describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
+  async function cluster() {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+    return wrapper.get('[data-live-controls]').classes()
+  }
+
+  it('와이어프레임 자리에 둔다 — 우하단 + 62px 위로', async () => {
+    const cls = await cluster()
+    expect(cls).toContain('right-4')
+    expect(cls).toContain('bottom-4')
+    expect(cls).toContain('-translate-y-[62px]') // .stage:hover .fsbtn의 값 그대로
+    expect(cls).not.toContain('top-16') // 423의 우상단 자리
+  })
+
+  it('prodbar보다 위 z를 쓴다 — 같으면 클릭까지 먹힌다', async () => {
+    // 디자인은 fsbtn이 prodbar 뒤 형제라 z-index:6으로도 이기지만, 우리 컨트롤은 #video 슬롯 안이라 진다.
+    // 지면 prodbar(pointer-events 유지)가 클릭을 가로채 눌러도 아무 일이 없다 — 423이 하단을 피한 이유다.
+    expect(await cluster()).toContain('z-[7]')
+  })
+
+  it('hover 소스는 프레임의 group/stage다 — 루트를 쓰면 버튼에 닿기 직전에 사라진다', async () => {
+    // prodbar는 이 컴포넌트의 형제라, 루트 hover를 쓰면 포인터가 prodbar 위로 들어간 순간 hover가 끊긴다.
+    // 클러스터의 최종 위치가 prodbar 박스 안이므로 그 경로를 반드시 지난다. 프레임 그룹이어야 살아남는다.
+    // 짝: LiveLayout.spec.ts의 「group/stage를 유지한다」.
+    const cls = await cluster()
+    expect(cls.some((c) => c.includes('group-hover/stage:opacity-100'))).toBe(true)
+  })
+
+  it('두 버튼에 포커스 링이 있다 — 드러나도 어디에 포커스가 있는지 보여야 한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    // 키보드가 이 컨트롤의 유일한 비-hover 경로다(hover에서만 뜨므로). 링이 없으면 탭으로 드러내 놓고도
+    // 어느 버튼을 누르는지 알 수 없다 — 눈에 안 보이는 종류의 접근성 회귀다.
+    for (const sel of ['[aria-label="소리 켜기"]', '[aria-label="전체화면"]']) {
+      expect(wrapper.get(sel).classes()).toContain('focus-visible:outline')
+    }
+  })
+
+  it('숨김은 hover 가능한 환경에서만 — 뷰포트 폭으로 가르면 iPad에서 영구히 사라진다', async () => {
+    // Tailwind v4는 group-hover를 @media (hover:hover)로 감싸 내보낸다(빌드 산출물로 확인).
+    // 그래서 숨김을 `lg:`로 걸면 iPad 가로(1024px ≥ lg인데 hover는 없음)에서 숨김만 적용되고
+    // 드러낼 hover가 영원히 오지 않는다 — 음소거를 풀 방법까지 사라진다.
+    // 축을 폭이 아니라 hover 가능 여부로 맞춰야 한다.
+    const cls = await cluster()
+    const hiding = cls.filter((c) => /(^|:)(opacity-0|pointer-events-none)$/.test(c))
+    expect(hiding.length).toBeGreaterThan(0)
+    expect(hiding.every((c) => c.startsWith('[@media(hover:hover)]:'))).toBe(true)
+  })
+
+  it('키보드로도 드러난다 — focus-within이 없으면 접근성 회귀다', async () => {
+    // hover만 걸면 키보드 사용자는 컨트롤에 영구히 닿지 못한다(음소거를 풀 방법이 사라진다).
+    // opacity-0은 포커스를 막지 않으므로, 탭이 닿는 순간 이 규칙이 드러내 준다.
+    // 숨김이 hover 환경 전용이라 이쪽엔 미디어 조건을 걸지 않는다 — 걸면 조건이 두 축으로 갈린다.
+    const cls = await cluster()
+    expect(cls).toContain('focus-within:opacity-100')
+    expect(cls).toContain('focus-within:pointer-events-auto')
+  })
+})
+
 // no-publisher는 세 곳에서 세워진다(:167 connect resolve · :133 streamDestroyed · :144 reconnected).
 // 426은 그중 "받다가 소멸"(:133)만 stream-ended로 가른다 — 셋을 한 곳에서 짝으로 고정해,
 // 나중에 한 진입점만 고치고 나머지를 놓치는 일을 막는다(!133 리뷰 참고사항).

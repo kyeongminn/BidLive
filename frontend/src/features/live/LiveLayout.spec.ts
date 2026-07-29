@@ -93,4 +93,12 @@ describe('LiveLayout #video 슬롯의 fullscreen-target', () => {
     expect(target.textContent).toContain('남은 시간')
     expect(target.textContent).toContain('기계식 키보드')
   })
+
+  // 슬롯 프롭 말고 **클래스로 오가는 계약이 하나 더 있다**(S15P11A704-464).
+  // #video 슬롯(FE2)의 시청 컨트롤이 `lg:group-hover/stage:`로 이 hover를 읽는다 —
+  // 지우면 데스크톱에서 음소거·전체화면이 영구히 숨는데, 이 프레임만 보면 아무 일도 안 일어난 것처럼 보인다.
+  it('스테이지 컨테이너가 group/stage를 유지한다 — #video 슬롯의 hover 컨트롤이 이걸 읽는다', async () => {
+    const { wrapper } = await mountWithProbe()
+    expect(wrapper.get('.stage-frame').classes()).toContain('group/stage')
+  })
 })
