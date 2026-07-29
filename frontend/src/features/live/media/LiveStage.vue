@@ -28,7 +28,12 @@ import { issueSubscriberToken } from './api'
 
 const props = defineProps<{ roomId: number }>()
 
-type StageStatus = 'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'error' | 'mock'
+// 'no-publisher'와 'stream-ended'는 둘 다 "영상이 없다"지만 사용자에게 뜻이 반대다(S15P11A704-426) —
+// 전자는 아직 시작 전(기다리면 시작된다), 후자는 보던 방송이 사라짐(다시 이어질 수 있다).
+// 한 상태로 뭉쳐 두면 방금까지 보던 방송이 끊겼는데 "아직 시작 안 함"으로 안내돼,
+// 계속 기다려야 할지 나가야 할지 판단할 근거가 없어진다.
+type StageStatus =
+  'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'stream-ended' | 'error' | 'mock'
 const status = ref<StageStatus>('connecting')
 
 const videoRef = ref<HTMLVideoElement | null>(null)
@@ -39,6 +44,10 @@ let session: Session | null = null
 let subscriber: Subscriber | null = null
 // 스트림 수신 여부 — 재연결 복귀 지점 판정 + 남길 프레임 유무로 오버레이/배지를 가른다(반응형, 리뷰 5)
 const hasStream = ref(false)
+// "지금 받고 있나"(hasStream)와 "받은 적 있나"(everHadStream)는 다르다 — 재연결 복귀 문구는 후자로 갈라야 한다.
+// 정상 종료로 hasStream이 내려간 뒤 별개의 재연결 사이클이 돌면, hasStream만으로는 "받은 적 없음"과
+// 구분되지 않아 중단 안내가 '아직 시작 안 함'으로 되돌아간다(!134 리뷰 1). 세션 단위 값이라 connect()에서 함께 내린다.
+const everHadStream = ref(false)
 // 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
 let disposed = false
 
@@ -82,6 +91,10 @@ const overlayText = computed(() => {
       return '영상에 연결 중…'
     case 'no-publisher':
       return '판매자가 아직 송출을 시작하지 않았어요'
+    case 'stream-ended':
+      // 재송출되면 streamCreated가 다시 와서 자동 복귀한다 — 기다려도 된다는 근거를 문구에 담는다.
+      // 'reconnecting'과 같은 'A — B' 패턴을 따른다(오버레이는 한 줄 렌더).
+      return '판매자 송출이 중단됐어요 — 다시 시작되면 이어서 보여드려요'
     case 'error':
       return '영상 연결에 실패했어요'
     case 'reconnecting':
@@ -99,6 +112,7 @@ async function connect(): Promise<void> {
   session = null
   subscriber = null
   hasStream.value = false
+  everHadStream.value = false // 새 세션(첫 입장·방 전환·수동 재시도)은 아직 받은 적 없음으로 시작
   muted.value = true // 새 연결은 자동재생 정책이 다시 적용되므로 음소거로 시작(S15P11A704-421)
   status.value = 'connecting'
   try {
@@ -116,6 +130,7 @@ async function connect(): Promise<void> {
       // 껐던 상태(재연결 재구독 등)면 새 구독에도 오디오만 유지한다(S15P11A704-378)
       subscriber.subscribeToVideo(videoEnabled.value)
       hasStream.value = true
+      everHadStream.value = true
       // status='live'는 <video>의 playing 이벤트가 세운다(S15P11A704-421) — 스트림 수신과 실제 재생 시작은
       // 다르다. 검은/멈춘 화면에 LIVE로 표시되지 않도록 재생 대기(connecting)로 두고, playing이 live로 올린다.
       // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다. 두 예외:
@@ -130,7 +145,8 @@ async function connect(): Promise<void> {
       if ((event as StreamEvent).reason === 'networkDisconnect') return
       subscriber = null
       hasStream.value = false
-      status.value = 'no-publisher'
+      // 여기 오는 건 "받다가 소멸"뿐이다(판매자 unpublish·이탈, 서버측 종료) — 송출 전이 아니다(S15P11A704-426).
+      status.value = 'stream-ended'
     })
 
     // ── 네트워크 대응 (LIVE-04) ──
@@ -141,7 +157,14 @@ async function connect(): Promise<void> {
     session.on('reconnected', () => {
       // 재연결은 SDK가 마지막 프레임을 유지한 채 복구하므로 playing이 재발화하지 않을 수 있다 —
       // 재생 게이트(S15P11A704-421)를 의도적으로 우회하고 hasStream 기준으로 즉시 복귀한다(리뷰 3).
-      status.value = hasStream.value ? 'live' : 'no-publisher'
+      // 프레임이 없을 때 무엇으로 복귀하느냐는 hasStream으로 못 가른다 — 위 reconnecting이 status를 무조건
+      // 덮으므로 직전의 'stream-ended'가 이미 지워져 있고, "정상 종료 → 별개의 재연결"과 "받은 적 없는 방의
+      // 재연결"이 둘 다 !hasStream으로 보인다. 그래서 everHadStream으로 판정한다(!134 리뷰 1).
+      status.value = hasStream.value
+        ? 'live'
+        : everHadStream.value
+          ? 'stream-ended'
+          : 'no-publisher'
     })
     // 자동 재연결이 최종 실패(networkDisconnect)하면 에러로. 우리가 끊은 정상 종료는 무시한다.
     session.on('sessionDisconnected', (event) => {
