@@ -20,7 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 실제 DB에서 PRED-03 결과와 wallet 원장이 하나의 정산 흐름으로 반영되는지 검증한다. */
+/** 실제 DB에서 PRED-03 결과·지갑 원장·업적이 한 트랜잭션으로 반영되는지 검증한다. */
 @SpringBootTest
 class PredictionSettlementServiceIntegrationTest {
 
@@ -83,6 +83,10 @@ class PredictionSettlementServiceIntegrationTest {
 			.isEqualTo(3_500L);
 		assertThat(ledgerRows(fixture.predictionId()))
 			.containsExactly(new LedgerRow("PAYOUT", 1_500L, 3_500L));
+		assertThat(achievementRow(fixture.predictorMemberId()))
+			.isEqualTo(new AchievementRow("ORACLE_1", 100L));
+		assertThat(badgeCodes(fixture.predictorMemberId()))
+			.containsExactly("FIRST_HIT", "PINPOINT");
 	}
 
 	@Test
@@ -115,6 +119,10 @@ class PredictionSettlementServiceIntegrationTest {
 		assertThat(walletBalance(fixture.predictorMemberId()))
 			.isEqualTo(INITIAL_BALANCE);
 		assertThat(ledgerRows(fixture.predictionId())).isEmpty();
+		assertThat(achievementRow(fixture.predictorMemberId()))
+			.isEqualTo(new AchievementRow("ORACLE_1", 0L));
+		assertThat(badgeCodes(fixture.predictorMemberId()))
+			.isEmpty();
 	}
 
 	@Test
@@ -148,6 +156,8 @@ class PredictionSettlementServiceIntegrationTest {
 			.isEqualTo(2_300L);
 		assertThat(ledgerRows(fixture.predictionId()))
 			.containsExactly(new LedgerRow("REFUND", 300L, 2_300L));
+		assertThat(achievementCount(fixture.predictorMemberId()))
+			.isZero();
 	}
 
 	@Test
@@ -178,6 +188,8 @@ class PredictionSettlementServiceIntegrationTest {
 
 			assertThat(resultCount(fixture.predictionId())).isZero();
 			assertThat(ledgerRows(fixture.predictionId())).isEmpty();
+			assertThat(achievementCount(fixture.predictorMemberId()))
+				.isZero();
 		} finally {
 			transaction.executeWithoutResult(status -> cleanup(fixture));
 		}
@@ -434,7 +446,56 @@ class PredictionSettlementServiceIntegrationTest {
 		return count == null ? 0 : count;
 	}
 
+	private AchievementRow achievementRow(Long memberId) {
+		return jdbcTemplate.queryForObject(
+			"""
+				SELECT grade_code, grade_score
+				FROM prediction_achievement
+				WHERE member_id = ?
+				""",
+			(resultSet, rowNumber) -> new AchievementRow(
+				resultSet.getString("grade_code"),
+				resultSet.getLong("grade_score")
+			),
+			memberId
+		);
+	}
+
+	private List<String> badgeCodes(Long memberId) {
+		return jdbcTemplate.queryForList(
+			"""
+				SELECT badge_code
+				FROM prediction_badge
+				WHERE member_id = ?
+				ORDER BY badge_code
+				""",
+			String.class,
+			memberId
+		);
+	}
+
+	private int achievementCount(Long memberId) {
+		Integer count = jdbcTemplate.queryForObject(
+			"""
+				SELECT COUNT(*)
+				FROM prediction_achievement
+				WHERE member_id = ?
+				""",
+			Integer.class,
+			memberId
+		);
+		return count == null ? 0 : count;
+	}
+
 	private void cleanup(Fixture fixture) {
+		jdbcTemplate.update(
+			"DELETE FROM prediction_badge WHERE member_id = ?",
+			fixture.predictorMemberId()
+		);
+		jdbcTemplate.update(
+			"DELETE FROM prediction_achievement WHERE member_id = ?",
+			fixture.predictorMemberId()
+		);
 		jdbcTemplate.update(
 			"DELETE FROM betting_point_ledger WHERE prediction_id = ?",
 			fixture.predictionId()
@@ -495,6 +556,12 @@ class PredictionSettlementServiceIntegrationTest {
 		BigDecimal errorRate,
 		BigDecimal multiplier,
 		long payoutAmount
+	) {
+	}
+
+	private record AchievementRow(
+		String gradeCode,
+		long gradeScore
 	) {
 	}
 

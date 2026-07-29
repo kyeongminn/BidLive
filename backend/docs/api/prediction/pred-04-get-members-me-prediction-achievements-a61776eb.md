@@ -73,6 +73,14 @@ Authorization: Bearer {accessToken}
 - 통계 값은 예측 원본과 정산 결과를 기준으로 계산하며 별도의 누적 통계로 저장하지
   않는다.
 
+## 등급·뱃지 표시 이름
+
+- 등급은 `ORACLE_1`부터 `ORACLE_5`까지 각각 `시세 예언자 I`부터
+  `시세 예언자 V`로 표시한다.
+- 뱃지는 `FIRST_HIT`(첫 적중), `PINPOINT`(정밀 예측), `HIT_10`(적중 10회),
+  `PREDICTION_50`(예측 정산 50회), `PINPOINT_10`(1% 이내 적중 10회),
+  `ORACLE_MASTER`(최고 등급 달성)를 지원한다.
+
 ## 정산 이력이 없는 회원
 
 - `predictionCount`, `hitCount`, `totalStakedPoints`, `totalRewardPoints`는 `0`이다.

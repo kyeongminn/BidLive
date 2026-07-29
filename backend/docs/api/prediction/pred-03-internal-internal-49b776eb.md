@@ -37,6 +37,36 @@ errorRate = abs(predictedPrice - finalPrice) / finalPrice × 100
 5% 이내  → stakeAmount × 1
 그 외    → 0
 ```
+
+## 명예 점수·등급 정책
+
+점수는 베팅 금액과 무관하게 정산 밴드에 따라 누적한다.
+
+| 정산 밴드 | 획득 점수 |
+| --- | ---: |
+| `WITHIN_1` | 100 |
+| `WITHIN_3` | 50 |
+| `WITHIN_5` | 20 |
+| `MISS` | 0 |
+| `REFUNDED` | 집계 제외 |
+
+| 등급 코드 | 누적 점수 |
+| --- | ---: |
+| `ORACLE_1` | 0~299 |
+| `ORACLE_2` | 300~999 |
+| `ORACLE_3` | 1,000~2,499 |
+| `ORACLE_4` | 2,500~4,999 |
+| `ORACLE_5` | 5,000 이상 |
+
+## 뱃지 정책
+
+- `FIRST_HIT`: 최초 적중
+- `PINPOINT`: 최초 `WITHIN_1` 적중
+- `HIT_10`: 누적 적중 10회
+- `PREDICTION_50`: 환불을 제외한 정산 50회
+- `PINPOINT_10`: `WITHIN_1` 누적 적중 10회
+- `ORACLE_MASTER`: 최초 `ORACLE_5` 달성
+
 ## 처리 흐름
 ```plain text
 auction_result 확정

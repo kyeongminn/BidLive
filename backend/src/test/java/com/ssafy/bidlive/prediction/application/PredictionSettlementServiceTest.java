@@ -30,7 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** PRED-03 결과 저장 후 신규 배당·환불만 wallet에 반영하는 흐름을 검증한다. */
+/** PRED-03 최초 결과의 지갑 정산과 업적 반영 흐름을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class PredictionSettlementServiceTest {
 
@@ -40,13 +40,17 @@ class PredictionSettlementServiceTest {
 	@Mock
 	private BettingPointSettlementService walletSettlementService;
 
+	@Mock
+	private PredictionAchievementSettlementService achievementService;
+
 	private PredictionSettlementService service;
 
 	@BeforeEach
 	void setUp() {
 		service = new PredictionSettlementService(
 			persistence,
-			walletSettlementService
+			walletSettlementService,
+			achievementService
 		);
 	}
 
@@ -95,6 +99,11 @@ class PredictionSettlementServiceTest {
 				1_500L,
 				"PREDICTION_SETTLEMENT:701"
 			));
+		verify(achievementService).apply(
+			25L,
+			801L,
+			resultCaptor.getValue().decision()
+		);
 	}
 
 	@Test
@@ -119,6 +128,11 @@ class PredictionSettlementServiceTest {
 		assertThat(captor.getValue().decision().resultStatus())
 			.isEqualTo(PredictionResultStatus.MISS);
 		verify(walletSettlementService, never()).settle(any());
+		verify(achievementService).apply(
+			25L,
+			801L,
+			captor.getValue().decision()
+		);
 	}
 
 	@Test
@@ -144,6 +158,7 @@ class PredictionSettlementServiceTest {
 		verify(walletSettlementService).settle(captor.capture());
 		assertThat(captor.getValue().settlementType()).isEqualTo(REFUND);
 		assertThat(captor.getValue().amount()).isEqualTo(300L);
+		verify(achievementService, never()).apply(any(), any(), any());
 	}
 
 	@Test
@@ -170,6 +185,7 @@ class PredictionSettlementServiceTest {
 			0L
 		));
 		verify(walletSettlementService, never()).settle(any());
+		verify(achievementService, never()).apply(any(), any(), any());
 	}
 
 	@Test

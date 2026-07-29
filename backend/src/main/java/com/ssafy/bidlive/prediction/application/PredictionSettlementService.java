@@ -14,7 +14,7 @@ import com.ssafy.bidlive.wallet.domain.BettingPointSettlementType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 경매별 예측 결과 생성과 신규 배당·환불의 지갑 반영을 조율한다. */
+/** 경매별 예측 결과 생성과 신규 지갑 정산·업적 반영을 조율한다. */
 @Service
 public class PredictionSettlementService {
 
@@ -23,14 +23,17 @@ public class PredictionSettlementService {
 
 	private final PredictionSettlementPersistence persistence;
 	private final BettingPointSettlementService walletSettlementService;
+	private final PredictionAchievementSettlementService achievementService;
 	private final PredictionSettlementPolicy policy;
 
 	public PredictionSettlementService(
 		PredictionSettlementPersistence persistence,
-		BettingPointSettlementService walletSettlementService
+		BettingPointSettlementService walletSettlementService,
+		PredictionAchievementSettlementService achievementService
 	) {
 		this.persistence = persistence;
 		this.walletSettlementService = walletSettlementService;
+		this.achievementService = achievementService;
 		this.policy = new PredictionSettlementPolicy();
 	}
 
@@ -71,6 +74,7 @@ public class PredictionSettlementService {
 				decision.payoutAmount()
 			);
 			settleWallet(target, saved);
+			settleAchievement(target, saved);
 		}
 
 		return new PredictionSettlementResult(
@@ -125,5 +129,21 @@ public class PredictionSettlementService {
 		return decision.resultStatus() == PredictionResultStatus.REFUNDED
 			? BettingPointSettlementType.REFUND
 			: BettingPointSettlementType.PAYOUT;
+	}
+
+	private void settleAchievement(
+		SettlementTarget target,
+		SaveResult saved
+	) {
+		PredictionSettlementDecision decision =
+			saved.settlement().decision();
+		if (decision.resultStatus() == PredictionResultStatus.REFUNDED) {
+			return;
+		}
+		achievementService.apply(
+			target.memberId(),
+			saved.settlement().predictionResultId(),
+			decision
+		);
 	}
 }
