@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.prediction.api;
 
+import com.ssafy.bidlive.prediction.api.dto.PredictionAchievementResponse;
 import com.ssafy.bidlive.prediction.application.PredictionAchievementException;
 import com.ssafy.bidlive.prediction.application.PredictionAchievementQueryService;
 import com.ssafy.bidlive.prediction.domain.PredictionAchievementErrorCode;
@@ -9,7 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 인증 회원의 예측 성과 조회 요청을 받아 회원 존재 여부를 확인한다. */
+/** 인증 회원의 정산된 예측 통계와 명예 등급·뱃지를 반환한다. */
 @RestController
 @RequestMapping("/api/v1/members/me/prediction-achievements")
 public class PredictionAchievementController {
@@ -21,11 +22,14 @@ public class PredictionAchievementController {
 	}
 
 	@GetMapping
-	public ResponseEntity<Void> getPredictionAchievements(
+	public ResponseEntity<PredictionAchievementResponse> getPredictionAchievements(
 		Authentication authentication
 	) {
-		queryService.validateMemberExists(authenticatedMemberId(authentication));
-		return ResponseEntity.ok().build();
+		return ResponseEntity.ok(PredictionAchievementResponse.from(
+			queryService.getPredictionAchievements(
+				authenticatedMemberId(authentication)
+			)
+		));
 	}
 
 	private Long authenticatedMemberId(Authentication authentication) {
