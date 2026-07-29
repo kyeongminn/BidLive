@@ -28,6 +28,7 @@ import { formatPoint } from '@/shared/lib/point'
 import { useLiveStore } from '@/stores/live'
 import {
   MOCK_DURATION_MINUTES,
+  seedMockServerClock,
   makeMockJoinError,
   subscribeMockWaitingRoom,
   type MockWaitingRoomSubscription,
@@ -247,6 +248,10 @@ async function enter() {
   }
 
   if (isMockApi()) {
+    // 목 모드엔 소켓이 없어 TIME_SYNC가 오지 않는다 — serverOffset이 null로 남으면 카운트다운이 계산되지
+    // 않아 칩이 빈 값이 된다(S15P11A704-448). 목은 서버 시각 = 로컬 시각이라 오프셋 0이 사실이다.
+    // 시드는 구독보다 먼저 — 첫 렌더부터 '시작까지'가 뜨게 한다.
+    seedMockServerClock(live)
     // 목 모드 — 대기방 전용 드라이버가 채팅·시청자·시작 이벤트를 흘린다(전송은 낙관 반영, 시연용).
     // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
     // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
