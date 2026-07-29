@@ -628,3 +628,43 @@ describe('ChatPanel — 전송 실패 표식 강화 (S15P11A704-424)', () => {
     expect(rows[1].classes().some((c) => c.startsWith('border-l'))).toBe(false)
   })
 })
+
+// 실시간 연결 상태 표시 (S15P11A704-425).
+// 스토어의 connectionStatus가 어디에도 렌더되지 않아, 끊긴 상태와 조용한 상태를 구분할 수 없었다.
+describe('ChatPanel — 연결 상태 표시 (S15P11A704-425)', () => {
+  const mountWith = async (status: ReturnType<typeof useLiveStore>['connectionStatus']) => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.connectionStatus = status
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('재연결 중이면 끊김을 알린다', async () => {
+    const wrapper = await mountWith('reconnecting')
+    expect(wrapper.text()).toContain('연결이 끊겼어요')
+  })
+
+  it('연결 중이면 진행 중임을 알린다 — 조용한 것과 구분된다', async () => {
+    const wrapper = await mountWith('connecting')
+    expect(wrapper.text()).toContain('실시간 연결 중이에요')
+  })
+
+  it('연결되면 안내를 띄우지 않는다', async () => {
+    const wrapper = await mountWith('connected')
+    expect(wrapper.text()).not.toContain('연결')
+  })
+
+  // 목 모드 대기방은 자체 드라이버로 돌아 connectionStatus가 계속 'idle'이다(connectWaitingRoom 미호출).
+  // 여기에 배너가 뜨면 정상 화면에 상시 경고가 붙는다 — 이 티켓이 만들 수 있었던 최악의 회귀다.
+  it('연결을 시작하지 않은 상태(idle)엔 배너를 띄우지 않는다 — 목 대기방 상시 경고 방지', async () => {
+    const wrapper = await mountWith('idle')
+    expect(wrapper.text()).not.toContain('연결')
+  })
+
+  it('의도적으로 끊은 상태(closed)엔 띄우지 않는다 — 퇴장은 사고가 아니다', async () => {
+    const wrapper = await mountWith('closed')
+    expect(wrapper.text()).not.toContain('연결')
+  })
+})

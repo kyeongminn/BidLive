@@ -87,6 +87,27 @@ const emptyText = computed(() =>
   locked.value ? '아직 채팅이 없어요' : '아직 채팅이 없어요 — 먼저 인사를 건네보세요',
 )
 
+/**
+ * 실시간 연결 상태 안내 (S15P11A704-425).
+ *
+ * 스토어에 connectionStatus가 있었는데 템플릿 어디에도 렌더되지 않아, 소켓이 끊겨 채팅·입찰 건수·타이머
+ * 동기화가 멈춘 상태와 "그냥 조용한 상태"를 구분할 수 없었다 — 사용자는 허공에 타이핑하게 된다.
+ *
+ * 'idle'·'closed'·'connected'는 안내하지 않는다.
+ *  - 'idle': 아직 연결을 시작하지 않은 상태. **목 모드 대기방은 자체 드라이버로 돌아 이 값이 계속 'idle'이다**
+ *    (WaitingRoomView가 목에선 connectWaitingRoom을 부르지 않는다) — 여기에 배너를 띄우면 정상 화면에
+ *    상시 경고가 붙는다.
+ *  - 'closed': 사용자가 방을 떠나 의도적으로 끊은 상태.
+ *
+ * 재연결 주기 중 'connecting'으로 되돌아가지 않는다 — liveSocket이 activate() 시점에만 'connecting'을 세우고
+ * 재연결 진입은 onWebSocketClose가 'reconnecting'으로 잡으므로, 복구까지 문구가 흔들리지 않는다.
+ */
+const connectionNote = computed(() => {
+  if (live.connectionStatus === 'reconnecting') return '연결이 끊겼어요 — 다시 연결 중이에요'
+  if (live.connectionStatus === 'connecting') return '실시간 연결 중이에요'
+  return null
+})
+
 const draft = ref('')
 const asQuestion = ref(false)
 
@@ -506,6 +527,30 @@ function onEnterKey(e: KeyboardEvent) {
 
     <!-- 입력 -->
     <div class="border-line flex-none border-t p-3">
+      <!-- 연결 상태 안내 (S15P11A704-425) — 입력 바로 위에 둔다. 타이핑하는 자리 옆이 가장 눈에 걸리고,
+           헤더 아래는 검열 경고(absolute top-14)와 박스가 겹친다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1) —
+           끊김을 레드로 칠하면 "지금 벌어지는 일" 신호와 뜻이 섞인다. -->
+      <p
+        v-if="connectionNote"
+        class="bg-line/40 text-dim mb-2.5 flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[12px]"
+        role="status"
+      >
+        <svg
+          class="h-3.5 w-3.5 flex-none"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3" />
+          <path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3" />
+          <path d="M3 17v-5h5M21 7v5h-5" />
+        </svg>
+        {{ connectionNote }}
+      </p>
       <template v-if="locked">
         <LockNote :text="lockText" />
         <!-- 비로그인 잠금에는 갈 곳을 함께 준다 — 사유만 알려주고 경로가 없으면 안내가 끝이 되어 버린다.
