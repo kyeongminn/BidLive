@@ -4,7 +4,9 @@
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
+import { useAuthStore } from '@/stores/auth'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
 
@@ -33,6 +35,8 @@ const props = withDefaults(
 )
 
 const live = useLiveStore()
+const auth = useAuthStore()
+const route = useRoute()
 
 const messages = computed(() => live.chat)
 const pinned = computed(() => live.pinnedNotice)
@@ -40,10 +44,25 @@ const pinned = computed(() => live.pinnedNotice)
 // 과거 조회 보관 상한 도달 여부(S15P11A704-406) — 스토어 getter를 읽는다(loadOlderChat 가드와 단일 소스, 리뷰 nit).
 const atOlderCap = computed(() => live.atOlderChatCap)
 
-// 입력 잠금 사유: 종료 등(disabled) 또는 검열 뮤트(AI-05, CHAT_MUTED)
-const locked = computed(() => props.disabled || live.muted)
+// 입력 잠금 사유를 한 값으로 모은다 — 문구와 액션(로그인 유도)이 같은 근거를 읽어야 어긋나지 않는다.
+// 우선순위: 종료 > 비로그인 > 뮤트.
+//  - 종료가 먼저인 이유: 로그인해도 보낼 수 없으므로 로그인을 권하면 헛걸음이 된다.
+//  - 비로그인이 뮤트보다 앞인 이유: 뮤트는 개인 큐(/user/queue/moderation, AI-05)로 오는 값이라
+//    비로그인 상태에서는 설 수 없다. 혹시 남아 있어도 지금 할 수 있는 행동을 먼저 안내한다.
+type LockReason = 'ended' | 'anonymous' | 'muted'
+const lockReason = computed<LockReason | null>(() => {
+  if (props.disabled) return 'ended'
+  if (!auth.isLoggedIn) return 'anonymous'
+  if (live.muted) return 'muted'
+  return null
+})
+const locked = computed(() => lockReason.value !== null)
 const lockText = computed(() => {
-  if (props.disabled) return props.disabledText ?? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
+  if (lockReason.value === 'ended')
+    return props.disabledText ?? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
+  // 라이브 진입 자체는 비로그인도 허용한다(구경 허용 정책, 라우터 가드가 안 막는다) — 잠그는 건 전송뿐이다.
+  if (lockReason.value === 'anonymous')
+    return '🔒 로그인하면 채팅에 참여할 수 있어요. 구경은 로그인 없이도 계속할 수 있어요.'
   // 뮤트 해제 시각은 서버값(mutedUntil) 기준 표시(규칙 5). 재접속 복원 전(null, S15P11A704-300)이면 폴백 문구.
   if (live.mutedUntil !== null) {
     const t = new Date(live.mutedUntil)
@@ -233,7 +252,7 @@ function send() {
   // 내 메시지는 위치와 무관하게 바닥으로 보내고, 미읽음으로 오인하지 않게 한다(위 watch가 pinned로 처리).
   // pinNextToBottom은 아래 sendChat이 반드시 chat을 교체해 watch가 돌 때 소비된다 — 안 돌면 다음 남의
   // 메시지에서 잘못 소비되므로, 이 함수의 가드가 sendChat의 내부 가드(muted·빈 문자열)를 이미 덮어야 한다:
-  // locked = props.disabled || live.muted(muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
+  // locked(종료·비로그인·뮤트 — muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
   // 같은 tick이라 경합도 없다. ⚠️ sendChat에 가드가 더 붙으면 여기 조건도 함께 맞춰야 이 소비 보장이 유지된다.
   pinNextToBottom = true
   live.sendChat(draft.value, asQuestion.value)
@@ -429,7 +448,22 @@ function onEnterKey(e: KeyboardEvent) {
 
     <!-- 입력 -->
     <div class="border-line flex-none border-t p-3">
-      <LockNote v-if="locked" :text="lockText" />
+      <template v-if="locked">
+        <LockNote :text="lockText" />
+        <!-- 비로그인 잠금에는 갈 곳을 함께 준다 — 사유만 알려주고 경로가 없으면 안내가 끝이 되어 버린다.
+             복귀 지점은 헤더 지갑 칩과 같은 방식으로 redirect 쿼리에 실어 보낸다(useKakaoAuth가 소비).
+             LockNote(shared/ui)에 액션 슬롯을 만들지 않고 바깥에 둔 이유는 둘이다 — shared는 FE1 소유라
+             계약 변경이 합의 대상이고(규칙 4), 액션이 필요한 호출부가 아직 하나뿐이라 공용화 근거도 없다
+             (AGENTS 컨벤션: 같은 UI가 두 번째로 등장할 때 추출).
+             레드(terra)는 라이브·입찰 기능색이라 안내엔 쓰지 않고 중립 ink 링크로 둔다(규칙 1). -->
+        <RouterLink
+          v-if="lockReason === 'anonymous'"
+          :to="{ name: 'login', query: { redirect: route.fullPath } }"
+          class="text-ink mt-2 inline-block text-[12px] font-semibold underline underline-offset-2 hover:no-underline"
+        >
+          로그인하기
+        </RouterLink>
+      </template>
       <template v-else>
         <div class="flex items-end gap-2">
           <textarea
