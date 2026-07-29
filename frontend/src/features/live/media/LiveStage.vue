@@ -26,7 +26,14 @@ import type {
 import { isMockApi } from '@/shared/api/mock'
 import { issueSubscriberToken } from './api'
 
-const props = defineProps<{ roomId: number }>()
+const props = defineProps<{
+  roomId: number
+  /**
+   * 전체화면 대상 — 프레임(LiveLayout)이 `#video` 슬롯 프롭으로 내주는 스테이지 컨테이너
+   * (S15P11A704-433). 자세한 배경은 아래 toggleFullscreen 위 주석. 없으면 자기 루트를 쓴다.
+   */
+  fullscreenTarget?: HTMLElement | null
+}>()
 
 // 'no-publisher'와 'stream-ended'는 둘 다 "영상이 없다"지만 사용자에게 뜻이 반대다(S15P11A704-426) —
 // 전자는 아직 시작 전(기다리면 시작된다), 후자는 보던 방송이 사라짐(다시 이어질 수 있다).
@@ -78,10 +85,15 @@ function toggleMute(): void {
 const canControlAudio = computed(() => hasStream.value)
 
 // 전체화면 (S15P11A704-423) — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇혀 몰입 시청이 안 되는 문제.
-// 대상은 이 컴포넌트의 루트다. 프레임(FE1)의 스테이지 컨테이너를 잡으려면 DOM 구조에 결합해야 하는데,
-// 레이아웃은 프레임 책임이라(docs/03 §4) 남의 구조를 가정하지 않는다.
-// ⚠️ 그래서 전체화면에는 상단 타이머 칩(FE1)이 따라오지 않는다 — 남은 시간이 안 보인다. 별도 협의 대상.
+//
+// 대상은 **프레임이 내준 컨테이너**다 (S15P11A704-433 합의). 예전엔 이 컴포넌트의 루트였는데,
+// 그러면 상단 타이머 칩·prodbar(프레임이 그리는 형제 요소)가 따라오지 않아 남은 시간이 안 보였다 — BID-05 핵심 정보다.
+// 그렇다고 `closest()`로 프레임 DOM을 찾아 올라가면 남의 구조를 가정하는 건 마찬가지라,
+// `LiveLayout`이 `#video` 슬롯 프롭으로 대상을 건네고 여기서 받기만 한다. 방향이 한쪽이라 결합이 명시적이다.
+// 안 넘어오면(단독 마운트·테스트) 종전대로 자기 루트를 쓴다.
 const stageRef = ref<HTMLElement | null>(null)
+/** 실제 전체화면 대상 — 프레임이 준 것 우선, 없으면 자기 루트 */
+const fullscreenEl = computed<HTMLElement | null>(() => props.fullscreenTarget ?? stageRef.value)
 const isFullscreen = ref(false)
 
 // iPhone Safari엔 Element.requestFullscreen이 없다(iPadOS엔 있다). 옵셔널 호출이라 예외도 안 나고
@@ -94,7 +106,7 @@ async function toggleFullscreen(): Promise<void> {
     // document.fullscreenElement가 아니라 내 상태로 판정한다 — 전자는 "아무 요소가 전체화면이면"이라,
     // 프레임이 전체화면을 담당하게 되면 라벨은 「전체화면」인데 남의 전체화면을 끄게 된다(!136 리뷰 2).
     if (isFullscreen.value) await document.exitFullscreen()
-    else await stageRef.value?.requestFullscreen?.()
+    else await fullscreenEl.value?.requestFullscreen?.()
   } catch (error) {
     // 브라우저가 거부할 수 있다(권한·제스처 컨텍스트). 상태는 fullscreenchange가 잡으므로 여기선 흘린다.
     console.warn('[live/media] 전체화면 전환 실패:', error)
@@ -103,7 +115,7 @@ async function toggleFullscreen(): Promise<void> {
 
 // 브라우저 UI(ESC·F11)로도 빠져나올 수 있어 상태는 이벤트로만 따라간다 — 클릭 시점에 뒤집지 않는다.
 function syncFullscreen(): void {
-  isFullscreen.value = document.fullscreenElement === stageRef.value
+  isFullscreen.value = document.fullscreenElement === fullscreenEl.value
 }
 
 function toggleVideo(): void {

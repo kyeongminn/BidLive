@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import LiveLayout from './LiveLayout.vue'
 import { useLiveStore } from '@/stores/live'
@@ -41,5 +42,55 @@ describe('LiveLayout LIVE 배지', () => {
   it('끊긴 상태는 스크린리더에도 전달된다 — 점의 움직임은 안 잡힌다', () => {
     expect(render('reconnecting').get('.sr-only').text()).toContain('연결이 끊겨')
     expect(render('connected').find('.bg-red .sr-only').exists()).toBe(false)
+  })
+})
+
+// 전체화면 대상 훅 (S15P11A704-433). #video 슬롯에 **어떤 엘리먼트를 넘기느냐**가 계약의 전부다.
+// 잘못된 엘리먼트를 넘겨도(예: 슬롯을 감싼 absolute 래퍼) 화면은 똑같이 보이고,
+// 전체화면에 들어가야만 타이머 칩이 빠진 것을 알 수 있다 — 눈으로는 안 잡히는 종류다.
+describe('LiveLayout #video 슬롯의 fullscreen-target', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  /**
+   * ⚠️ 첫 렌더에는 `null`이 간다 — 템플릿 ref는 렌더가 끝나야 채워지기 때문이다.
+   * ref 대입이 반응을 일으켜 **다음 틱에 실제 엘리먼트로 다시 내려간다.**
+   * 그래서 받는 쪽(LiveStage)은 이 값을 마운트 시점에 붙잡아 두면 안 되고 computed로 읽어야 하며,
+   * null일 때의 폴백(자기 루트)도 있어야 한다. 여기서 굳이 `await nextTick()`을 넣는 이유가 그것이다.
+   */
+  async function mountWithProbe() {
+    let received: HTMLElement | null | undefined
+    const wrapper = mount(LiveLayout, {
+      props: { title: '기계식 키보드' },
+      slots: {
+        video: (props: { fullscreenTarget: HTMLElement | null }) => {
+          received = props.fullscreenTarget
+          return 'stage'
+        },
+      },
+    })
+    const first = received
+    await nextTick()
+    return { wrapper, first, received: () => received }
+  }
+
+  it('첫 렌더에는 null이고 다음 틱에 실제 엘리먼트가 간다', async () => {
+    const { first, received } = await mountWithProbe()
+    expect(first).toBeNull()
+    expect(received()).not.toBeNull()
+  })
+
+  it('스테이지 컨테이너를 넘긴다 — 슬롯을 감싼 래퍼가 아니다', async () => {
+    const { wrapper, received } = await mountWithProbe()
+    expect(received()).toBe(wrapper.get('.stage-frame').element)
+  })
+
+  it('넘긴 엘리먼트 안에 타이머 칩과 제품 바가 들어 있다', async () => {
+    // 전체화면에 함께 들어가야 하는 것들. 이게 이 티켓의 이유다 —
+    // 남은 시간(BID-05)이 전체화면에서 사라지면 경매 화면으로서 못 쓴다.
+    const { wrapper, received } = await mountWithProbe()
+    const target = received() as HTMLElement
+    expect(target.contains(wrapper.get('.tabular-nums').element)).toBe(true)
+    expect(target.textContent).toContain('남은 시간')
+    expect(target.textContent).toContain('기계식 키보드')
   })
 })

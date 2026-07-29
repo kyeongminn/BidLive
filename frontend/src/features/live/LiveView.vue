@@ -173,8 +173,9 @@ function onBack() {
 <template>
   <LiveLayout :title="roomTitle" seller-name="지훈" :viewer-count="live.viewerCount" @back="onBack">
     <!-- FE2 — WebRTC 스테이지 (features/live/media/LiveStage.vue). 실 모드는 OpenVidu 수신, 목 모드는 플레이스홀더 -->
-    <template #video>
-      <LiveStage :room-id="auctionId" />
+    <template #video="{ fullscreenTarget }">
+      <!-- 전체화면 대상은 프레임이 준다 — 타이머 칩·prodbar까지 함께 들어가야 한다(S15P11A704-433) -->
+      <LiveStage :room-id="auctionId" :fullscreen-target="fullscreenTarget" />
       <!-- FE2 — BID-04 Vibe 오버레이. 스테이지 위로 "지금 벌어지는 일" 칩이 떠오른다(S15P11A704-357) -->
       <VibeOverlay />
     </template>
