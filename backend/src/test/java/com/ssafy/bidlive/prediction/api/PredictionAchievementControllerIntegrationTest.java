@@ -3,7 +3,6 @@ package com.ssafy.bidlive.prediction.api;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -38,13 +37,23 @@ class PredictionAchievementControllerIntegrationTest {
 	private MemberRepository memberRepository;
 
 	@Test
-	void acceptsAuthenticatedExistingMember() throws Exception {
+	void returnsInitialAchievementForAuthenticatedMemberWithoutSettlements()
+		throws Exception {
 		Member member = memberRepository.saveAndFlush(Member.createOAuthMember());
 
 		mockMvc.perform(get(PATH)
 			.header(HttpHeaders.AUTHORIZATION, bearerAccessToken(member)))
 			.andExpect(status().isOk())
-			.andExpect(content().string(""));
+			.andExpect(jsonPath("$.memberId").value(member.getId()))
+			.andExpect(jsonPath("$.predictionCount").value(0))
+			.andExpect(jsonPath("$.hitCount").value(0))
+			.andExpect(jsonPath("$.hitRate").value(0.0))
+			.andExpect(jsonPath("$.totalStakedPoints").value(0))
+			.andExpect(jsonPath("$.totalRewardPoints").value(0))
+			.andExpect(jsonPath("$.grade.code").value("ORACLE_1"))
+			.andExpect(jsonPath("$.grade.name").value("시세 예언자 I"))
+			.andExpect(jsonPath("$.grade.score").value(0))
+			.andExpect(jsonPath("$.badges").isEmpty());
 	}
 
 	@Test
