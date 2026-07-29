@@ -2,8 +2,15 @@
 // LIVE 라이브 화면 슬롯 프레임 — 소유 FE1 (docs/03-역할-경계-합의.md §4)
 // 슬롯 계약: #video(FE2 WebRTC 스트림) · #chat(FE2 ChatPanel) · #action(FE1 입찰↔예측 패널).
 // 레이아웃·반응형·영역 크기 배분은 이 프레임 책임 — 슬롯 컴포넌트는 부모를 100% 채운다고 가정한다.
+import { ref } from 'vue'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
+
+/**
+ * 전체화면 대상 (S15P11A704-433). #video 슬롯에 슬롯 프롭으로 내주고, 누르는 쪽(FE2 LiveStage)이 받아 쓴다.
+ * 레이아웃이 프레임 책임이라(docs/03 §4) **대상 엘리먼트와 전체화면 상태 스타일까지가 이 파일 몫**이다.
+ */
+const stageEl = ref<HTMLElement | null>(null)
 
 withDefaults(
   defineProps<{
@@ -39,11 +46,19 @@ const { display, urgent } = useCountdown(() => live.endsAt, {
       <!-- ── 스테이지 (시네마틱 다크) — #video 슬롯 + 헤더 오버레이 ── -->
       <div class="min-w-0 lg:min-h-0 lg:flex-1">
         <div
-          class="group bg-stage relative aspect-video w-full overflow-hidden rounded-[20px] shadow-2xl lg:aspect-auto lg:h-full"
+          ref="stageEl"
+          class="stage-frame group bg-stage relative aspect-video w-full overflow-hidden rounded-[20px] shadow-2xl lg:aspect-auto lg:h-full"
         >
-          <!-- FE2 스트림 컴포넌트가 이 영역을 100% 채운다 -->
+          <!--
+            FE2 스트림 컴포넌트가 이 영역을 100% 채운다.
+            `fullscreen-target`으로 **이 컨테이너를** 내준다 (S15P11A704-433).
+            전체화면 대상이 `LiveStage`의 루트면 타이머 칩·prodbar(아래 형제들)가 따라오지 않아
+            남은 시간이 안 보인다 — BID-05 핵심 정보다. 그렇다고 미디어 쪽이 프레임 DOM을
+            `closest()`로 찾아 올라오게 하면 남의 구조를 가정하는 건 마찬가지라, 슬롯 프롭으로 건넨다.
+            버튼·상태·이벤트·iOS 폴백은 계속 FE2 몫이고, 이 프레임은 **대상과 전체화면 상태 스타일**만 진다.
+          -->
           <div class="absolute inset-0">
-            <slot name="video" />
+            <slot name="video" :fullscreen-target="stageEl" />
           </div>
 
           <!-- 헤더(좌상단): 뒤로가기 · LIVE 뱃지 · 판매자 메타 -->
@@ -139,3 +154,24 @@ const { display, urgent } = useCountdown(() => live.endsAt, {
     </div>
   </div>
 </template>
+
+<style scoped>
+/*
+  전체화면일 때의 스테이지 컨테이너 (S15P11A704-433).
+
+  평소 이 박스는 **레일 옆 카드**다 — 둥근 모서리·그림자에 16:9 비율(데스크톱은 부모 높이)로 잡혀 있다.
+  전체화면에 들어가면 그 전제가 전부 깨진다: 화면 비율은 기기가 정하고(16:9가 아닐 수 있다),
+  카드 모서리는 화면 밖에 있어 의미가 없으며, `aspect-video`가 남아 있으면 세로가 남는 기기에서
+  위아래로 잘리거나 여백이 생긴다.
+
+  색·폰트는 건드리지 않으므로 규칙 1과 무관하고(레이아웃뿐), 유틸리티로 못 쓰는 이유는
+  Tailwind v4에 `fullscreen` 변형이 없어서다. `:fullscreen`은 유틸리티보다 특이도가 높아
+  클래스 순서에 의존하지 않는다.
+*/
+.stage-frame:fullscreen {
+  aspect-ratio: auto;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+</style>
