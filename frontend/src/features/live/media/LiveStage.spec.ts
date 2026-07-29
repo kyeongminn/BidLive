@@ -459,3 +459,85 @@ describe('LiveStage 송출 전 vs 송출 중단 구분 (S15P11A704-426)', () => 
     expect(wrapper.text()).not.toContain('중단됐어요')
   })
 })
+
+// iPhone Safari 전체화면 폴백 (S15P11A704-441).
+// 표준 API가 없으면 423에서 버튼을 감췄는데(!136 리뷰 1), 그 결과 iPhone엔 전체화면이 아예 없었다.
+// iPhone은 <video>의 비표준 webkitEnterFullscreen()만 준다 — 대상이 스테이지가 아니라 영상이다.
+describe('LiveStage iPhone 전체화면 폴백 (S15P11A704-441)', () => {
+  // 표준 미지원 + video에 webkit API가 있는 상태를 만든다. 지원 판정은 loadedmetadata에서 하므로 그때 발화시킨다.
+  const iphone = async () => {
+    setFullscreenEnabled(false)
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element
+    const webkitEnterFullscreen = vi.fn()
+    Object.assign(video, { webkitEnterFullscreen })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    await flushPromises()
+    return { wrapper, webkitEnterFullscreen }
+  }
+
+  it('표준 API가 없어도 webkit 폴백이 있으면 버튼을 다시 노출한다', async () => {
+    const { wrapper } = await iphone()
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true)
+  })
+
+  it('폴백 경로는 스테이지가 아니라 video를 대상으로 한다', async () => {
+    const { wrapper, webkitEnterFullscreen } = await iphone()
+    const requestFullscreen = vi.fn(() => Promise.resolve())
+    Object.assign(wrapper.element, { requestFullscreen })
+
+    await wrapper.get('[aria-label="전체화면"]').trigger('click')
+
+    expect(webkitEnterFullscreen).toHaveBeenCalledOnce()
+    expect(requestFullscreen).not.toHaveBeenCalled() // 표준 경로로 새지 않는다
+  })
+
+  it('표준 API가 있으면 폴백을 쓰지 않는다 — 스테이지 전체화면이 더 많은 걸 담는다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element
+    const webkitEnterFullscreen = vi.fn()
+    Object.assign(video, { webkitEnterFullscreen })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    const requestFullscreen = vi.fn(() => Promise.resolve())
+    Object.assign(wrapper.element, { requestFullscreen })
+    await flushPromises()
+
+    await wrapper.get('[aria-label="전체화면"]').trigger('click')
+
+    expect(requestFullscreen).toHaveBeenCalledOnce()
+    expect(webkitEnterFullscreen).not.toHaveBeenCalled()
+  })
+
+  it('영상을 끈 오디오-온리에선 폴백 버튼을 감춘다 — 숨은 video는 전체화면에 못 들어간다', async () => {
+    const { wrapper } = await iphone()
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true)
+
+    await toggle(wrapper).trigger('click') // 영상 끔
+
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
+  })
+
+  it('표준도 webkit도 없으면 여전히 버튼이 없다 — 423의 결론을 유지한다', async () => {
+    setFullscreenEnabled(false)
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
+  })
+})

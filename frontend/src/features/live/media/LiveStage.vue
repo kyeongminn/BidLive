@@ -101,12 +101,47 @@ const isFullscreen = ref(false)
 // 표준 feature-detect이며 allowfullscreen 없는 iframe에서도 false다. 런타임에 바뀌지 않으므로 반응형이 아니다.
 const canFullscreen = document.fullscreenEnabled === true
 
+/**
+ * iPhone Safari 폴백 (S15P11A704-441).
+ *
+ * iPhone Safari는 표준 API가 없는 대신 `<video>`에 비표준 `webkitEnterFullscreen()`만 준다(타입 선언에 없다).
+ * 그래서 위 가드만 두면 **iPhone에는 전체화면이 아예 없다** — 웹모바일이 주 환경이고 시연도 QR 입장이라
+ * 심사위원이 폰으로 본다. 상품 실물을 크게 보는 것이 이 서비스의 핵심 가치라 폴백을 둔다.
+ *
+ * ⚠️ 대상이 스테이지가 아니라 `<video>`라 **네이티브 플레이어가 화면을 통째로 대체한다** — 남은 시간·입찰
+ * 패널·채팅·우리 컨트롤이 전부 사라진다. 표준 경로와 뜻이 다르다는 것을 알고 두는 것이다:
+ *  - 사용자가 명시적으로 누른 결과이고, 네이티브 「완료」 한 번으로 되돌아온다
+ *  - 마감이 임박한 상태에서 오래 머물면 입찰을 놓칠 수 있다. 그 판단은 사용자에게 맡긴다 —
+ *    타이머를 대신 띄워 줄 방법이 없다(네이티브 플레이어 위에 우리 DOM을 올릴 수 없다)
+ *
+ * `webkitSupportsFullscreen`은 메타데이터 로드 후에야 true가 되므로 setup에서 못 읽는다 — `loadedmetadata`에서 본다.
+ */
+type WebkitVideo = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void
+  webkitSupportsFullscreen?: boolean
+}
+const canWebkitFullscreen = ref(false)
+function syncWebkitFullscreenSupport(): void {
+  const v = videoRef.value as WebkitVideo | null
+  canWebkitFullscreen.value = typeof v?.webkitEnterFullscreen === 'function'
+}
+
+// 폴백 버튼 노출 조건이 표준보다 좁다 — 숨은(`v-show=false`) 엘리먼트는 전체화면에 들어가지 못하므로
+// 오디오-온리(영상 끔)나 스트림 부재 상태에서는 감춘다. 눌러도 무반응인 버튼을 안 만드는 것이 !136 리뷰 1의 요지다.
+const fullscreenAvailable = computed(
+  () => canFullscreen || (canWebkitFullscreen.value && videoEnabled.value && hasStream.value),
+)
+
 async function toggleFullscreen(): Promise<void> {
   try {
     // document.fullscreenElement가 아니라 내 상태로 판정한다 — 전자는 "아무 요소가 전체화면이면"이라,
     // 프레임이 전체화면을 담당하게 되면 라벨은 「전체화면」인데 남의 전체화면을 끄게 된다(!136 리뷰 2).
     if (isFullscreen.value) await document.exitFullscreen()
-    else await fullscreenEl.value?.requestFullscreen?.()
+    // 표준 경로 — 대상은 프레임이 내준 컨테이너다(433). 타이머 칩·prodbar가 함께 들어간다.
+    else if (canFullscreen) await fullscreenEl.value?.requestFullscreen?.()
+    // iOS 폴백(441) — 대상이 <video>라 프레임이 내준 컨테이너를 쓸 수 없다. 종료는 네이티브 플레이어의
+    // 「완료」가 맡는다(우리 UI가 안 보이므로 라벨 상태를 추적하지 않는다).
+    else (videoRef.value as WebkitVideo | null)?.webkitEnterFullscreen?.()
   } catch (error) {
     // 브라우저가 거부할 수 있다(권한·제스처 컨텍스트). 상태는 fullscreenchange가 잡으므로 여기선 흘린다.
     console.warn('[live/media] 전체화면 전환 실패:', error)
@@ -296,6 +331,7 @@ onUnmounted(() => {
       autoplay
       playsinline
       @playing="onStreamPlaying"
+      @loadedmetadata="syncWebkitFullscreenSupport"
     ></video>
 
     <!-- 재연결 중(프레임 유지 시) 배지. 프레임이 없으면 아래 오버레이가 안내한다. -->
@@ -444,7 +480,7 @@ onUnmounted(() => {
         <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
              상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
         <button
-          v-if="canToggle && canFullscreen"
+          v-if="canToggle && fullscreenAvailable"
           type="button"
           class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors motion-reduce:transition-none"
           :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
