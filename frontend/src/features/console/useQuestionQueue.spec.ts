@@ -220,3 +220,74 @@ describe('useQuestionQueue 재시드가 먼저 돌고 있을 때', () => {
     expect(api.hasMore.value).toBe(false)
   })
 })
+
+// 「더 보기 → 재연결 재시드 → 더 보기」 (!175 리뷰 3차).
+//
+// 재시드는 상한(5페이지)까지만 받는데 「더 보기」로 받아 둔 6페이지는 거기 안 들어온다.
+// 그러면 그 항목들이 스토어에는 남은 채 `restIds`에서만 빠져 **소켓 항목으로 재분류**된다.
+// 바로 다음 순서는 안 깨진다(filter가 상대 순서를 보존한다) — 깨지는 건 그다음 클릭이다.
+describe('useQuestionQueue 더 보기 뒤의 재시드', () => {
+  /** 시드 5페이지 + 「더 보기」 1페이지까지 간 상태를 만든다 */
+  async function seededAndOnePageMore() {
+    script(
+      ...fillerPages(),
+      page(['a'], 'c6'), // 시드 완료 — 6페이지가 남았다
+      page(['b'], 'c7'), // 「더 보기」로 6페이지를 받는다
+    )
+    const { api, sink } = setup()
+    await api.load()
+    await api.loadMore()
+    expect(ids(sink)).toEqual(['a', 'b'])
+    return { api, sink }
+  }
+
+  it('재시드가 「더 보기」로 갔던 만큼 더 받는다 — 커서가 되돌아가지 않게', async () => {
+    const { api, sink } = await seededAndOnePageMore()
+
+    getQueue.mockClear()
+    // 재시드: 5페이지가 아니라 **6페이지**를 받아야 커서가 c7로 돌아온다
+    script(...fillerPages(), page(['a'], 'c6'), page(['b'], 'c7'))
+    await api.load()
+
+    expect(getQueue).toHaveBeenCalledTimes(6)
+    expect(ids(sink)).toEqual(['a', 'b'])
+  })
+
+  it('재시드 뒤의 클릭이 같은 페이지를 다시 받지 않는다', async () => {
+    const { api } = await seededAndOnePageMore()
+    script(...fillerPages(), page(['a'], 'c6'), page(['b'], 'c7'))
+    await api.load()
+    getQueue.mockClear()
+
+    // 커서가 c6으로 되돌아갔다면 여기서 'b'를 또 받고 붙는 게 0건이 된다
+    script(page(['c'], null))
+    await api.loadMore()
+
+    expect(api.lastAppended.value).toBe(1)
+  })
+
+  it('재시드 뒤에도 정렬이 유지된다 — 7페이지가 6페이지 앞에 끼지 않게', async () => {
+    const { api, sink } = await seededAndOnePageMore()
+    script(...fillerPages(), page(['a'], 'c6'), page(['b'], 'c7'))
+    await api.load()
+
+    script(page(['c'], null))
+    await api.loadMore()
+
+    expect(ids(sink)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('붙은 게 0건이어도 페이지 수는 센다 — 그 페이지가 이미 소켓으로 들어와 있을 수 있다', async () => {
+    script(...fillerPages(), page(['a'], 'c6'), page(['z'], 'c7'))
+    const { api } = setup([fromSocket('z')]) // 6페이지 내용이 이미 소켓으로 들어와 있다
+    await api.load()
+    await api.loadMore()
+    expect(api.lastAppended.value).toBe(0)
+
+    getQueue.mockClear()
+    script(...fillerPages(), page(['a'], 'c6'), page(['z'], 'c7'))
+    await api.load()
+
+    expect(getQueue).toHaveBeenCalledTimes(6) // 재시드도 6페이지까지 간다
+  })
+})

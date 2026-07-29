@@ -241,10 +241,15 @@ const questionAnnouncement = ref('')
 async function onLoadMoreQuestions() {
   await loadMoreQuestions()
   if (questionError.value !== null) return
-  questionAnnouncement.value =
-    lastAppendedQuestions.value > 0
-      ? `질문 ${lastAppendedQuestions.value}건을 더 불러왔어요 · 지금 ${live.questions.length}건`
-      : '더 불러올 질문이 없어요'
+  if (lastAppendedQuestions.value > 0) {
+    questionAnnouncement.value = `질문 ${lastAppendedQuestions.value}건을 더 불러왔어요 · 지금 ${live.questions.length}건`
+    return
+  }
+  // 0건이어도 뜻이 둘이다. 뒤에 더 남았는데 그 페이지가 이미 다 들어와 있던 경우와,
+  // 정말 끝인 경우 — 전자에 「더 불러올 질문이 없어요」라고 하면 버튼이 그대로 있는 것과 모순된다.
+  questionAnnouncement.value = hasMoreQuestions.value
+    ? '새로 불러온 질문은 없어요'
+    : '더 불러올 질문이 없어요'
 }
 
 /**
