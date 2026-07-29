@@ -529,6 +529,33 @@ describe('LiveStage iPhone 전체화면 폴백 (S15P11A704-441)', () => {
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
   })
 
+  // 433으로 프레임이 전체화면 대상을 슬롯 프롭으로 내주게 됐다. 표준 경로는 그것을 쓰지만
+  // iOS 폴백의 대상은 <video>다 — 프레임이 준 컨테이너로는 iPhone 전체화면에 들어갈 수 없다.
+  it('프레임이 대상을 내줘도 iOS 폴백은 video를 쓴다 (433과의 조합)', async () => {
+    setFullscreenEnabled(false)
+    h.isMock.value = false
+    const frameTarget = document.createElement('div')
+    const frameRequest = vi.fn(() => Promise.resolve())
+    Object.assign(frameTarget, { requestFullscreen: frameRequest })
+
+    const wrapper = mount(LiveStage, { props: { roomId: 1, fullscreenTarget: frameTarget } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element
+    const webkitEnterFullscreen = vi.fn()
+    Object.assign(video, { webkitEnterFullscreen })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    await flushPromises()
+
+    await wrapper.get('[aria-label="전체화면"]').trigger('click')
+
+    expect(webkitEnterFullscreen).toHaveBeenCalledOnce()
+    expect(frameRequest).not.toHaveBeenCalled() // 프레임 컨테이너로 새지 않는다
+  })
+
   it('표준도 webkit도 없으면 여전히 버튼이 없다 — 423의 결론을 유지한다', async () => {
     setFullscreenEnabled(false)
     h.isMock.value = false
