@@ -110,7 +110,7 @@ SEND·SUBSCRIBE 실패에서는 STOMP `receipt`를 사용할 수 있다. 오류�
 
 | 코드 | 발생 기능 |
 | --- | --- |
-| `AUTH_EXPIRED` | WS-01 토큰 재인증 |
+| `AUTH_RENEW_EXPIRED` | WS-01 토큰 재인증 |
 | `SUBSCRIPTION_DENIED` | WS-02 구독 권한 검증 |
 | `CHAT_MUTED` | CHAT-01 채팅 전송 |
 | `SLOW_MODE_LIMIT` | CHAT-04 슬로우 모드 |
