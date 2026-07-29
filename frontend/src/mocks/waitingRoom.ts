@@ -184,3 +184,25 @@ export function subscribeMockWaitingRoom(
     },
   }
 }
+
+/**
+ * 목 대기방 서버 시계 시드 (S15P11A704-448).
+ *
+ * 대기방 카운트다운(`시작까지`)은 `useCountdown`이 `serverOffset` 없이는 계산하지 않는다 —
+ * 규칙 5(서버 기준 없이 남은 시간을 지어내지 않는다)를 지키는 정상 동작이다. 그런데 실 모드에서 그 값을
+ * 세우는 것은 `TIME_SYNC` 하나뿐이고(handlers: 「serverOffset은 TIME_SYNC가 소유한다」), **목 대기방은
+ * 소켓이 없어 그 이벤트가 오지 않는다.** 그래서 오프셋이 영구히 null이고 칩이 빈 값으로 남았다.
+ *
+ * 목에서는 서버 시각이 곧 로컬 시각이므로 오프셋 0이 **지어낸 값이 아니라 사실**이다
+ * (목 라이브 피드도 같은 근거로 `TIME_SYNC`에 offset ≈ 0을 싣는다).
+ *
+ * ⚠️ 가짜 `TIME_SYNC`를 쏘지 않는 이유: `TimeSyncData.endAt`이 non-nullable인데(명세 WS 이벤트 표)
+ * 대기방에는 마감 시각이 없다. 이벤트로 만들면 `handleTimeSync`가 `store.endsAt`에 **지어낸 마감 시각**을
+ * 넣는다 — 서버 권위 값 자리에 거짓을 두는 쪽이 더 나쁘다. 대기방의 `TIME_SYNC`가 실제로 무엇을 싣는지는
+ * BE 확인 대상이고(별도 티켓), 답이 오면 이 시드를 그 모양의 이벤트로 바꾼다.
+ *
+ * 이미 오프셋이 있으면(실 TIME_SYNC 수신 후 재입장 등) 덮지 않는다 — 목 시드가 서버 값을 밀어내면 안 된다.
+ */
+export function seedMockServerClock(store: { serverOffset: number | null }): void {
+  if (store.serverOffset === null) store.serverOffset = 0
+}
