@@ -386,7 +386,17 @@ function onEnterKey(e: KeyboardEvent) {
 //
 // LiveView의 `?reveal=`·WaitingRoomView의 시연 컨트롤과 같은 성격이다 — 실 모드에는 나오지 않는다.
 // ChatPanel에 둔 이유: 라이브·대기방이 이 패널을 공용하므로 한 곳이면 두 화면이 함께 커버된다.
-const showDemo = isMockApi()
+//
+// **쿼리 옵트인(`?chatdemo=1`)이다** — 목 모드만으로는 켜지지 않는다(!161 리뷰). 시연도 목 모드로 도는데
+// 여기는 시연의 중심 화면이라, 상시 노출이면 심사위원에게 버튼이 보인다. 인용한 두 선례도 둘 다 조건부다:
+// WaitingRoomView는 `phase === 'waiting'`에서만, LiveView의 `?reveal=`은 이미 쿼리 옵트인이다.
+// 검증할 때만 쿼리를 붙이면 "시연 전에 가려야 한다"를 기억할 필요가 없어진다 — 잊었을 때의 비용이
+// 한쪽으로만 쏠려 있다.
+const showDemo = computed(() => {
+  if (!isMockApi()) return false
+  const flag = route.query.chatdemo
+  return flag !== undefined && flag !== '0' // `?chatdemo` · `?chatdemo=1` 모두 허용
+})
 
 function demoModerationWarning() {
   // 긴 문구로 세운다 — 428의 다중 라인 렌더와 닫기 버튼도 같이 확인된다.

@@ -9,6 +9,8 @@ import ChatPanel from './ChatPanel.vue'
 // ChatPanel이 setup에서 useRoute()를 부른다 — 비로그인 잠금의 로그인 링크가 복귀 경로를 실어 보내기 때문이다
 // (S15P11A704-430). 라우터 없이 부르면 undefined라 AppHeader.spec과 같은 방식으로 최소 스텁만 준다.
 const currentPath = ref('/rooms/1/live')
+// 시연 스트립은 `?chatdemo=1` 옵트인이다(453, !161 리뷰) — 쿼리도 바꿀 수 있어야 한다.
+const currentQuery = ref<Record<string, string>>({})
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
   return {
@@ -16,6 +18,9 @@ vi.mock('vue-router', async () => {
     useRoute: () => ({
       get fullPath() {
         return currentPath.value
+      },
+      get query() {
+        return currentQuery.value
       },
     }),
   }
@@ -143,6 +148,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   mockApiFlag.value = true
+  currentQuery.value = {}
   currentPath.value = '/rooms/1/live'
   restoreOffsets?.()
   vi.unstubAllGlobals()
@@ -817,6 +823,7 @@ describe('ChatPanel — 목 시연 트리거 (S15P11A704-453)', () => {
 
   const mounted = async () => {
     setAnchorSupport(false)
+    currentQuery.value = { chatdemo: '1' } // 옵트인 — 없으면 스트립이 안 뜬다
     const live = useLiveStore()
     const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
     await flushPromises()
@@ -865,6 +872,7 @@ describe('ChatPanel — 목 시연 트리거 (S15P11A704-453)', () => {
 
   it('실 모드에선 트리거가 아예 없다 — 시연 코드가 새면 안 된다', async () => {
     setAnchorSupport(false)
+    currentQuery.value = { chatdemo: '1' } // 쿼리를 켜도 실 모드면 안 나와야 한다
     mockApiFlag.value = false
     const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
     await flushPromises()
@@ -873,5 +881,42 @@ describe('ChatPanel — 목 시연 트리거 (S15P11A704-453)', () => {
     for (const label of ['검열 경고', '전송 실패', '재연결', '같은 메시지 2연속']) {
       expect(btn(wrapper, label)).toBeUndefined()
     }
+  })
+})
+
+// 시연 스트립 옵트인 게이트 (S15P11A704-453, !161 리뷰).
+// 목 모드만으로 켜지면 시연 중심 화면에 버튼이 상시 노출된다 — 쿼리를 붙일 때만 뜬다.
+describe('ChatPanel — 시연 스트립 옵트인 게이트 (S15P11A704-453)', () => {
+  const hasStrip = (wrapper: VueWrapper) => wrapper.text().includes('시연')
+
+  it('목 모드라도 쿼리가 없으면 안 뜬다 — 시연 화면에 새지 않게', async () => {
+    setAnchorSupport(false)
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    expect(hasStrip(wrapper)).toBe(false)
+  })
+
+  it('?chatdemo=1이면 뜬다', async () => {
+    setAnchorSupport(false)
+    currentQuery.value = { chatdemo: '1' }
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    expect(hasStrip(wrapper)).toBe(true)
+  })
+
+  it('값 없이 ?chatdemo만 붙여도 뜬다 — 손으로 치는 쿼리라 관대하게', async () => {
+    setAnchorSupport(false)
+    currentQuery.value = { chatdemo: '' }
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    expect(hasStrip(wrapper)).toBe(true)
+  })
+
+  it('?chatdemo=0은 끈 것으로 본다', async () => {
+    setAnchorSupport(false)
+    currentQuery.value = { chatdemo: '0' }
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    expect(hasStrip(wrapper)).toBe(false)
   })
 })
