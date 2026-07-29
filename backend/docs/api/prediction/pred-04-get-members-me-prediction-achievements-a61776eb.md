@@ -58,6 +58,28 @@ Authorization: Bearer {accessToken}
 - `totalRewardPoints`: 누적 배당 포인트
 - `grade`: 적중 이력 기반 명예 등급
 - `badges`: 획득한 명예 뱃지 목록
+
+## 집계 규칙
+
+- `prediction_result` 행이 존재하면 해당 예측은 정산 완료된 것으로 간주한다.
+- `predictionCount`는 결과 상태가 `HIT` 또는 `MISS`인 정산 건수다.
+- `hitCount`는 결과 상태가 `HIT`인 정산 건수다.
+- `hitRate`는 `hitCount / predictionCount × 100`으로 계산하고 소수점 한 자리로
+  반환한다.
+- `totalStakedPoints`는 집계 대상과 연결된 `prediction.stake_amount`의 합계다.
+- `totalRewardPoints`는 집계 대상 `prediction_result.payout_amount`의 합계다.
+- `REFUNDED` 결과는 건수, 적중률, 누적 사용 베팅 포인트 및 누적 배당 포인트
+  집계에서 제외한다.
+- 통계 값은 예측 원본과 정산 결과를 기준으로 계산하며 별도의 누적 통계로 저장하지
+  않는다.
+
+## 정산 이력이 없는 회원
+
+- `predictionCount`, `hitCount`, `totalStakedPoints`, `totalRewardPoints`는 `0`이다.
+- `hitRate`는 `0.0`이다.
+- `grade`는 점수 `0`에 해당하는 초기 등급이다.
+- `badges`는 빈 배열이다.
+
 ## 오류 응답
 <table>
 <tr>
@@ -78,6 +100,10 @@ Authorization: Bearer {accessToken}
 </table>
 ## 구현 메모
 P2 기능이다. 등급·뱃지 계산은 PRED-03 정산 완료 시 갱신하고 이 API는 조회만 담당하도록 분리한다.
+
+- 현재 등급 코드와 점수는 `prediction_achievement`에서 조회한다.
+- 획득한 뱃지 코드와 획득 시각은 `prediction_badge`에서 조회한다.
+- 등급과 뱃지의 표시 이름은 저장된 코드를 기준으로 애플리케이션에서 변환한다.
 
 ## 출처
 
