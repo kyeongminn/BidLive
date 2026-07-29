@@ -16,13 +16,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 // 값(OpenVidu)은 connect()에서 동적 import한다 — SDK가 ~200KB라 목 모드 번들에 딸려 들어가지 않게(208과 같은 패턴).
 // 타입만 정적 import(런타임 코드 아님).
-import type {
-  OpenVidu,
-  Session,
-  StreamEvent,
-  SessionDisconnectedEvent,
-  Subscriber,
-} from 'openvidu-browser'
+import type { OpenVidu, Session, StreamEvent, SessionDisconnectedEvent } from 'openvidu-browser'
 import { isMockApi } from '@/shared/api/mock'
 import { issueSubscriberToken } from './api'
 
@@ -47,8 +41,6 @@ const videoRef = ref<HTMLVideoElement | null>(null)
 // SDK 객체는 반응형이 아니다(스트림 핸들·소켓을 품고 있어 reactive로 감싸면 안 된다)
 let ov: OpenVidu | null = null
 let session: Session | null = null
-// 구독 중인 판매자 스트림 — 저대역폭 토글이 영상 트랙만 켜고 끌 수 있게 참조를 보관한다(S15P11A704-378).
-let subscriber: Subscriber | null = null
 // 스트림 수신 여부 — 재연결 복귀 지점 판정 + 남길 프레임 유무로 오버레이/배지를 가른다(반응형, 리뷰 5)
 const hasStream = ref(false)
 // "지금 받고 있나"(hasStream)와 "받은 적 있나"(everHadStream)는 다르다 — 재연결 복귀 문구는 후자로 갈라야 한다.
@@ -62,17 +54,19 @@ let disposed = false
 // 초기엔 muted로 재생을 보장(검은 화면·무음 방지)하고, 사용자가 「소리 켜기」로 음소거를 푼다(제스처 컨텍스트).
 const muted = ref(true)
 
-// LIVE-04 저대역폭 대응 — 수동 1단계(S15P11A704-378). 영상 트랙만 내려(subscribeToVideo(false)) 대역폭을 확보하고
-// 오디오는 유지한다. 자동 감지(networkQualityLevelChanged)는 OpenVidu CE 미지원(S15P11A704-359)이라 우선 수동 토글로 시작한다.
-const videoEnabled = ref(true)
-// 토글은 볼 게 있을 때만 노출한다 — 실 라이브(프레임 유지 재연결 포함) 또는 목 데모(플레이스홀더 전환).
-const canToggle = computed(
+// 컨트롤은 볼 게 있을 때만 노출한다 — 실 라이브(프레임 유지 재연결 포함) 또는 목 데모(플레이스홀더 전환).
+// 463까지 canToggle이던 이름이다 — 그 "토글"이 사라져 이름값을 못 하게 됐다(!178 리뷰 nit 2).
+//
+// ⚠️ LIVE-04 저대역폭 수동 대응(「영상 끄기 · 소리만」, S15P11A704-378)은 제거됐다(S15P11A704-463).
+// 자동 감지(networkQualityLevelChanged)는 CE 미지원으로 이미 없었으므로(S15P11A704-359), 이제 대역폭 대응은
+// **서버·SFU 자동 조절에만** 의존한다. 그것이 실제로 켜져 있는지는 S15P11A704-466에서 확인 중이다 —
+// 답이 "안 된다"면 378을 근거로 되살려야 한다.
+const canShowControls = computed(
   () =>
     status.value === 'live' ||
     status.value === 'mock' ||
     (status.value === 'reconnecting' && hasStream.value),
 )
-const showAudioOnly = computed(() => !videoEnabled.value && canToggle.value)
 
 // 음소거 토글 (S15P11A704-423) — 첫 클릭은 자동재생 정책상의 「소리 켜기」 제스처를 겸한다(S15P11A704-421).
 // 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다.
@@ -127,10 +121,16 @@ function syncWebkitFullscreenSupport(): void {
 }
 
 // 폴백 버튼 노출 조건이 표준보다 좁다 — 숨은(`v-show=false`) 엘리먼트는 전체화면에 들어가지 못하므로
-// 오디오-온리(영상 끔)나 스트림 부재 상태에서는 감춘다. 눌러도 무반응인 버튼을 안 만드는 것이 !136 리뷰 1의 요지다.
+// 스트림 부재 상태에서는 감춘다. 눌러도 무반응인 버튼을 안 만드는 것이 !136 리뷰 1의 요지다.
+// (영상을 끈 오디오-온리 조건도 여기 있었지만 그 토글이 사라져 함께 없어졌다 — S15P11A704-463)
 const fullscreenAvailable = computed(
-  () => canFullscreen || (canWebkitFullscreen.value && videoEnabled.value && hasStream.value),
+  () => canFullscreen || (canWebkitFullscreen.value && hasStream.value),
 )
+// 래퍼와 버튼이 같은 조건을 봐야 한다 — 둘을 따로 쓰면 자식 없는 빈 클러스터가 남는다(!178 리뷰 nit 3).
+// iPhone 목 모드가 그 경우다: canShowControls는 true인데 fullscreenAvailable(표준·webkit 둘 다 false)과
+// canControlAudio(hasStream=false)가 모두 false다. 지금은 배경이 없어 안 보이지만 464에서 hover 클러스터에
+// 배경·히트영역을 얹으면 눈에 띈다.
+const showFullscreenButton = computed(() => canShowControls.value && fullscreenAvailable.value)
 
 async function toggleFullscreen(): Promise<void> {
   try {
@@ -151,18 +151,6 @@ async function toggleFullscreen(): Promise<void> {
 // 브라우저 UI(ESC·F11)로도 빠져나올 수 있어 상태는 이벤트로만 따라간다 — 클릭 시점에 뒤집지 않는다.
 function syncFullscreen(): void {
   isFullscreen.value = document.fullscreenElement === fullscreenEl.value
-}
-
-function toggleVideo(): void {
-  videoEnabled.value = !videoEnabled.value
-  // 실 모드는 구독 트랙을 즉시 켜고 끈다. 목 모드는 subscriber가 null이라 시각 상태(플레이스홀더)만 바뀐다.
-  // networkDisconnect 재연결 중엔 subscriber가 남아 있어도 스트림이 소멸했을 수 있다(streamDestroyed 조기 반환).
-  // 그 subscriber에 호출 시 SDK가 던질 수 있으니 감싼다 — videoEnabled는 이미 뒤집혔고, 다음 재구독에서 재적용된다(리뷰 2).
-  try {
-    subscriber?.subscribeToVideo(videoEnabled.value)
-  } catch (error) {
-    console.warn('[live/media] subscribeToVideo 실패(소멸된 구독일 수 있음):', error)
-  }
 }
 
 const overlayText = computed(() => {
@@ -190,7 +178,6 @@ const overlayText = computed(() => {
 async function connect(): Promise<void> {
   session?.disconnect() // 재시도 시 직전 세션(실패 세션의 핸들러 포함)을 정리한다(리뷰 1)
   session = null
-  subscriber = null
   hasStream.value = false
   everHadStream.value = false // 새 세션(첫 입장·방 전환·수동 재시도)은 아직 받은 적 없음으로 시작
   muted.value = true // 새 연결은 자동재생 정책이 다시 적용되므로 음소거로 시작(S15P11A704-421)
@@ -205,25 +192,22 @@ async function connect(): Promise<void> {
 
     session.on('streamCreated', (event) => {
       // 판매자 스트림 수신 → 내가 제어하는 <video>에 붙인다(스타일·object-fit 통제 위해 addVideoElement 방식)
-      subscriber = session!.subscribe((event as StreamEvent).stream, undefined)
+      // 구독 핸들은 여기서만 쓴다 — 영상 트랙을 켜고 끄던 저대역폭 토글이 사라져(463) 보관할 이유가 없어졌다.
+      const subscriber = session!.subscribe((event as StreamEvent).stream, undefined)
       if (videoRef.value) subscriber.addVideoElement(videoRef.value)
-      // 껐던 상태(재연결 재구독 등)면 새 구독에도 오디오만 유지한다(S15P11A704-378)
-      subscriber.subscribeToVideo(videoEnabled.value)
       hasStream.value = true
       everHadStream.value = true
       // status='live'는 <video>의 playing 이벤트가 세운다(S15P11A704-421) — 스트림 수신과 실제 재생 시작은
       // 다르다. 검은/멈춘 화면에 LIVE로 표시되지 않도록 재생 대기(connecting)로 두고, playing이 live로 올린다.
-      // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다. 두 예외:
-      //  (a) 재연결 흐름은 reconnecting/reconnected가 관리하므로 건드리지 않는다.
-      //  (b) 영상 끈 오디오-온리(videoEnabled=false)는 <video>가 숨겨져 playing이 안 오니 스트림 도착 즉시 live로
-      //      올린다 — 안 그러면 connecting에 갇혀 「영상 켜기」 토글이 사라져 복구가 불가능하다(리뷰 2).
+      // 그전(connecting+hasStream)엔 video를 띄우되 「영상에 연결 중」 오버레이로 덮는다.
+      // 예외 하나: 재연결 흐름은 reconnecting/reconnected가 관리하므로 건드리지 않는다.
+      // (영상을 끈 오디오-온리 예외는 그 토글이 사라져 함께 없어졌다 — 463)
       if (status.value === 'reconnecting') return
-      status.value = videoEnabled.value ? 'connecting' : 'live'
+      status.value = 'connecting'
     })
     session.on('streamDestroyed', (event) => {
       // 내 회선 끊김으로 인한 소멸은 재연결 경로다 — 상태·hasStream을 유지한다(reconnecting을 덮지 않게, 리뷰 4)
       if ((event as StreamEvent).reason === 'networkDisconnect') return
-      subscriber = null
       hasStream.value = false
       // 여기 오는 건 "받다가 소멸"뿐이다(판매자 unpublish·이탈, 서버측 종료) — 송출 전이 아니다(S15P11A704-426).
       status.value = 'stream-ended'
@@ -304,7 +288,6 @@ onUnmounted(() => {
   disposed = true
   session?.disconnect()
   session = null
-  subscriber = null
   ov = null
 })
 </script>
@@ -314,16 +297,13 @@ onUnmounted(() => {
     <!-- 루트에 ref를 잡는 이유는 전체화면 대상이기 때문이다(S15P11A704-423).
          주석을 루트 밖에 두면 프래그먼트가 되어 루트 엘리먼트를 잡을 수 없으므로 안에 둔다.
          bg-stage를 여기 깐 것도 전체화면용이다 — 전체화면 요소는 부모 배경을 상속하지 않아 흰 배경이 된다. -->
-    <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5).
-         저대역폭 토글로 영상을 끄면(videoEnabled=false) 숨기고 아래 오디오-온리 오버레이가 대신 뜬다(S15P11A704-378) -->
+    <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5). -->
     <!-- 스트림이 붙으면(hasStream) connecting 동안에도 화면에 두고(위 오버레이가 덮음) 실제 재생을 기다린다 —
          playing 이벤트가 보이는 <video>에서 확실히 발화해 LIVE로 전환하게 한다(S15P11A704-421).
          muted 초기값은 자동재생 정책 통과용이고, 「소리 켜기」로 푼다. -->
     <video
       v-show="
-        videoEnabled &&
-        hasStream &&
-        (status === 'live' || status === 'connecting' || status === 'reconnecting')
+        hasStream && (status === 'live' || status === 'connecting' || status === 'reconnecting')
       "
       ref="videoRef"
       class="h-full w-full object-cover"
@@ -337,9 +317,6 @@ onUnmounted(() => {
     <!-- 재연결 중(프레임 유지 시) 배지. 프레임이 없으면 아래 오버레이가 안내한다. -->
     <!-- 타이머 칩(LiveLayout top-4, z-[6], FE1 소유)과 겹치지 않게 그 아래로 내린다(리뷰 1) -->
     <!-- 빨강은 팔레트상 '라이브·입찰' 기능색이라 경고엔 안 쓴다 — 중립 경고 아이콘 사용(리뷰 6) -->
-    <!-- 영상을 껐어도(videoEnabled=false) 재연결 배지는 띄운다(S15P11A704-378 리뷰 1) — networkDisconnect면
-         오디오도 끊기는 중이라, 오디오-온리 오버레이의 "소리는 계속 들려요"만 남으면 오해를 준다. 배경 없는
-         오버레이라 배지와 겹치지 않는다. -->
     <!-- 중앙 정렬을 버리고 좌측으로 붙인 이유(S15P11A704-423): 시청 컨트롤이 같은 top-16 행으로 내려와
          중앙 정렬이면 좁은 화면에서 컨트롤 아래로 파고든다. 배지는 재연결 중에만 뜨고 컨트롤은 그때도
          살아 있어야 하므로(378 리뷰 1) 둘이 공존한다 — 가로를 나눠 갖는다. max-w는 컨트롤 폭 확보용. -->
@@ -366,10 +343,9 @@ onUnmounted(() => {
       <span class="truncate">네트워크가 불안정해요 — 재연결 중…</span>
     </div>
 
-    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5).
-         영상 끔(showAudioOnly) 상태면 아래 오디오-온리 오버레이가 대신 담당하므로 비운다 -->
+    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5). -->
     <div
-      v-if="!showAudioOnly && status !== 'live' && !(status === 'reconnecting' && hasStream)"
+      v-if="status !== 'live' && !(status === 'reconnecting' && hasStream)"
       class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
       role="status"
     >
@@ -396,32 +372,7 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <!-- 오디오-온리 상태 (S15P11A704-378) — 저대역폭 토글로 영상을 껐을 때. 소리는 계속 나온다.
-         레드는 라이브·입찰 기능색이라 안 쓰고 중립 on-dark 톤(규칙 1) -->
-    <div
-      v-if="showAudioOnly"
-      class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
-      role="status"
-    >
-      <svg
-        class="h-9 w-9 opacity-70"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
-        <path
-          d="M21 19a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3zM3 19a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3z"
-        />
-      </svg>
-      <p class="text-[13px]">오디오만 재생 중이에요 — 소리는 계속 들려요</p>
-    </div>
-
-    <!-- 시청 컨트롤 (S15P11A704-423) — 저대역폭·음소거·전체화면을 우상단 한 묶음으로 모은다.
+    <!-- 시청 컨트롤 (S15P11A704-423) — 음소거·전체화면을 우상단 한 묶음으로 모은다(저대역폭 토글은 463에서 제거).
          하단(right-4 bottom-4)에 두면 프레임의 prodbar(inset-x-0 bottom-0 z-[6], FE1)가 덮는다 —
          그쪽은 pointer-events를 풀지 않아 클릭까지 막히고, 모바일에선 prodbar가 상시 노출이라 상시 불가다.
 
@@ -430,20 +381,10 @@ onUnmounted(() => {
          고친 것과 같은 모양이 위쪽에서 재현된다(!136 리뷰 3). 위 재연결 배지가 같은 이유로 이미 top-16을 쓴다.
          가로로 늘리지 않고 세로로 쌓는 것도 그 폭 경쟁을 만들지 않기 위해서다. -->
     <div
-      v-if="canToggle || canControlAudio"
+      v-if="canControlAudio || showFullscreenButton"
+      data-live-controls
       class="absolute top-16 right-4 z-[5] flex flex-col items-end gap-2"
     >
-      <!-- 저대역폭 토글 (S15P11A704-378, LIVE-04) — 볼 게 있을 때만. 영상만 끄고 오디오는 유지한다. -->
-      <button
-        v-if="canToggle"
-        type="button"
-        class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
-        :aria-pressed="!videoEnabled"
-        @click="toggleVideo"
-      >
-        {{ videoEnabled ? '영상 끄기 · 소리만' : '영상 켜기' }}
-      </button>
-
       <div class="flex items-center gap-2">
         <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
              눈에 걸리게 한다(S15P11A704-421의 의도 유지). 소리가 켜진 뒤엔 아이콘만 남겨 폭을 줄인다.
@@ -480,7 +421,7 @@ onUnmounted(() => {
         <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
              상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
         <button
-          v-if="canToggle && fullscreenAvailable"
+          v-if="showFullscreenButton"
           type="button"
           class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors motion-reduce:transition-none"
           :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
