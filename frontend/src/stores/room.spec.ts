@@ -288,3 +288,144 @@ describe('useRoomStore.loadRoomDetail', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 })
+
+// ROOM-01 방 개설 (S15P11A704-222).
+//
+// 스토어가 `setTimeout` 뒤에 방을 **지어내고** 있었다. 목 모드에서는 그럴듯해 보였지만
+// 실 모드에서는 서버에 아무것도 안 나갔고, 지어낸 상태(`LIVE`)가 명세와 정반대였다.
+
+function draft(over: Partial<import('./room').ProductImageDraft> = {}) {
+  return { id: 'a', imageUrl: 'https://cdn/a.jpg', sortOrder: 0, isThumbnail: false, ...over }
+}
+
+function payload(
+  over: { startType?: 'IMMEDIATE' | 'SCHEDULED'; scheduledAt?: string | null } = {},
+) {
+  return {
+    product: {
+      title: '기계식 키보드',
+      description: '설명',
+      categoryCode: 'ELECTRONICS',
+      conditionStatus: null,
+      images: [draft(), draft({ id: 'b', imageUrl: 'https://cdn/b.jpg', isThumbnail: true })],
+    },
+    room: {
+      reservePrice: 50_000,
+      durationMinutes: 15,
+      startType: over.startType ?? 'IMMEDIATE',
+      scheduledAt: over.scheduledAt ?? null,
+    },
+  } as Parameters<ReturnType<typeof useRoomStore>['createRoom']>[0]
+}
+
+describe('useRoomStore.createRoom', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+  })
+
+  it('계약 레이어를 거친다 — 예전엔 서버에 아무것도 안 나갔다', async () => {
+    const spy = vi.spyOn(roomsApi, 'createAuctionRoom')
+    const store = useRoomStore()
+
+    await store.createRoom(payload())
+
+    expect(spy).toHaveBeenCalledOnce()
+  })
+
+  it('카테고리는 코드로, 이미지는 대표 한 장만 보낸다', async () => {
+    // 명세의 `product.imageUrl`은 단일 값이다 — 여러 장을 올려도 하나만 나간다
+    const spy = vi.spyOn(roomsApi, 'createAuctionRoom')
+    const store = useRoomStore()
+
+    await store.createRoom(payload())
+
+    expect(spy.mock.calls[0][0].product).toMatchObject({
+      category: 'ELECTRONICS',
+      imageUrl: 'https://cdn/b.jpg',
+    })
+  })
+
+  it('IMMEDIATE면 scheduledAt을 아예 빼고 보낸다', async () => {
+    // 명세 §검증 규칙: "IMMEDIATE이면 scheduledAt을 생략한다"
+    const spy = vi.spyOn(roomsApi, 'createAuctionRoom')
+    const store = useRoomStore()
+
+    await store.createRoom(payload({ startType: 'IMMEDIATE' }))
+
+    expect(spy.mock.calls[0][0].auction).not.toHaveProperty('scheduledAt')
+  })
+
+  it('SCHEDULED면 scheduledAt을 실어 보낸다', async () => {
+    const spy = vi.spyOn(roomsApi, 'createAuctionRoom')
+    const store = useRoomStore()
+
+    await store.createRoom(payload({ startType: 'SCHEDULED', scheduledAt: '2026-08-01T20:00:00Z' }))
+
+    expect(spy.mock.calls[0][0].auction).toMatchObject({ scheduledAt: '2026-08-01T20:00:00Z' })
+  })
+
+  it('목록을 건드리지 않는다 — 서버가 거른 결과에 지어낸 방을 끼우면 필터와 어긋난다', async () => {
+    // 예전에는 개설한 방을 목록 앞에 붙였다. 396 이후 `rooms`는 "현재 질의의 서버 결과"라,
+    // 새 방(WAITING)을 진행중 탭 목록에 끼우면 서버 필터에 없는 카드가 한 장 생긴다.
+    // 게다가 목록 화면은 진입할 때마다 다시 조회해서 그 항목을 곧바로 덮어쓴다.
+    const store = useRoomStore()
+    await store.loadRooms({ status: 'LIVE' })
+    const before = store.rooms.map((r) => r.auctionId)
+
+    await store.createRoom(payload({ startType: 'IMMEDIATE' }))
+
+    expect(store.rooms.map((r) => r.auctionId)).toEqual(before)
+  })
+
+  it('시작 방식은 응답값을 돌려준다 — 개설과 방송 시작은 별개 호출이다', async () => {
+    // 명세: "어떤 시작 방식이든 생성 직후 상태는 WAITING이다.
+    //        판매자가 방송 시작 API를 호출하기 전에는 입찰·예측을 받을 수 없다"(ROOM-05)
+    vi.spyOn(roomsApi, 'createAuctionRoom').mockResolvedValue({
+      auctionId: 7,
+      productId: 1,
+      sellerId: 25,
+      status: 'WAITING',
+      reservePrice: 50_000,
+      durationMinutes: 15,
+      startType: 'IMMEDIATE',
+      scheduledAt: null,
+      createdAt: '2026-07-29T00:00:00+09:00',
+    })
+    const store = useRoomStore()
+
+    const result = await store.createRoom(payload({ startType: 'IMMEDIATE' }))
+
+    expect(result).toEqual({ roomId: 7, startType: 'IMMEDIATE' })
+  })
+
+  it('방 id는 서버가 준 값을 쓴다 — 로컬 시퀀스를 지어내지 않는다', async () => {
+    vi.spyOn(roomsApi, 'createAuctionRoom').mockResolvedValue({
+      auctionId: 4242,
+      productId: 1,
+      sellerId: 25,
+      status: 'WAITING',
+      reservePrice: 50_000,
+      durationMinutes: 15,
+      startType: 'IMMEDIATE',
+      scheduledAt: null,
+      createdAt: '2026-07-29T00:00:00+09:00',
+    })
+    const store = useRoomStore()
+
+    const result = await store.createRoom(payload())
+
+    expect(result.roomId).toBe(4242)
+  })
+
+  it('실패하면 creating을 내리고 목록을 건드리지 않는다', async () => {
+    vi.spyOn(roomsApi, 'createAuctionRoom').mockRejectedValue(new Error('boom'))
+    const store = useRoomStore()
+    const before = store.rooms.length
+
+    await expect(store.createRoom(payload())).rejects.toThrow()
+
+    expect(store.creating).toBe(false)
+    expect(store.rooms).toHaveLength(before)
+  })
+})
