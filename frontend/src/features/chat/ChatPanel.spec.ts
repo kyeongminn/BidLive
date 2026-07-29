@@ -686,6 +686,15 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     return { live, wrapper }
   }
 
+  // 남의 메시지는 서버 id(ULID)로 도착한다 — 내 낙관 행의 `opt-` 프리픽스와 구분되는 지점이고,
+  // 통지가 자기 발신을 거르는 근거다(!150 리뷰 1). msg()는 opt- id라 "내 행" 픽스처로 쓴다.
+  const from = (nickname: string, text: string, key: string): ChatMessage => ({
+    ...msg(key),
+    id: `srv-${key}`,
+    nickname,
+    text,
+  })
+
   it('통지 리전은 내용이 없어도 DOM에 상주한다 — 삽입 시 낭독을 놓치지 않게', async () => {
     const { wrapper } = await mounted()
     // find로 본다 — 상주 여부가 이 테스트의 대상이라 없으면 throw가 아니라 false로 드러나야 한다
@@ -701,7 +710,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
 
   it('꼬리에 붙은 새 메시지를 발신자와 함께 통지한다', async () => {
     const { live, wrapper } = await mounted()
-    live.chat = [msg('a'), { ...msg('b'), nickname: '준호', text: '안녕하세요' }]
+    live.chat = [msg('a'), from('준호', '안녕하세요', 'b')]
     await flushPromises()
 
     expect(region(wrapper).text()).toBe('준호: 안녕하세요')
@@ -709,10 +718,43 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
 
   it('한 프레임에 여러 건이 들어오면 건수와 마지막만 통지한다 — 전부 읽으면 다음 묶음이 온다', async () => {
     const { live, wrapper } = await mounted()
-    live.chat = [msg('a'), msg('b'), { ...msg('c'), nickname: '서연', text: '마지막' }]
+    live.chat = [msg('a'), from('준호', '먼저', 'b'), from('서연', '마지막', 'c')]
     await flushPromises()
 
     expect(region(wrapper).text()).toBe('새 메시지 2개. 마지막 서연: 마지막')
+  })
+
+  it('내가 보낸 메시지는 통지하지 않는다 — 직접 친 문장을 되읽는 소비다', async () => {
+    const { live, wrapper } = await mounted()
+    // sendChat이 올리는 낙관 행과 같은 모양(opt- id)
+    live.chat = [msg('a'), msg('mine')]
+    await flushPromises()
+
+    expect(region(wrapper).text()).toBe('')
+  })
+
+  it('실제 전송 경로(입력 → 전송)로도 통지하지 않는다 — 스토어가 올린 낙관 행 기준', async () => {
+    const { wrapper } = await mounted()
+
+    // 목이 아닌 실제 sendChat을 태운다 — 낙관 행 id가 opt-로 발급되는 경로를 그대로 지난다
+    await wrapper.get('textarea').setValue('안녕하세요')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '전송')!
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('안녕하세요') // 목록엔 들어갔다
+    expect(region(wrapper).text()).toBe('') // 통지는 안 한다
+  })
+
+  it('내 전송과 남의 메시지가 같은 프레임이면 남의 것만 통지한다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [msg('a'), msg('mine'), from('서연', '안녕', 'other')]
+    await flushPromises()
+
+    // 내 행을 빼고 한 건이라 요약 없이 그대로 읽는다 — pinned 불리언으로 걸렀다면 둘 다 조용해진다
+    expect(region(wrapper).text()).toBe('서연: 안녕')
   })
 
   it('과거 조회 prepend는 새 메시지로 통지하지 않는다', async () => {

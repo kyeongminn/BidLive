@@ -282,8 +282,28 @@ watch(messages, async (next, prev) => {
     if (appended > 0) unreadCount.value += appended
   }
   // 꼬리에 붙은 것만 통지한다(S15P11A704-422) — 과거 조회 prepend·에코 승격은 appended가 0이라 조용하다.
-  if (appended > 0) announceAppended(appended, next)
+  // 내가 방금 보낸 낙관 행은 빼고 통지한다(!150 리뷰 1) — 직접 친 문장을 되읽으면 통지 채널을 가장
+  // 아깝게 쓰는 것이고, 전송 결과는 실패 통지가 따로 맡는다.
+  if (appended > 0) {
+    const others = next.slice(next.length - appended).filter((m) => !isMyOptimistic(m))
+    if (others.length > 0) announceAppended(others.length, others)
+  }
 })
+
+/**
+ * 내가 보낸 뒤 아직 서버 에코로 승격되지 않은 행 (S15P11A704-422).
+ *
+ * 낙관 행 id는 `opt-` 프리픽스로 발급되고(stores/live.ts nextOptimisticId, 416) 서버 id는 ULID라 겹치지
+ * 않는다. 에코가 오면 행이 서버 값으로 통째 교체돼 이 판정에서 빠지지만, 그 프레임은 꼬리 키가 그대로라
+ * appended가 0이므로 애초에 통지 대상이 아니다.
+ *
+ * 리뷰가 제안한 `pinned`(= send()가 세운 pinNextToBottom) 대신 이걸 쓰는 이유: pinned는 프레임 단위
+ * 불리언이라 "이 프레임에 내 전송이 있었다"까지만 알려 준다. 내 전송과 남의 메시지가 같은 프레임에 들어오면
+ * 남의 메시지까지 함께 조용해진다 — 행 단위로 가리면 그 경우에도 남의 메시지는 통지된다.
+ */
+function isMyOptimistic(m: ChatMessage): boolean {
+  return m.id.startsWith('opt-')
+}
 
 /**
  * 새 메시지 통지 문구 (S15P11A704-422). 한 건이면 그대로 읽고, 여러 건이 한 프레임에 들어오면 건수 + 마지막만
