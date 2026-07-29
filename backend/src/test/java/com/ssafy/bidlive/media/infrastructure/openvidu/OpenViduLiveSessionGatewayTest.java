@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import com.ssafy.bidlive.media.application.port.out.LiveSessionGatewayException;
 import com.ssafy.bidlive.media.domain.LiveSessionRole;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -93,6 +94,35 @@ class OpenViduLiveSessionGatewayTest {
 
 		assertThatThrownBy(() -> gateway.issueToken("room-123", LiveSessionRole.PUBLISHER))
 			.isInstanceOf(OpenViduApiException.class);
+	}
+
+	@Test
+	void closesSessionByDeletingItOnOpenVidu() {
+		exchangeFunction.enqueue(ClientResponse.create(HttpStatus.NO_CONTENT).build());
+
+		gateway.closeSession("room-123");
+
+		RecordedRequest request = exchangeFunction.recorded().get(0);
+		assertThat(request.method()).isEqualTo(HttpMethod.DELETE);
+		assertThat(request.url()).isEqualTo(BASE_URL + "/openvidu/api/sessions/room-123");
+	}
+
+	/** 이미 사라진 세션은 종료 목표가 달성된 상태이므로 실패로 올리지 않는다. */
+	@Test
+	void treatsMissingSessionAsAlreadyClosed() {
+		exchangeFunction.enqueue(ClientResponse.create(HttpStatus.NOT_FOUND).build());
+
+		gateway.closeSession("room-123");
+	}
+
+	@Test
+	void wrapsCloseFailureIntoDomainException() {
+		exchangeFunction.enqueue(ClientResponse.create(HttpStatus.INTERNAL_SERVER_ERROR).build());
+
+		assertThatThrownBy(() -> gateway.closeSession("room-123"))
+			.isInstanceOf(OpenViduApiException.class)
+			.isInstanceOf(LiveSessionGatewayException.class)
+			.hasMessageContaining("room-123");
 	}
 
 	private record RecordedRequest(HttpMethod method, String url, String body) {

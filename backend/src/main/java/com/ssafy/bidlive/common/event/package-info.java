@@ -9,6 +9,7 @@
  *     <li>이벤트 식별자와 발생 시각</li>
  *     <li>공통 이벤트 메타데이터</li>
  *     <li>특정 도메인에 종속되지 않는 이벤트 처리 기반 코드</li>
+ *     <li>도메인 payload 타입을 알지 않는 제네릭 이벤트 전송 envelope</li>
  * </ul>
  *
  * <h2>포함하지 않는 대상</h2>
@@ -17,7 +18,7 @@
  *     <li>경매 종료 또는 입찰 완료 이벤트의 세부 필드</li>
  *     <li>이벤트를 소비하는 특정 도메인의 비즈니스 로직</li>
  *     <li>Kafka, Redis Pub/Sub 등 메시지 브로커별 구현 코드</li>
- *     <li>WebSocket 전송 DTO</li>
+ *     <li>도메인별 WebSocket 전송 DTO와 이벤트 종류별 {@code data} 필드</li>
  * </ul>
  *
  * <h2>의존성 원칙</h2>
@@ -41,6 +42,7 @@
  *     <li>{@code EventPublisher}</li>
  *     <li>{@code EventMetadata}</li>
  *     <li>{@code EventId}</li>
+ *     <li>{@code WsEvent}</li>
  * </ul>
  */
 package com.ssafy.bidlive.common.event;

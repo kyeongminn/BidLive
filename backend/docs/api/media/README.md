@@ -13,6 +13,12 @@
 | `LIVE-03` | `INTERNAL` | 내부 처리 | 확정 | [접속 세션 수 집계](./live-03-internal-internal-3fa776eb.md) |
 | `LIVE-06` | `POST` | `/api/v1/rooms/{roomId}/live/snapshot` | 확정 | [낙찰 순간 방송 스냅샷 캡처 및 저장](./live-06-post-rooms-by-roomid-live-snapshot-ef6776eb.md) |
 
+## WebSocket 이벤트
+
+| 연관 기능 ID | Event Type | Destination | 상태 | 명세 |
+| --- | --- | --- | --- | --- |
+| `LIVE-02` | `LIVE_ENDED` | `/topic/rooms/{roomId}/live` | 신규 제안 | [이벤트 명세](./events/live-ended.md) |
+
 ## 출처
 
 - [Notion 최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
