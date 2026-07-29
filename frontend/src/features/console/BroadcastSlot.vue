@@ -36,15 +36,27 @@ const emit = defineEmits<{ end: []; delete: [] }>()
       <li><span class="text-success">✓</span> 상품 정보 등록 완료</li>
     </ul>
 
-    <button
-      v-if="state === 'live'"
-      type="button"
-      class="bg-terra text-on-dark hover:bg-terra-d mt-4 rounded-xl py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-      :disabled="pending"
-      @click="emit('end')"
-    >
-      {{ confirming ? '한 번 더 눌러 종료' : '방송 종료' }}
-    </button>
+    <!--
+      ⚠️ `<template>`으로 묶은 이유: 경고 `<p>`를 두 버튼 **사이**에 그냥 끼우면
+      아래 `v-else`가 방송 종료 버튼이 아니라 그 `<p>`에 붙어버린다. 그러면 라이브 중에도
+      "방 삭제하기"가 같이 뜨고(진행 중인 방을 지울 수는 없다), 확인 대기 중에는 반대로 사라진다.
+      경고는 **버튼 바로 아래**에 둔다 — 예전에는 `ConsoleView` 쪽 슬롯 바깥에 있었는데,
+      이 루트가 `h-full`이라 카드 높이를 다 차지해서 경고가 카드 **최하단**으로 밀렸다.
+      되돌릴 수 없는 동작의 확인 문구가 버튼과 떨어져 있으면 둘의 연결이 안 읽힌다.
+    -->
+    <template v-if="state === 'live'">
+      <button
+        type="button"
+        class="bg-terra text-on-dark hover:bg-terra-d mt-4 rounded-xl py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+        :disabled="pending"
+        @click="emit('end')"
+      >
+        {{ confirming ? '한 번 더 눌러 종료' : '방송 종료' }}
+      </button>
+      <p v-if="confirming" class="text-red mt-2 text-[11.5px]" role="alert">
+        한 번 더 누르면 방송이 종료돼요. 되돌릴 수 없습니다.
+      </p>
+    </template>
     <button
       v-else
       type="button"
