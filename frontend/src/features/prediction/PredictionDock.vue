@@ -11,7 +11,8 @@ import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { PREDICTION_LOCK_NOTE } from '@/shared/lib/participation'
 import LockNote from '@/shared/ui/LockNote.vue'
 import { BAND_MULTIPLIER, PAYOUT_BANDS, usePredictionStore } from '@/stores/prediction'
-import { isBidAlreadyJoined, predictionErrorMessage, type PredictionResult } from './api'
+import type { SubmitPredictionResponse } from '@/shared/api/predictions'
+import { isBidAlreadyJoined, predictionErrorMessage } from './api'
 
 const props = defineProps<{
   auctionId: number
@@ -24,7 +25,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  submitted: [result: PredictionResult]
+  submitted: [result: SubmitPredictionResponse]
   /** 서버가 "이미 입찰에 참여함"으로 거절 — 화면 잠금을 서버 판정에 맞춘다 */
   lockedByServer: []
 }>()
