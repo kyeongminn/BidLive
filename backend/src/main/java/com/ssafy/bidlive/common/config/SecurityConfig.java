@@ -56,6 +56,10 @@ public class SecurityConfig {
 					"/api/v1/members/me/terms-agreements"
 				).authenticated()
 				.requestMatchers(
+					HttpMethod.GET,
+					"/api/v1/members/me"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.PATCH,
 					"/api/v1/members/me"
 				).authenticated()

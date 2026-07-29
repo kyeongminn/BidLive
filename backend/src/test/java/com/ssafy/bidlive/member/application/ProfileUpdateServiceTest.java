@@ -6,26 +6,18 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import com.ssafy.bidlive.member.application.port.out.NicknameProhibitedWordSource;
 import com.ssafy.bidlive.member.domain.Member;
 import com.ssafy.bidlive.member.domain.ProfileUpdateErrorCode;
-import com.ssafy.bidlive.member.domain.Term;
-import com.ssafy.bidlive.member.domain.TermCode;
-import com.ssafy.bidlive.member.domain.TermsPurpose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 /** 프로필 저장 검증과 필수 약관 기반 온보딩 상태 계산을 검증한다. */
 @ExtendWith(MockitoExtension.class)
@@ -40,7 +32,7 @@ class ProfileUpdateServiceTest {
 	private NicknameProhibitedWordSource prohibitedWordSource;
 
 	@Mock
-	private TermsQueryPersistence termsQueryPersistence;
+	private OnboardingStatusService onboardingStatusService;
 
 	@Mock
 	private Member member;
@@ -52,8 +44,7 @@ class ProfileUpdateServiceTest {
 		service = new ProfileUpdateService(
 			memberPersistence,
 			prohibitedWordSource,
-			termsQueryPersistence,
-			Clock.fixed(NOW, ZoneOffset.UTC)
+			onboardingStatusService
 		);
 	}
 
@@ -105,10 +96,9 @@ class ProfileUpdateServiceTest {
 
 	@Test
 	void keepsOnboardingRequiredWhenRequiredTermsAreNotAgreed() {
-		Term requiredTerm = requiredTerm(1L, TermCode.SERVICE_TERMS);
-		stubSuccessfulSave("새닉네임", "새닉네임", requiredTerm);
-		when(termsQueryPersistence.findAgreementStatuses(25L, List.of(1L)))
-			.thenReturn(Map.of());
+		stubSuccessfulSave("새닉네임", "새닉네임");
+		when(onboardingStatusService.isOnboardingRequired(member))
+			.thenReturn(true);
 
 		ProfileUpdateResult result = service.update(
 			25L,
@@ -124,11 +114,9 @@ class ProfileUpdateServiceTest {
 
 	@Test
 	void completesOnboardingWhenNicknameAndRequiredTermsAreReady() {
-		Term serviceTerm = requiredTerm(1L, TermCode.SERVICE_TERMS);
-		Term privacyTerm = requiredTerm(2L, TermCode.PRIVACY_POLICY);
-		stubSuccessfulSave("HeeWon", "HeeWon", serviceTerm, privacyTerm);
-		when(termsQueryPersistence.findAgreementStatuses(25L, List.of(1L, 2L)))
-			.thenReturn(Map.of(1L, true, 2L, true));
+		stubSuccessfulSave("HeeWon", "HeeWon");
+		when(onboardingStatusService.isOnboardingRequired(member))
+			.thenReturn(false);
 
 		ProfileUpdateResult result = service.update(
 			25L,
@@ -142,8 +130,7 @@ class ProfileUpdateServiceTest {
 
 	private void stubSuccessfulSave(
 		String requestedNickname,
-		String savedNickname,
-		Term... activeTerms
+		String savedNickname
 	) {
 		when(prohibitedWordSource.getActiveWords()).thenReturn(Set.of());
 		when(memberPersistence.findByIdForUpdate(25L))
@@ -156,24 +143,6 @@ class ProfileUpdateServiceTest {
 		when(member.getId()).thenReturn(25L);
 		when(member.getNickname()).thenReturn(savedNickname);
 		when(member.getUpdatedAt()).thenReturn(NOW);
-		when(termsQueryPersistence.findActiveTerms(TermsPurpose.ONBOARDING, NOW))
-			.thenReturn(List.of(activeTerms));
-	}
-
-	private Term requiredTerm(Long id, TermCode code) {
-		Term term = Term.create(
-			TermsPurpose.ONBOARDING,
-			code,
-			code.name(),
-			"content",
-			"1.0",
-			true,
-			id.intValue(),
-			NOW.minusSeconds(60),
-			null
-		);
-		ReflectionTestUtils.setField(term, "id", id);
-		return term;
 	}
 
 	private void assertError(
