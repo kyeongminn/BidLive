@@ -12,6 +12,7 @@ import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { BID_LOCK_NOTE } from '@/shared/lib/participation'
 import LockNote from '@/shared/ui/LockNote.vue'
 import { placeBid, type PlaceBidResponse } from '@/shared/api/bids'
+import { newRequestId } from '@/shared/api/idempotency'
 import { bidErrorMessage, isPredictionAlreadyJoined } from './api'
 
 const props = defineProps<{
@@ -132,7 +133,9 @@ function quickAdd(delta: number) {
 
 async function doSubmit() {
   confirming.value = false
-  idempotencyKey.value ??= crypto.randomUUID()
+  // `crypto.randomUUID`는 보안 컨텍스트에서만 있다 — 사내망 http 데모에서 죽지 않도록
+  // 폴백이 있는 계약 레이어 헬퍼를 쓴다(`shared/api/idempotency`).
+  idempotencyKey.value ??= newRequestId()
   pending.value = true
   try {
     const result = await placeBid(props.auctionId, { amount: amount.value }, idempotencyKey.value, {
