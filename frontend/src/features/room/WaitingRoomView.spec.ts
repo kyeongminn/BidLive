@@ -21,9 +21,13 @@ vi.mock('vue-router', async () => {
   }
 })
 
+// `detailMock`에 반환 타입을 박아 둔다. 타입이 없으면 `mockResolvedValue`가 무엇이든 받아,
+// **계약상 필수인 필드를 빠뜨린 응답**을 만들어 낼 수 있다 — 실제로 그래서 product·seller가 빠진 채
+// 화면이 `detail.value?.seller.nickname`에서 터졌고, 테스트는 통과하는데 unhandled rejection만 남았다.
+// (vitest가 "false positive를 만들 수 있다"고 경고하는 그 상태다.)
 const { joinMock, detailMock } = vi.hoisted(() => ({
   joinMock: vi.fn(),
-  detailMock: vi.fn(),
+  detailMock: vi.fn<() => Promise<import('@/shared/api/rooms').AuctionRoomDetail>>(),
 }))
 vi.mock('@/shared/api/rooms', async () => {
   const actual = await vi.importActual<typeof import('@/shared/api/rooms')>('@/shared/api/rooms')
@@ -46,11 +50,21 @@ beforeEach(() => {
     permissions: { chat: true, bid: false, prediction: false },
     destinations: { room: '/topic/auctions/7', chat: '/topic/auctions/7/chat' },
   })
+  // ROOM-03 상세 계약을 그대로 채운다. 이 스펙이 보는 것은 serverOffset뿐이지만,
+  // 빠진 필드가 있으면 화면이 렌더 중에 터져 검사하려던 것과 무관한 실패가 섞인다.
   detailMock.mockResolvedValue({
-    viewerCount: 3,
-    scheduledAt: null,
+    auctionId: 7,
     title: '키보드',
-    imageUrl: null,
+    status: 'WAITING',
+    reservePrice: 10_000,
+    scheduledAt: null,
+    durationMinutes: 15,
+    viewerCount: 3,
+    isSeller: false,
+    notificationCount: null,
+    product: { productId: 7, title: '키보드', description: '목 설명', imageUrl: '' },
+    seller: { nickname: '판**', rating: 4.8 },
+    canEnter: true,
   })
 })
 afterEach(() => vi.restoreAllMocks())
