@@ -147,8 +147,19 @@ const scheduledLabel = computed(() => {
         방송 시작 전
       </span>
 
+      <!-- overdue면 중앙도 갈린다(S15P11A704-427). 이전에는 예정 시각이 지나도 "오늘 21:00 시작 예정"을
+           30px로 계속 띄워, 화면에서 가장 큰 글씨가 이미 지난 시각을 예정이라 말했다 — 정정하는 문구는
+           가장 작은 상단 칩에만 있었다. 예정 시각이 지나는 건 흔한 정상 상황이라(ROOM-05: 예정 시각은
+           안내용이고 자동 시작 트리거가 아니다) 그 상태를 큰 글씨가 틀리게 말하면 안 된다.
+
+           역할을 나눈다 — **칩은 상태**(`판매자 시작 대기 중`), **중앙은 이유**(`예정 시각이 지났어요`).
+           둘이 같은 말을 반복하지 않는다. 지난 시각 자체는 다시 보여주지 않는다: 이미 본 값이고,
+           지금 필요한 것은 "왜 아직인가"다. 뒤 문장이 "그래서 무엇을 기다리는가"를 잇는다. -->
+      <p v-if="overdue" class="mt-3.5 text-[30px] font-bold tracking-[-0.028em] text-white">
+        예정 시각이 지났어요
+      </p>
       <p
-        v-if="scheduledLabel"
+        v-else-if="scheduledLabel"
         class="mt-3.5 text-[30px] font-bold tracking-[-0.028em] text-white tabular-nums"
       >
         {{ scheduledLabel }} 시작 예정
@@ -157,8 +168,8 @@ const scheduledLabel = computed(() => {
         시작 시각 미정
       </p>
 
-      <!-- 디자인 원본 `.wsub`의 문장 그대로다. "예약 시각은 안내용이고 자동 시작이 아니다"라는
-           ROOM-05/ROOM-07 핵심 안내는 위 칩의 `overdue` 분기(`판매자 시작 대기 중`)가 진다. -->
+      <!-- 디자인 원본 `.wsub`의 문장 그대로다 — overdue에서도 바꾸지 않는다. 이 문장이 "판매자가 시작하면"
+           으로 다음 일을 알려 주므로, 중앙의 이유 + 칩의 상태와 겹치지 않고 셋이 한 흐름이 된다. -->
       <p class="text-on-dark-dim mt-2.5 max-w-[38ch] text-[13px] leading-relaxed">
         판매자가 시작하면 자동으로 라이브 화면으로 넘어가요
       </p>
