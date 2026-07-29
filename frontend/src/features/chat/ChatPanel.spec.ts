@@ -497,3 +497,102 @@ describe('ChatPanel — 비로그인 채팅 안내 (S15P11A704-430)', () => {
     expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
   })
 })
+
+// 채팅 상태 문구·검열 경고 표시 정합 (S15P11A704-428).
+// 경고는 6초 뒤 사라지고 한 줄로 잘려서, 왜 걸렸는지 못 읽은 채 같은 이유로 재차 뮤트될 수 있었다.
+// 빈 목록은 잠금 여부와 무관하게 "먼저 인사를 건네보세요"를 권해, 막힌 입력창과 모순됐다.
+describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', () => {
+  const warn = (message: string) => ({
+    id: 1,
+    reason: 'OFF_PLATFORM_TRADE',
+    message,
+    messageId: 'srv-1',
+  })
+
+  it('경고는 시간이 지나도 사라지지 않는다 — 이유를 읽는 것이 목적이다', async () => {
+    vi.useFakeTimers()
+    try {
+      setAnchorSupport(false)
+      const live = useLiveStore()
+      const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+      await flushPromises()
+
+      live.moderationWarning = warn('외부 거래 유도는 제한됩니다.')
+      await flushPromises()
+      expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.')
+
+      // 이전 구현은 6초 뒤 지웠다 — 그 자리로 돌아가면 여기서 걸린다
+      vi.advanceTimersByTime(60_000)
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('닫기 버튼으로만 사라진다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = warn('연락처 공유는 제한됩니다.')
+    await flushPromises()
+
+    await wrapper.get('[aria-label="검열 경고 닫기"]').trigger('click')
+
+    expect(wrapper.text()).not.toContain('연락처 공유는 제한됩니다.')
+    wrapper.unmount()
+  })
+
+  it('긴 사유를 말줄임으로 자르지 않는다 — 잘리면 읽을 수 없다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    live.moderationWarning = warn(
+      '외부 메신저로 거래를 유도하는 내용이 감지되었어요. 반복되면 채팅이 제한될 수 있어요.',
+    )
+    await flushPromises()
+
+    // jsdom엔 레이아웃이 없어 실제 잘림은 못 본다 — truncate 클래스 부재로 고정한다(이 티켓의 실제 결함).
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.html()).not.toContain('truncate')
+    wrapper.unmount()
+  })
+
+  it('잠긴 방의 빈 목록은 인사를 권하지 않는다 — 입력창이 막혀 있다', async () => {
+    setAnchorSupport(false)
+    const wrapper = mount(ChatPanel, {
+      props: { roomId: 1, disabled: true },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('아직 채팅이 없어요')
+    expect(wrapper.text()).not.toContain('먼저 인사를 건네보세요')
+  })
+
+  it('비로그인 잠금에서도 인사를 권하지 않는다', async () => {
+    setAnchorSupport(false)
+    useAuthStore().user = null
+    const wrapper = mount(ChatPanel, {
+      props: { roomId: 1 },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('먼저 인사를 건네보세요')
+  })
+
+  it('보낼 수 있으면 인사를 권한다 — 권유는 실행 가능할 때만', async () => {
+    setAnchorSupport(false)
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('먼저 인사를 건네보세요')
+  })
+})
