@@ -7,7 +7,9 @@ import com.ssafy.bidlive.member.application.MemberPersistence;
 import com.ssafy.bidlive.prediction.application.PredictionAchievementPersistence.Badge;
 import com.ssafy.bidlive.prediction.application.PredictionAchievementPersistence.Grade;
 import com.ssafy.bidlive.prediction.application.PredictionAchievementPersistence.Statistics;
+import com.ssafy.bidlive.prediction.domain.PredictionAchievementBadge;
 import com.ssafy.bidlive.prediction.domain.PredictionAchievementErrorCode;
+import com.ssafy.bidlive.prediction.domain.PredictionAchievementGrade;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,17 +81,14 @@ public class PredictionAchievementQueryService {
 	}
 
 	private String gradeName(String code) {
-		return switch (code) {
-			case "ORACLE_1" -> "시세 예언자 I";
-			case "ORACLE_2" -> "시세 예언자 II";
-			default -> code;
-		};
+		return PredictionAchievementGrade.fromCode(code)
+			.map(PredictionAchievementGrade::displayName)
+			.orElse(code);
 	}
 
 	private String badgeName(String code) {
-		return switch (code) {
-			case "FIRST_HIT" -> "첫 적중";
-			default -> code;
-		};
+		return PredictionAchievementBadge.fromCode(code)
+			.map(PredictionAchievementBadge::displayName)
+			.orElse(code);
 	}
 }
