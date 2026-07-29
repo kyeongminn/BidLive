@@ -72,7 +72,8 @@ const lockText = computed(() => {
   // 라이브 진입 자체는 비로그인도 허용한다(구경 허용 정책, 라우터 가드가 안 막는다) — 잠그는 건 전송뿐이다.
   if (lockReason.value === 'anonymous')
     return '🔒 로그인하면 채팅에 참여할 수 있어요. 구경은 로그인 없이도 계속할 수 있어요.'
-  // 뮤트 해제 시각은 서버값(mutedUntil) 기준 표시(규칙 5). 재접속 복원 전(null, S15P11A704-300)이면 폴백 문구.
+  // 뮤트 해제 시각은 서버값(mutedUntil) 기준 표시(규칙 5). 재접속 복원 전(null)이면 폴백 문구.
+  // 스냅샷에 mutedUntil이 들어가는지는 350에서 BE 확인 중이다 (원래 여기 적혀 있던 키는 삭제된 번호였다).
   if (live.mutedUntil !== null) {
     const t = new Date(live.mutedUntil)
     const hh = String(t.getHours()).padStart(2, '0')

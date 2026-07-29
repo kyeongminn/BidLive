@@ -12,8 +12,12 @@ import { isMockApi } from '@/shared/api/mock'
 // FE1 화면(입찰·예측 패널·타이머·결과)도 구독하므로 state·action 시그니처 변경은
 // 반드시 상호 공유 후 진행한다(AGENTS.md 규칙 4).
 //
-// 액션 중 sendChat(CHAT-01·06, S15P11A704-204)만 구현돼 있다. connect/disconnect는 전송 계층(STOMP 클라이언트)이
-// 필요해 후속 티켓이고, placeBid는 §6-9(입찰=REST 201 동기 반환) 미해결(S15P11A704-224)이라 결론 후 반영한다.
+// 액션은 sendChat(CHAT-01·06, S15P11A704-204)과 connect/connectWaitingRoom/disconnect가 있다.
+// **placeBid는 없고, 앞으로도 넣지 않는다.** BID-06이 REST 201로 개인 결과를 동기 반환하므로
+// 제출도 결과 수신도 이 스토어를 거치지 않는다 — FE1 패널이 shared/api/bids.ts의 placeBid를 직접 await하고,
+// 그 응답으로 myBid·myParticipationType을 patch한다. 소켓의 BID_ACCEPTED는 개인 결과가 아니라
+// 집계(bidCount·participantCount·vibeMessage) 브로드캐스트다 — 규칙 6상 입찰자가 안 실려서
+// 개인 결과 채널로 쓸 수도 없다. 근거는 docs/03 §3 (224 결론).
 // state 갱신 주체는 소켓 이벤트 핸들러(features/live/socket/handlers.ts, S15P11A704-202)다.
 //
 // 초기값 규칙: 서버 스냅샷/이벤트를 아직 못 받은 값은 null로 둔다 — 0/false는 "서버가 그렇게 말함"과
