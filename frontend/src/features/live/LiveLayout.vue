@@ -67,10 +67,26 @@ const { display, urgent } = useCountdown(() => live.endsAt, {
                 <path d="M15 18l-6-6 6-6" />
               </svg>
             </button>
+            <!--
+              점이 뛰는 것은 **실시간이 살아 있다는 신호**다 (S15P11A704-438).
+              소켓이 끊기면 채팅·입찰 건수·타이머 동기화가 멈추는데, 그때도 계속 뛰면
+              화면이 자기모순에 빠진다 — 425가 넣은 배너는 "연결이 끊겼어요"라고 말하고
+              배지는 LIVE라고 깜빡인다. 그래서 `connected`일 때만 뛴다.
+              색은 그대로 둔다: 레드는 라이브·입찰 기능색이라(규칙 1) 끊김을 레드로 강조하면
+              신호가 뒤집힌다. 멈추는 것 자체가 "지금 실시간이 아니다"다.
+              라벨을 바꾸지 않는 이유 — 방은 여전히 LIVE 상태다. 끊긴 건 내 연결이지 경매가 아니다.
+            -->
             <span
               class="bg-red inline-flex items-center gap-[5px] rounded-full px-2.5 py-1 text-[11px] font-bold text-white"
             >
-              <span class="bg-surface h-1.5 w-1.5 animate-pulse rounded-full" />LIVE
+              <span
+                class="bg-surface h-1.5 w-1.5 rounded-full"
+                :class="live.connectionStatus === 'connected' && 'animate-pulse'"
+              />LIVE
+              <!-- 점의 움직임은 스크린리더에 안 잡힌다. 상주 리전이 아니라 낭독을 가로채지도 않는다 -->
+              <span v-if="live.connectionStatus !== 'connected'" class="sr-only">
+                · 실시간 연결이 끊겨 있어요
+              </span>
             </span>
             <span
               v-if="sellerName"
