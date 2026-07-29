@@ -184,6 +184,19 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // 재생 시작 → live → 토글 노출
   })
 
+  it('빈 방 입장(스트림 없이 connect 완료)이면 송출 전 안내가 뜬다 (S15P11A704-431)', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises() // 토큰·import·session.on 등록, connect는 pending
+
+    // 판매자가 아직 송출하지 않은 방 — streamCreated 없이 connect만 resolve된다.
+    // 위 「이미 송출 중인 방 입장」이 잠근 조건의 반대 분기다(둘이 짝이라 함께 있어야 양쪽이 고정된다).
+    h.finishConnect()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('판매자가 아직 송출을 시작하지 않았어요')
+  })
+
   it('오디오-온리로 전환한 뒤 재송출되면 즉시 복구 가능하다(토글 유지) (리뷰 2)', async () => {
     h.isMock.value = false
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
