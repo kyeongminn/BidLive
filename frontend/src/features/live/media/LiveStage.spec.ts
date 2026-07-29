@@ -50,12 +50,22 @@ const toggle = (w: ReturnType<typeof mount>) => w.get('[aria-pressed]')
 const play = (w: ReturnType<typeof mount>) =>
   w.find('video').element.dispatchEvent(new Event('playing'))
 
+// jsdom엔 Fullscreen API가 없어 document.fullscreenEnabled가 undefined다 — 컴포넌트는 그걸 feature-detect로
+// 읽어 버튼을 감추므로(!136 리뷰 1), 기본값을 "지원하는 브라우저"로 두고 미지원은 개별 테스트에서 뒤집는다.
+// setup에서 한 번만 읽는 값이라 mount 전에 세워야 한다.
+const setFullscreenEnabled = (enabled: boolean) =>
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => enabled })
+
 beforeEach(() => {
   vi.clearAllMocks()
   h.reset()
   h.isMock.value = true
+  setFullscreenEnabled(true)
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  Reflect.deleteProperty(document, 'fullscreenEnabled')
+})
 
 describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
   it('실 모드: 토글로 영상을 끄면 subscribeToVideo(false)를 부르고, 재구독에도 유지된다', async () => {
@@ -278,6 +288,49 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
       expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true)
     } finally {
       Reflect.deleteProperty(document, 'fullscreenElement')
+    }
+  })
+
+  it('전체화면을 지원하지 않는 브라우저(iPhone Safari)에선 버튼을 감춘다', async () => {
+    // requestFullscreen이 없으면 옵셔널 호출이 조용히 통과해 눌러도 아무 일이 없다 — 그래서 감춘다
+    setFullscreenEnabled(false)
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
+    // 나머지 컨트롤은 그대로 살아 있어야 한다
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true)
+  })
+
+  it('내가 전체화면이 아니면 exitFullscreen을 부르지 않는다 — 남의 전체화면을 끄지 않는다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    // 다른 요소가 전체화면인 상황 — isFullscreen은 false다(내 루트가 아니므로)
+    const exitFullscreen = vi.fn(() => Promise.resolve())
+    const requestFullscreen = vi.fn(() => Promise.resolve())
+    Object.assign(document, { exitFullscreen })
+    Object.assign(wrapper.element, { requestFullscreen })
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => document.body,
+    })
+    try {
+      await wrapper.get('[aria-label="전체화면"]').trigger('click')
+      expect(exitFullscreen).not.toHaveBeenCalled()
+      expect(requestFullscreen).toHaveBeenCalledOnce()
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement')
+      Reflect.deleteProperty(document, 'exitFullscreen')
     }
   })
 

@@ -84,9 +84,16 @@ const canControlAudio = computed(() => hasStream.value)
 const stageRef = ref<HTMLElement | null>(null)
 const isFullscreen = ref(false)
 
+// iPhone Safari엔 Element.requestFullscreen이 없다(iPadOS엔 있다). 옵셔널 호출이라 예외도 안 나고
+// catch도 안 타서 버튼이 조용히 무반응이 된다 — 웹모바일이 주 환경이라 아예 감춘다(!136 리뷰 1).
+// 표준 feature-detect이며 allowfullscreen 없는 iframe에서도 false다. 런타임에 바뀌지 않으므로 반응형이 아니다.
+const canFullscreen = document.fullscreenEnabled === true
+
 async function toggleFullscreen(): Promise<void> {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen()
+    // document.fullscreenElement가 아니라 내 상태로 판정한다 — 전자는 "아무 요소가 전체화면이면"이라,
+    // 프레임이 전체화면을 담당하게 되면 라벨은 「전체화면」인데 남의 전체화면을 끄게 된다(!136 리뷰 2).
+    if (isFullscreen.value) await document.exitFullscreen()
     else await stageRef.value?.requestFullscreen?.()
   } catch (error) {
     // 브라우저가 거부할 수 있다(권한·제스처 컨텍스트). 상태는 fullscreenchange가 잡으므로 여기선 흘린다.
@@ -285,9 +292,12 @@ onUnmounted(() => {
     <!-- 영상을 껐어도(videoEnabled=false) 재연결 배지는 띄운다(S15P11A704-378 리뷰 1) — networkDisconnect면
          오디오도 끊기는 중이라, 오디오-온리 오버레이의 "소리는 계속 들려요"만 남으면 오해를 준다. 배경 없는
          오버레이라 배지와 겹치지 않는다. -->
+    <!-- 중앙 정렬을 버리고 좌측으로 붙인 이유(S15P11A704-423): 시청 컨트롤이 같은 top-16 행으로 내려와
+         중앙 정렬이면 좁은 화면에서 컨트롤 아래로 파고든다. 배지는 재연결 중에만 뜨고 컨트롤은 그때도
+         살아 있어야 하므로(378 리뷰 1) 둘이 공존한다 — 가로를 나눠 갖는다. max-w는 컨트롤 폭 확보용. -->
     <div
       v-if="status === 'reconnecting' && hasStream"
-      class="text-on-dark bg-ink/80 absolute top-16 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
+      class="text-on-dark bg-ink/80 absolute top-16 left-4 flex max-w-[calc(100%-10rem)] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
       role="status"
     >
       <svg
@@ -366,10 +376,14 @@ onUnmounted(() => {
     <!-- 시청 컨트롤 (S15P11A704-423) — 저대역폭·음소거·전체화면을 우상단 한 묶음으로 모은다.
          하단(right-4 bottom-4)에 두면 프레임의 prodbar(inset-x-0 bottom-0 z-[6], FE1)가 덮는다 —
          그쪽은 pointer-events를 풀지 않아 클릭까지 막히고, 모바일에선 prodbar가 상시 노출이라 상시 불가다.
-         가로로 늘리지 않고 세로로 쌓는다: 상단 중앙 타이머 칩(FE1)이 좁은 화면에서 이미 빠듯하다. -->
+
+         top-4가 아니라 top-16인 이유: 타이머 칩(top-4 left-1/2 z-[6], FE1)이 중앙 정렬 + whitespace-nowrap이라
+         좁은 화면에서 폭이 줄지 않아 우측 컨트롤과 겹친다. 칩이 z-[6]이라 겹치면 컨트롤이 덮여, prodbar에서
+         고친 것과 같은 모양이 위쪽에서 재현된다(!136 리뷰 3). 위 재연결 배지가 같은 이유로 이미 top-16을 쓴다.
+         가로로 늘리지 않고 세로로 쌓는 것도 그 폭 경쟁을 만들지 않기 위해서다. -->
     <div
       v-if="canToggle || canControlAudio"
-      class="absolute top-4 right-4 z-[5] flex flex-col items-end gap-2"
+      class="absolute top-16 right-4 z-[5] flex flex-col items-end gap-2"
     >
       <!-- 저대역폭 토글 (S15P11A704-378, LIVE-04) — 볼 게 있을 때만. 영상만 끄고 오디오는 유지한다. -->
       <button
@@ -418,7 +432,7 @@ onUnmounted(() => {
         <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
              상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
         <button
-          v-if="canToggle"
+          v-if="canToggle && canFullscreen"
           type="button"
           class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors motion-reduce:transition-none"
           :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
