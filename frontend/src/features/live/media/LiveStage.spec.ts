@@ -2,14 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import LiveStage from './LiveStage.vue'
 
-// 저대역폭 오디오-온리 토글(S15P11A704-378, LIVE-04)의 배선 검증.
-// 실 미디어 서버가 없어 실제 대역폭·<video> 블랙아웃은 확인 못 하지만, OpenVidu SDK·토큰 발급·목 스위치를 모킹해
-// "토글이 subscribeToVideo를 부르는가 / 재구독에도 상태를 유지하는가 / 목 모드에선 시각 전환하는가"를 결정론적으로 고정한다.
+// LiveStage의 배선 검증. 실 미디어 서버가 없어 실제 재생·대역폭은 확인 못 하지만, OpenVidu SDK·토큰 발급·
+// 목 스위치를 모킹해 상태 전이(connecting/live/reconnecting/stream-ended)와 컨트롤 노출 조건을 결정론적으로 고정한다.
+// 원래 이 파일은 저대역폭 토글(S15P11A704-378) 전용이었다 — 그 토글은 S15P11A704-463에서 제거됐다.
 
 const h = vi.hoisted(() => {
   const handlers = new Map<string, (p: unknown) => void>()
-  const subscribeToVideo = vi.fn()
-  const subscriber = { addVideoElement: vi.fn(), subscribeToVideo }
+  const subscriber = { addVideoElement: vi.fn() }
   // connect()를 deferred로 둔다 — 실서버는 기존 퍼블리셔의 streamCreated를 동기 emit한 뒤 resolve하므로,
   // 그 순서(emit → resolve)를 재현하려면 테스트가 resolve 시점을 제어해야 한다. 기본 미완료라도 기존 테스트는
   // connect resolve를 안 기다리고 streamCreated 이후 상태만 보므로 영향이 없다.
@@ -24,7 +23,6 @@ const h = vi.hoisted(() => {
   }
   return {
     isMock: { value: true },
-    subscribeToVideo,
     session,
     emit: (ev: string, p?: unknown) => handlers.get(ev)?.(p),
     finishConnect: () => resolveConnect(),
@@ -42,8 +40,10 @@ vi.mock('openvidu-browser', () => ({
   },
 }))
 
-// 토글 버튼(실 라이브/목에서 노출). aria-pressed는 토글 버튼에만 있다.
-const toggle = (w: ReturnType<typeof mount>) => w.get('[aria-pressed]')
+// live 전용 컨트롤의 노출 여부 — status가 live/mock/재연결+프레임일 때만(canToggle) 뜨는 전체화면 버튼을 본다.
+// 463 전까지는 저대역폭 토글의 [aria-pressed]가 이 프록시였다. 그 버튼이 사라져 같은 조건을 쓰는 것으로 옮겼다
+// (jsdom엔 Fullscreen API가 없어 아래 setFullscreenEnabled(true)가 기본값이므로 항상 렌더된다).
+const liveControl = (w: ReturnType<typeof mount>) => w.find('[aria-label="전체화면"]')
 
 // <video>의 playing 이벤트 발화 — 실 모드에서 status='live'는 실제 재생 시작 뒤에만 서므로(S15P11A704-421),
 // 스트림 수신(streamCreated) 후 이걸 쳐야 live로 전환된다.
@@ -67,80 +67,6 @@ afterEach(() => {
   Reflect.deleteProperty(document, 'fullscreenEnabled')
 })
 
-describe('LiveStage 저대역폭 토글 (S15P11A704-378)', () => {
-  it('실 모드: 토글로 영상을 끄면 subscribeToVideo(false)를 부르고, 재구독에도 유지된다', async () => {
-    h.isMock.value = false
-    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
-    await flushPromises() // connect(): 토큰 → OpenVidu import → initSession → connect
-
-    // 판매자 스트림 수신 → 구독 시 현재 videoEnabled(true)로 적용
-    h.emit('streamCreated', { stream: {} })
-    await flushPromises()
-    expect(h.subscribeToVideo).toHaveBeenLastCalledWith(true)
-    play(wrapper) // 실제 재생 시작 → status='live'(토글 노출 조건)
-    await flushPromises()
-
-    // 토글: 영상 끔 → subscribeToVideo(false)
-    await toggle(wrapper).trigger('click')
-    expect(h.subscribeToVideo).toHaveBeenLastCalledWith(false)
-
-    // 재연결 재구독: 껐던 상태 유지 → 새 구독에도 false
-    h.emit('streamCreated', { stream: {} })
-    await flushPromises()
-    expect(h.subscribeToVideo).toHaveBeenLastCalledWith(false)
-  })
-
-  it('영상 끈 채 재연결(networkDisconnect)이면 재연결 배지와 오디오-온리 안내가 함께 뜬다(리뷰 1)', async () => {
-    h.isMock.value = false
-    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
-    await flushPromises()
-    h.emit('streamCreated', { stream: {} }) // hasStream=true
-    play(wrapper) // 재생 시작 → status='live'
-    await flushPromises()
-
-    await toggle(wrapper).trigger('click') // 영상 끔
-    // 자동 재연결 진입 — 프레임 유지(hasStream), 그 사이 스트림 소멸(networkDisconnect)은 subscriber를 안 지운다
-    h.emit('reconnecting')
-    h.emit('streamDestroyed', { reason: 'networkDisconnect' })
-    await flushPromises()
-
-    // 배지(재연결 중)와 오디오-온리 안내가 둘 다 보인다 — "소리는 계속 들려요"만 남던 오해 제거
-    expect(wrapper.text()).toContain('재연결 중')
-    expect(wrapper.text()).toContain('오디오만 재생 중')
-  })
-
-  it('소멸된 구독에 토글해도 클릭 핸들러가 끊기지 않는다(리뷰 2 — SDK throw 방어)', async () => {
-    h.isMock.value = false
-    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
-    await flushPromises()
-    h.emit('streamCreated', { stream: {} })
-    play(wrapper) // 재생 시작 → status='live'
-    await flushPromises()
-
-    h.subscribeToVideo.mockImplementationOnce(() => {
-      throw new Error('disposed subscriber')
-    })
-    // throw해도 예외가 새어나오지 않고 videoEnabled는 뒤집혀 UI가 오디오-온리로 바뀐다
-    await toggle(wrapper).trigger('click')
-    expect(wrapper.text()).toContain('오디오만 재생 중')
-  })
-
-  it('목 모드: 토글이 오디오-온리 플레이스홀더로 전환하고 버튼 라벨이 바뀐다(subscriber 없어 SDK 무호출)', async () => {
-    h.isMock.value = true
-    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
-    await flushPromises() // start(): status='mock'
-
-    expect(toggle(wrapper).text()).toContain('영상 끄기')
-    expect(wrapper.text()).not.toContain('오디오만 재생 중')
-
-    await toggle(wrapper).trigger('click')
-
-    expect(wrapper.text()).toContain('오디오만 재생 중')
-    expect(toggle(wrapper).text()).toContain('영상 켜기')
-    expect(h.subscribeToVideo).not.toHaveBeenCalled() // 목 모드는 subscriber가 null
-  })
-})
-
 describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
   it('스트림 수신 직후엔 아직 live가 아니고(영상 연결 중), playing 이벤트 뒤에야 live로 전환한다', async () => {
     h.isMock.value = false
@@ -149,15 +75,15 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
 
     h.emit('streamCreated', { stream: {} })
     await flushPromises()
-    // 재생 전 — 검은/멈춘 화면에 LIVE로 표시하지 않는다. 연결 중 오버레이 유지 + live 전용 토글 미노출.
+    // 재생 전 — 검은/멈춘 화면에 LIVE로 표시하지 않는다. 연결 중 오버레이 유지 + live 전용 컨트롤 미노출.
     expect(wrapper.text()).toContain('영상에 연결 중')
-    expect(wrapper.find('[aria-pressed]').exists()).toBe(false)
+    expect(liveControl(wrapper).exists()).toBe(false)
 
     play(wrapper)
     await flushPromises()
-    // 실제 재생 시작 → LIVE 확정. 오버레이 사라지고 토글 노출.
+    // 실제 재생 시작 → LIVE 확정. 오버레이 사라지고 컨트롤 노출.
     expect(wrapper.text()).not.toContain('영상에 연결 중')
-    expect(wrapper.find('[aria-pressed]').exists()).toBe(true)
+    expect(liveControl(wrapper).exists()).toBe(true)
   })
 
   it('초기엔 음소거로 자동재생을 보장하고 「소리 켜기」로 음소거를 푼다', async () => {
@@ -191,7 +117,7 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
 
     play(wrapper)
     await flushPromises()
-    expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // 재생 시작 → live → 토글 노출
+    expect(liveControl(wrapper).exists()).toBe(true) // 재생 시작 → live → 컨트롤 노출
   })
 
   it('빈 방 입장(스트림 없이 connect 완료)이면 송출 전 안내가 뜬다 (S15P11A704-431)', async () => {
@@ -205,25 +131,6 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('판매자가 아직 송출을 시작하지 않았어요')
-  })
-
-  it('오디오-온리로 전환한 뒤 재송출되면 즉시 복구 가능하다(토글 유지) (리뷰 2)', async () => {
-    h.isMock.value = false
-    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
-    await flushPromises()
-    h.emit('streamCreated', { stream: {} })
-    play(wrapper)
-    await flushPromises() // live
-
-    await toggle(wrapper).trigger('click') // 영상 끔 → 오디오-온리(videoEnabled=false)
-
-    // 판매자가 송출 종료(normal) 후 재송출 — 영상 꺼진 상태라 playing이 오지 않는다
-    h.emit('streamDestroyed', {}) // networkDisconnect 아님 → stream-ended (S15P11A704-426)
-    h.emit('streamCreated', { stream: {} }) // 재송출
-    await flushPromises()
-
-    // connecting에 갇히지 않고 즉시 live → 「영상 켜기」 토글이 남아 복구할 수 있다
-    expect(toggle(wrapper).text()).toContain('영상 켜기')
   })
 })
 
@@ -302,9 +209,8 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     await flushPromises()
 
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
-    // 나머지 컨트롤은 그대로 살아 있어야 한다
+    // 나머지 컨트롤은 그대로 살아 있어야 한다 — 클러스터 전체가 사라지면 음소거도 못 푼다
     expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
-    expect(wrapper.find('[aria-pressed]').exists()).toBe(true)
   })
 
   it('내가 전체화면이 아니면 exitFullscreen을 부르지 않는다 — 남의 전체화면을 끄지 않는다', async () => {
@@ -383,7 +289,7 @@ describe('LiveStage 송출 전 vs 송출 중단 구분 (S15P11A704-426)', () => 
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('중단됐어요')
-    expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // live 복귀 → 토글 노출
+    expect(liveControl(wrapper).exists()).toBe(true) // live 복귀 → 컨트롤 노출
   })
 
   // 아래 둘은 "정상 종료"와 "회선 재연결"이 겹칠 때의 경로다(!134 리뷰 1).
@@ -518,15 +424,6 @@ describe('LiveStage iPhone 전체화면 폴백 (S15P11A704-441)', () => {
 
     expect(requestFullscreen).toHaveBeenCalledOnce()
     expect(webkitEnterFullscreen).not.toHaveBeenCalled()
-  })
-
-  it('영상을 끈 오디오-온리에선 폴백 버튼을 감춘다 — 숨은 video는 전체화면에 못 들어간다', async () => {
-    const { wrapper } = await iphone()
-    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true)
-
-    await toggle(wrapper).trigger('click') // 영상 끔
-
-    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
   })
 
   // 433으로 프레임이 전체화면 대상을 슬롯 프롭으로 내주게 됐다. 표준 경로는 그것을 쓰지만
