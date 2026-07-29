@@ -44,6 +44,10 @@ dependencies {
 	implementation 'org.flywaydb:flyway-core'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 
+	// AWS S3 (라이브 스냅샷 이미지 저장)
+	implementation platform('software.amazon.awssdk:bom:2.31.6')
+	implementation 'software.amazon.awssdk:s3'
+
 	// Redis
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 

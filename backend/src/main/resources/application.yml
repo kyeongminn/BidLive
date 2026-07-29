@@ -36,6 +36,15 @@ spring:
       hibernate:
         format_sql: true
 
+  servlet:
+    multipart:
+      # 도메인 정책(스냅샷 이미지 5MB)보다 높게 두어 크기 초과가 컨테이너 오류가 아닌
+      # IMAGE_TOO_LARGE 응답으로 나가게 한다.
+      max-file-size: "${MULTIPART_MAX_FILE_SIZE:10MB}"
+      max-request-size: "${MULTIPART_MAX_REQUEST_SIZE:12MB}"
+      # 파트 해석을 핸들러 호출 시점으로 미뤄 한도 초과도 컨트롤러 예외 처리에서 다룬다.
+      resolve-lazily: true
+
   data:
     redis:
       host: "${REDIS_HOST:localhost}"
@@ -58,6 +67,30 @@ openvidu:
   url: "${OPENVIDU_URL}"
   secret: "${OPENVIDU_SECRET}"
 
+ai:
+  gms:
+    # SSAFY GMS는 OpenAI 호환 게이트웨이이므로 경로와 본문 형식은 그대로 두고 접속 정보만 바꾼다.
+    base-url: "${GMS_BASE_URL}"
+    api-key: "${GMS_API_KEY}"
+    # Vision(이미지 입력)을 지원하는 멀티모달 텍스트 모델이어야 한다.
+    inspection-model: "${GMS_INSPECTION_MODEL:gpt-4o-mini}"
+    timeout: "${GMS_TIMEOUT:15s}"
+    # 호출마다 Credit이 차감되므로 재시도는 전송 오류에 한해 최소로 둔다.
+    max-retries: "${GMS_MAX_RETRIES:1}"
+    max-concurrent-image-inspections: "${GMS_MAX_CONCURRENT_IMAGE_INSPECTIONS:3}"
+    max-image-count: "${GMS_MAX_IMAGE_COUNT:10}"
+  inspection:
+    # 최고 위험도가 reject 이상이면 REJECTED, review 이상이면 NEEDS_REVIEW다.
+    reject-threshold: "${AI_INSPECTION_REJECT_THRESHOLD:0.8}"
+    review-threshold: "${AI_INSPECTION_REVIEW_THRESHOLD:0.4}"
+
+aws:
+  s3:
+    bucket: "${AWS_S3_BUCKET}"
+    region: "${AWS_S3_REGION:ap-northeast-2}"
+    # S3 호환 저장소를 쓸 때만 지정한다. 비어 있으면 AWS 기본 엔드포인트를 사용한다.
+    endpoint: "${AWS_S3_ENDPOINT:}"
+
 app:
   oauth2:
     frontend-callback-uri: "${FRONTEND_OAUTH_CALLBACK_URI:http://localhost:5173/oauth/callback}"
@@ -67,3 +100,8 @@ app:
     secret-base64: "${JWT_SECRET_BASE64}"
     access-token-ttl: "${JWT_ACCESS_TOKEN_TTL:30m}"
     refresh-token-ttl: "${JWT_REFRESH_TOKEN_TTL:14d}"
+  media:
+    snapshot:
+      # auction 검증 구현이 없는 동안의 임시 우회 스위치이며 운영 환경에서 켜지 않는다.
+      # auction 도메인이 AuctionSnapshotVerifier를 구현하면 이 키를 제거한다.
+      skip-auction-verification: "${SNAPSHOT_SKIP_AUCTION_VERIFICATION:false}"

@@ -38,6 +38,24 @@ openvidu:
   url: https://openvidu.test:4443
   secret: test-openvidu-secret
 
+ai:
+  gms:
+    base-url: https://gms.test/v1
+    api-key: test-gms-key
+    inspection-model: test-vision-model
+    timeout: 2s
+    max-retries: 0
+    max-concurrent-image-inspections: 2
+    max-image-count: 10
+  inspection:
+    reject-threshold: 0.8
+    review-threshold: 0.4
+
+aws:
+  s3:
+    bucket: bidlive-test-bucket
+    region: ap-northeast-2
+
 app:
   oauth2:
     frontend-callback-uri: http://localhost:5173/oauth/callback

@@ -5,10 +5,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 
 import com.ssafy.bidlive.media.application.port.out.LiveSessionGateway;
+import com.ssafy.bidlive.media.domain.LiveBroadcastRepository;
 import com.ssafy.bidlive.media.domain.LiveSessionRole;
 import com.ssafy.bidlive.media.domain.LiveSessionToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 방 단위 라이브 세션을 확보한 뒤 요청한 권한의 접속 토큰을 발급하는 유스케이스입니다.
@@ -23,25 +25,44 @@ public class LiveSessionService {
 	private static final ZoneId SERVICE_ZONE = ZoneId.of("Asia/Seoul");
 
 	private final LiveSessionGateway liveSessionGateway;
+	private final LiveBroadcastRepository liveBroadcastRepository;
 	private final Clock clock;
 
 	@Autowired
-	public LiveSessionService(LiveSessionGateway liveSessionGateway) {
-		this(liveSessionGateway, Clock.system(SERVICE_ZONE));
+	public LiveSessionService(
+		LiveSessionGateway liveSessionGateway,
+		LiveBroadcastRepository liveBroadcastRepository
+	) {
+		this(liveSessionGateway, liveBroadcastRepository, Clock.system(SERVICE_ZONE));
 	}
 
 	/** 발급 시각을 고정해야 하는 테스트에서만 사용한다. */
-	LiveSessionService(LiveSessionGateway liveSessionGateway, Clock clock) {
+	LiveSessionService(
+		LiveSessionGateway liveSessionGateway,
+		LiveBroadcastRepository liveBroadcastRepository,
+		Clock clock
+	) {
 		this.liveSessionGateway = liveSessionGateway;
+		this.liveBroadcastRepository = liveBroadcastRepository;
 		this.clock = clock;
 	}
 
 	/**
-	 * TODO(LIVE-01): 인증 사용자가 해당 방의 Seller인지 검증한다.
-	 * auction 도메인의 공개 Application 계약이 정리되면 이 메서드에 권한 검증을 추가한다.
+	 * 발급과 함께 방송 개시 사실을 기록해 LIVE-02가 종료 대상과 종료 권한자를 판정할 수 있게 한다.
+	 *
+	 * <p>TODO(LIVE-01): 인증 사용자가 해당 방의 Seller인지 검증한다. 지금은 개시자를 기록할 뿐이므로
+	 * 판매자가 아닌 회원도 토큰을 받을 수 있으며, auction 도메인의 공개 Application 계약이 정리되면
+	 * 이 메서드에 권한 검증을 추가한다.
 	 */
-	public LiveSessionToken issuePublisherToken(String roomId) {
-		return issueToken(roomId, LiveSessionRole.PUBLISHER);
+	@Transactional
+	public LiveSessionToken issuePublisherToken(String roomId, Long broadcasterId) {
+		if (broadcasterId == null) {
+			throw new IllegalArgumentException("broadcasterId must not be null");
+		}
+
+		LiveSessionToken sessionToken = issueToken(roomId, LiveSessionRole.PUBLISHER);
+		liveBroadcastRepository.startBroadcast(roomId, broadcasterId, sessionToken.createdAt());
+		return sessionToken;
 	}
 
 	/**
