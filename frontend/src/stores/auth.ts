@@ -3,13 +3,14 @@ import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useWalletStore } from '@/stores/wallet'
 import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
 import { logout as requestLogout, type AuthMemberSummary } from '@/shared/api/auth'
-import { getMyProfile } from '@/shared/api/members'
+import { getMyProfile, updateMyProfile } from '@/shared/api/members'
 import { refreshAccessToken } from '@/shared/api/http'
 import { onAuthFailure } from '@/shared/api/authToken'
 import { isMockApi } from '@/shared/api/mock'
 import type {
   MemberRole as ProfileMemberRole,
   MemberStatus as ProfileMemberStatus,
+  UpdateMyProfileResponse,
 } from '@/shared/api/members'
 
 // 오너: FE1 (MEM)
@@ -28,6 +29,22 @@ export type MemberRole = ProfileMemberRole
 
 /** `member.nickname` VARCHAR(30) UNIQUE — 전역 중복 불가 */
 export const NICKNAME_MAX_LENGTH = 30
+
+/**
+ * MEM-02 「내 프로필 수정」 §오류 응답 → 화면 문장.
+ *
+ * 여기 없는 코드는 서버 메시지를 그대로 쓴다 — 목록이 닫혀 있지 않아서(`errors.ts` 주석)
+ * 모르는 코드에 "알 수 없는 오류"를 씌우면 서버가 준 설명까지 지워진다.
+ *
+ * `INVALID_NICKNAME`은 **형식 오류와 금칙어가 한 코드로 뭉쳐 온다.** 둘을 갈라 보려면
+ * 사전 확인 API의 `reason`(`INVALID_FORMAT`/`PROHIBITED_WORD`)을 봐야 한다 — 그건 화면 몫이다.
+ */
+const PROFILE_ERROR_MESSAGE: Record<string, string> = {
+  [API_ERROR_CODE.NICKNAME_ALREADY_EXISTS]: '이미 사용 중인 닉네임이에요',
+  [API_ERROR_CODE.INVALID_NICKNAME]: '쓸 수 없는 닉네임이에요. 한글·영문·숫자만 쓸 수 있어요',
+  [API_ERROR_CODE.EMPTY_UPDATE_REQUEST]: '변경할 내용이 없어요',
+  [API_ERROR_CODE.MEMBER_NOT_FOUND]: '회원 정보를 찾지 못했어요. 다시 로그인해 주세요',
+}
 
 export interface MemberProfile {
   /** `member.member_id` BIGINT — 직렬화 형식 확인 전까지 number 유지 (docs/04 §6.3) */
@@ -58,6 +75,14 @@ export interface TermsAgreement {
 
 /** 온보딩에서 화면이 모아 넘기는 동의 결과 (약관 id → 동의 여부) */
 export type TermsAgreementInput = Record<number, boolean>
+
+/**
+ * `completeOnboarding`의 결과.
+ * - `done` — 게이트 통과. 원래 가려던 곳으로 보낸다
+ * - `terms-required` — **닉네임 저장은 성공했고** 필수 약관만 남았다. 약관 단계로 되돌린다
+ * - `failed` — 저장 자체가 실패했다. 같은 단계에 머무르며 사유를 보여 준다
+ */
+export type OnboardingResult = 'done' | 'terms-required' | 'failed'
 
 /**
  * 진행 중인 약관 조회. 로그인 화면 진입(`LoginView`)과 카카오 로그인이 겹치면 같은 조회가 두 번 나가고,
@@ -150,9 +175,13 @@ export const useAuthStore = defineStore('auth', {
      * 닉네임 미설정(nullable) 또는 필수 약관 미동의 → 온보딩 게이트에 잡힌다.
      *
      * 서버도 같은 판정을 `onboardingCompleted`(약관 동의 응답)·`onboardingRequired`(프로필 수정 응답)로
-     * 돌려주지만 **그 값을 이 게터에 먹이지 않는다.** 두 응답 모두 닉네임까지 포함한 판정인지
-     * 명세에 없고(S15P11A704-317), 서버 플래그를 상태로 들고 있으면 닉네임을 설정한 뒤에도
-     * 낡은 false가 남아 가드가 풀리지 않는다. 서버 값은 **제출 결과 확인용**으로만 쓴다.
+     * 돌려주지만 **그 값을 이 게터에 먹이지 않는다.** 서버 플래그를 상태로 들고 있으면
+     * 닉네임을 설정한 뒤에도 낡은 값이 남아 가드가 어긋난다. 서버 값은 **제출 결과 확인용**으로만 쓴다
+     * (`agreeToTerms`·`completeOnboarding` 참조).
+     *
+     * 판정 기준이 같다는 것은 확인됐다 — 「내 프로필 수정」 §검증 규칙이
+     * "`onboardingRequired=false`는 닉네임이 설정되고 현재 적용 중인 필수 온보딩 약관에
+     * 모두 동의한 경우에만 반환한다"로 확정했다. S15P11A704-317 §2가 남긴 유보는 이걸로 해소됐다.
      */
     needsOnboarding(state): boolean {
       if (state.user === null) return false
@@ -328,25 +357,53 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /**
-     * MEM 온보딩 완료 — 닉네임 설정. `member.nickname`은 UNIQUE라 중복이면 409가 온다.
-     * 성공하면 needsOnboarding이 false가 되어 가드가 풀린다.
+     * MEM 온보딩 완료 — 닉네임 설정 (`PATCH /members/me`, S15P11A704-432).
+     * 신규 회원의 최초 프로필 설정과 닉네임 변경이 **같은 API**다 (명세 §개요).
+     *
+     * 성공하면 `needsOnboarding`이 false가 되어 가드가 풀린다.
+     * 화면이 사전 확인(`checkNicknameAvailability`)을 통과시켰더라도 그사이 남이 먼저
+     * 저장할 수 있어 **여기서 409가 다시 날 수 있다** (명세 §정합성 원칙). 그래서 두 곳 모두 처리한다.
+     *
+     * @returns 결과 구분. 실패 사유 문구는 `onboardingError`에 담긴다.
+     *   불리언이 아닌 이유는 `'terms-required'`가 **닉네임 저장은 성공한** 상태여서,
+     *   화면이 이걸 일반 실패와 같이 다루면 프로필 단계에 갇히기 때문이다.
      */
-    async completeOnboarding(nickname: string): Promise<boolean> {
-      // TODO: shared/api/http.ts 경유 실API로 교체 (PATCH /members/me) — 409면 중복 닉네임
+    async completeOnboarding(nickname: string): Promise<OnboardingResult> {
       this.onboardingError = null
       const trimmed = nickname.trim()
+      // 서버도 같은 규칙을 검증한다(§검증 규칙). 이 검사는 왕복 한 번을 아끼는 용도다.
       if (trimmed.length === 0 || trimmed.length > NICKNAME_MAX_LENGTH) {
         this.onboardingError = `닉네임은 1~${NICKNAME_MAX_LENGTH}자로 입력해 주세요`
-        return false
+        return 'failed'
       }
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      // 목 중복 검사 — 실제 판정은 서버의 UNIQUE 제약이 한다
-      if (trimmed === '준호') {
-        this.onboardingError = '이미 사용 중인 닉네임이에요'
-        return false
+
+      let result: UpdateMyProfileResponse
+      try {
+        result = await updateMyProfile({ nickname: trimmed })
+      } catch (error) {
+        const apiError = toApiError(error)
+        this.onboardingError = PROFILE_ERROR_MESSAGE[apiError.code] ?? apiError.message
+        return 'failed'
       }
-      if (this.user) this.user.nickname = trimmed
-      return true
+
+      // **응답값**으로 채운다 — 저장되는 것은 서버가 앞뒤 공백을 제거한 값이다(§Request Body).
+      // 화면이 보낸 문자열을 그대로 믿으면 마이페이지를 열 때까지 다른 값을 보여 준다.
+      if (this.user) this.user.nickname = result.nickname
+
+      // 닉네임은 저장됐는데 서버가 아직 온보딩이 필요하다고 하면 **필수 약관이 남았다는 뜻**이다
+      // (§검증 규칙: `onboardingRequired=false`는 닉네임 + 현재 필수 약관 전부 동의일 때만).
+      // 로컬 동의 이력이 낡아 화면이 약관 단계를 건너뛴 경우가 여기 걸린다 — 목록을 다시 받아 둔다.
+      //
+      // ⚠️ 다시 받아도 `pendingRequiredTerms`가 0일 수 있다. `seedAgreementsFromTerms`는
+      // 더하기만 하고 낡은 로컬 동의를 지우지 않아서(그쪽 주석의 의도된 동작),
+      // 같은 termId에 대한 옛 동의가 남아 있으면 미동의로 되돌아오지 않는다.
+      // 그래서 화면은 이 결과값을 보고 되돌려야 한다 — 개수로 판단하면 프로필 단계에 갇힌다.
+      if (result.onboardingRequired) {
+        await this.loadTerms()
+        this.onboardingError = '동의가 필요한 약관이 남아 있어요'
+        return 'terms-required'
+      }
+      return 'done'
     },
 
     /**
