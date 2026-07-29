@@ -12,6 +12,8 @@ const props = defineProps<{
    */
   hasMore?: boolean
   loadingMore?: boolean
+  /** 「더 보기」 결과를 스크린리더에 알릴 문구 — 화면에는 안 보인다 (S15P11A704-371) */
+  announcement?: string
 }>()
 
 const isResolving = (questionId: string) => props.resolvingIds?.includes(questionId) ?? false
@@ -54,6 +56,12 @@ const emit = defineEmits<{ answer: [questionId: string]; more: [] }>()
       **개수를 안 쓰는 이유**: 「질문 큐 조회」가 `hasNext`만 주고 총계를 안 준다.
       "N건 더"라고 쓰려면 숫자를 지어내야 하고, 큐 위쪽 카운트(`items.length`)와 어긋나 보인다.
     -->
+    <!--
+      상주 리전이다 (S15P11A704-422의 교훈) — `v-if`로 나타나는 `role="status"`는 내용과 함께
+      삽입되면 낭독을 건너뛰는 리더가 있다. 여기서는 텍스트만 갈아 끼운다.
+    -->
+    <p class="sr-only" role="status">{{ announcement }}</p>
+
     <button
       v-if="hasMore"
       type="button"

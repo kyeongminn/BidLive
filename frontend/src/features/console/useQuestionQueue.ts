@@ -1,0 +1,134 @@
+// CHAT-06 질문 큐의 조회·페이지 이어받기 (S15P11A704-371).
+//
+// 화면에서 떼어 낸 이유는 **커서 부기가 눈으로 안 잡히기 때문**이다. 큐가 100건을 넘긴 상태를
+// 목으로 만들 수 없어(목 질문 3건) 브라우저 확인은 임시 데이터로만 가능하고, 그마저도
+// 「재시드와 겹칠 때」 같은 경합은 손으로 못 만든다. 여기 있으면 스토어 자리에 평범한 객체를
+// 꽂고 검증할 수 있다.
+//
+// 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고 PENDING만 온다.
+// REST로 시드한 뒤 소켓 `/questions`(QUESTION_ADDED/REMOVED)가 실시간 유지한다(S15P11A704-364).
+import { computed, ref } from 'vue'
+import { getQuestionQueue, type QuestionQueueItem } from '@/shared/api/questions'
+import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
+import type { QuestionItem } from '@/stores/live'
+
+/**
+ * 진입 시 미리 받아 둘 페이지 수 — 20건씩 5페이지(100건).
+ *
+ * 상한 자체는 남긴다: 대기 질문이 수백 건이면 그만큼 진입이 느려지고, 판매자는 어차피 위에서부터 답한다.
+ * 바꾼 것은 **거기서 끝나지 않는다**는 점이다 — 남은 커서를 들고 있다가 「더 보기」로 이어 받는다.
+ *
+ * 예전에는 조용히 잘린 채 끝났고, 주석은 그 잔여를 소켓 배선(-328/-364)에 떠넘기고 있었다.
+ * **사실이 아니다** — `/questions`는 신규 `QUESTION_ADDED` 델타만 나르므로 잘린 구간은 영영 안 들어오고,
+ * 재연결 재시드도 같은 REST 경로라 같은 자리에서 잘린다.
+ */
+export const QUESTION_SEED_PAGES = 5
+
+/** 큐를 담는 곳. 실제로는 `live` 스토어지만, 검증에서 평범한 객체를 꽂을 수 있게 좁게 받는다 */
+export interface QuestionSink {
+  questions: QuestionItem[]
+}
+
+const toItem = (item: QuestionQueueItem): QuestionItem => ({
+  questionId: item.questionId,
+  nickname: item.nickname,
+  content: item.content,
+})
+
+export function useQuestionQueue(
+  auctionId: () => number,
+  sink: QuestionSink,
+  /** 서버가 호스트가 아니라고 거절했다 — 화면이 안내 카드로 바꾼다 */
+  onHostRejected: () => void,
+) {
+  const error = ref<string | null>(null)
+  const loadingMore = ref(false)
+  /** 아직 안 받은 다음 페이지의 커서. null이면 더 없다 */
+  const cursor = ref<string | null>(null)
+  const hasMore = computed(() => cursor.value !== null)
+  /** 직전 「더 보기」가 실제로 붙인 건수 — 통지 문구에 쓴다 */
+  const lastAppended = ref(0)
+
+  /**
+   * REST로 받은 질문의 id 집합.
+   *
+   * **소켓이 넣은 것과 가르는 유일한 근거다.** 스토어 항목에 `createdAt`이 없어 정렬로는 못 가른다.
+   * 왜 갈라야 하냐면 — 소켓이 넣은 것(`handlers.handleQuestionAdded`)은 항상 맨 뒤에 붙고 그게
+   * 제일 **최신**인데, 「더 보기」로 받는 구간은 그보다 **오래된** 자리다. 그냥 뒤에 붙이면
+   * `createdAt ASC`가 깨진다. 그래서 REST 구간 뒤·소켓 구간 앞에 끼워 넣는다.
+   */
+  let restIds = new Set<string>()
+
+  /**
+   * 조회 세대. 재연결 재시드(`load`)와 「더 보기」(`loadMore`)가 겹치면 **늦게 도착한 쪽이 커서를 덮는다** —
+   * 재시드가 세운 커서를 낡은 응답이 덮으면, 방금 받은 목록에 남은 게 있는데도 「더 보기」가 사라진다.
+   * 번호를 둘이 공유해 나중에 시작한 쪽만 쓰게 한다 (S15P11A704-329·367과 같은 관용구).
+   */
+  let seq = 0
+
+  /** 진입·재시드 — 첫 페이지부터 상한까지 다시 받는다 */
+  async function load(): Promise<void> {
+    const mine = ++seq
+    error.value = null
+    try {
+      const items: QuestionQueueItem[] = []
+      let next: string | null = null
+      for (let page = 0; page < QUESTION_SEED_PAGES; page += 1) {
+        const result = await getQuestionQueue(auctionId(), next === null ? {} : { cursor: next })
+        if (mine !== seq) return
+        items.push(...result.items)
+        next = result.hasNext ? result.nextCursor : null
+        if (next === null) break
+      }
+      // 상한에 걸려 남은 자리를 기억한다. 다 받았으면 null이라 「더 보기」가 안 뜬다.
+      cursor.value = next
+      const seeded = items.map(toItem)
+      restIds = new Set(seeded.map((q) => q.questionId))
+      // 시드가 델타를 덮지 않게 — 소켓이 이미 넣은 것은 뒤에 남긴다(그쪽이 더 최신이다).
+      const fromSocket = sink.questions.filter((q) => !restIds.has(q.questionId))
+      sink.questions = [...seeded, ...fromSocket]
+    } catch (caught) {
+      if (mine !== seq) return
+      const apiError = toApiError(caught)
+      // 질문 큐는 호스트 전용이라 아니면 여기서 막힌다. 진입 판정은 `isSeller`가 하고,
+      // 이건 서버가 화면 판정과 다르게 본 경우의 방어다.
+      if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_HOST)) {
+        onHostRejected()
+        return
+      }
+      error.value = apiError.message
+    }
+  }
+
+  /** 상한 뒤로 남은 질문을 한 페이지씩 이어 받는다 */
+  async function loadMore(): Promise<void> {
+    const from = cursor.value
+    if (from === null || loadingMore.value) return
+    const mine = ++seq
+    loadingMore.value = true
+    error.value = null
+    lastAppended.value = 0
+    try {
+      const result = await getQuestionQueue(auctionId(), { cursor: from })
+      // 그사이 재시드가 돌았으면 **그쪽 커서가 권위다.** 여기서 덮으면 남은 게 있는데 버튼이 사라진다.
+      if (mine !== seq) return
+      cursor.value = result.hasNext ? result.nextCursor : null
+      const known = new Set(sink.questions.map((q) => q.questionId))
+      const appended = result.items.filter((item) => !known.has(item.questionId)).map(toItem)
+      appended.forEach((q) => restIds.add(q.questionId))
+      // REST 구간 뒤, 소켓이 넣은 최신 구간 앞에 끼운다 (위 `restIds` 주석).
+      const rest = sink.questions.filter((q) => restIds.has(q.questionId))
+      const fromSocket = sink.questions.filter((q) => !restIds.has(q.questionId))
+      sink.questions = [...rest, ...appended, ...fromSocket]
+      lastAppended.value = appended.length
+    } catch (caught) {
+      if (mine !== seq) return
+      error.value = toApiError(caught).message
+    } finally {
+      // 이 호출의 잠금이므로 세대와 무관하게 푼다 — 안 풀면 진 쪽이 버튼을 영구히 잠근다.
+      loadingMore.value = false
+    }
+  }
+
+  return { error, loadingMore, hasMore, lastAppended, load, loadMore }
+}
