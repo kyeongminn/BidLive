@@ -28,7 +28,12 @@ import { issueSubscriberToken } from './api'
 
 const props = defineProps<{ roomId: number }>()
 
-type StageStatus = 'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'error' | 'mock'
+// 'no-publisher'와 'stream-ended'는 둘 다 "영상이 없다"지만 사용자에게 뜻이 반대다(S15P11A704-426) —
+// 전자는 아직 시작 전(기다리면 시작된다), 후자는 보던 방송이 사라짐(다시 이어질 수 있다).
+// 한 상태로 뭉쳐 두면 방금까지 보던 방송이 끊겼는데 "아직 시작 안 함"으로 안내돼,
+// 계속 기다려야 할지 나가야 할지 판단할 근거가 없어진다.
+type StageStatus =
+  'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'stream-ended' | 'error' | 'mock'
 const status = ref<StageStatus>('connecting')
 
 const videoRef = ref<HTMLVideoElement | null>(null)
@@ -82,6 +87,10 @@ const overlayText = computed(() => {
       return '영상에 연결 중…'
     case 'no-publisher':
       return '판매자가 아직 송출을 시작하지 않았어요'
+    case 'stream-ended':
+      // 재송출되면 streamCreated가 다시 와서 자동 복귀한다 — 기다려도 된다는 근거를 문구에 담는다.
+      // 'reconnecting'과 같은 'A — B' 패턴을 따른다(오버레이는 한 줄 렌더).
+      return '판매자 송출이 중단됐어요 — 다시 시작되면 이어서 보여드려요'
     case 'error':
       return '영상 연결에 실패했어요'
     case 'reconnecting':
@@ -130,7 +139,8 @@ async function connect(): Promise<void> {
       if ((event as StreamEvent).reason === 'networkDisconnect') return
       subscriber = null
       hasStream.value = false
-      status.value = 'no-publisher'
+      // 여기 오는 건 "받다가 소멸"뿐이다(판매자 unpublish·이탈, 서버측 종료) — 송출 전이 아니다(S15P11A704-426).
+      status.value = 'stream-ended'
     })
 
     // ── 네트워크 대응 (LIVE-04) ──
@@ -141,6 +151,9 @@ async function connect(): Promise<void> {
     session.on('reconnected', () => {
       // 재연결은 SDK가 마지막 프레임을 유지한 채 복구하므로 playing이 재발화하지 않을 수 있다 —
       // 재생 게이트(S15P11A704-421)를 의도적으로 우회하고 hasStream 기준으로 즉시 복귀한다(리뷰 3).
+      // 여기서 !hasStream은 "받은 적 없음"만 뜻한다 — networkDisconnect 소멸은 위에서 조기 반환해
+      // hasStream을 지우지 않으므로, 받다가 끊긴 경우가 이 분기로 내려오지 않는다. 그래서 'stream-ended'가
+      // 아니라 'no-publisher'가 맞다(S15P11A704-426).
       status.value = hasStream.value ? 'live' : 'no-publisher'
     })
     // 자동 재연결이 최종 실패(networkDisconnect)하면 에러로. 우리가 끊은 정상 종료는 무시한다.

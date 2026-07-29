@@ -208,11 +208,86 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     await toggle(wrapper).trigger('click') // 영상 끔 → 오디오-온리(videoEnabled=false)
 
     // 판매자가 송출 종료(normal) 후 재송출 — 영상 꺼진 상태라 playing이 오지 않는다
-    h.emit('streamDestroyed', {}) // networkDisconnect 아님 → no-publisher
+    h.emit('streamDestroyed', {}) // networkDisconnect 아님 → stream-ended (S15P11A704-426)
     h.emit('streamCreated', { stream: {} }) // 재송출
     await flushPromises()
 
     // connecting에 갇히지 않고 즉시 live → 「영상 켜기」 토글이 남아 복구할 수 있다
     expect(toggle(wrapper).text()).toContain('영상 켜기')
+  })
+})
+
+// no-publisher는 세 곳에서 세워진다(:167 connect resolve · :133 streamDestroyed · :144 reconnected).
+// 426은 그중 "받다가 소멸"(:133)만 stream-ended로 가른다 — 셋을 한 곳에서 짝으로 고정해,
+// 나중에 한 진입점만 고치고 나머지를 놓치는 일을 막는다(!133 리뷰 참고사항).
+describe('LiveStage 송출 전 vs 송출 중단 구분 (S15P11A704-426)', () => {
+  it('받다가 소멸하면(:133) 송출 전이 아니라 중단 안내로 갈린다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises() // live — 보고 있던 상태
+
+    // 판매자 unpublish·이탈 등. 내 회선 끊김(networkDisconnect)이 아니라 재연결 경로가 아니다.
+    h.emit('streamDestroyed', { reason: 'unpublish' })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('판매자 송출이 중단됐어요')
+    // 방금까지 보던 방송인데 "아직 시작 안 함"으로 안내하던 것이 이 티켓의 증상이다
+    expect(wrapper.text()).not.toContain('아직 송출을 시작하지 않았어요')
+  })
+
+  it('중단 뒤 재송출되면 자동 복귀한다 — 문구의 "다시 시작되면"이 사실이어야 한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    h.emit('streamDestroyed', { reason: 'unpublish' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('중단됐어요')
+
+    h.emit('streamCreated', { stream: {} }) // 판매자 재송출
+    play(wrapper)
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('중단됐어요')
+    expect(wrapper.find('[aria-pressed]').exists()).toBe(true) // live 복귀 → 토글 노출
+  })
+
+  it('스트림을 받은 적 없이 재연결되면(:144) 송출 전 안내를 유지한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.finishConnect() // 빈 방 — streamCreated 없이 connect만 완료
+    await flushPromises()
+
+    h.emit('reconnecting')
+    h.emit('reconnected')
+    await flushPromises()
+
+    // hasStream이 선 적 없으므로 "받다가 끊김"이 아니다 — 여전히 송출 전이다
+    expect(wrapper.text()).toContain('판매자가 아직 송출을 시작하지 않았어요')
+    expect(wrapper.text()).not.toContain('중단됐어요')
+  })
+
+  it('내 회선 끊김(networkDisconnect)은 중단 안내로 새지 않는다 — 재연결 경로 유지', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    h.emit('reconnecting')
+    h.emit('streamDestroyed', { reason: 'networkDisconnect' })
+    await flushPromises()
+
+    // 프레임을 남긴 채 재연결 배지로 안내한다. 판매자는 계속 송출 중일 수 있으므로 중단이라 말하면 안 된다.
+    expect(wrapper.text()).toContain('재연결 중')
+    expect(wrapper.text()).not.toContain('중단됐어요')
   })
 })
