@@ -155,6 +155,23 @@ describe('RoomListView 검색', () => {
     expect((wrapper.get('input[type="search"]').element as HTMLInputElement).value).toBe('키보드')
   })
 
+  it('디바운스가 돌아와도 입력창의 앞뒤 공백을 지우지 않는다', async () => {
+    // 우리 자신의 syncQuery()가 만든 주소 변경도 쿼리 감시자로 되돌아온다.
+    // 거기서 입력창을 무조건 덮어쓰면 방금 친 공백이 사라지고 다음 글자가 앞말에 붙는다.
+    const store = useRoomStore()
+    vi.spyOn(store, 'loadRooms').mockResolvedValue()
+    const wrapper = mountList()
+    await flushPromises()
+    const input = wrapper.get('input[type="search"]')
+
+    await input.setValue('카메라 렌즈 ')
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
+    await flushPromises()
+
+    expect(currentQuery.value.q).toBe('카메라 렌즈')
+    expect((input.element as HTMLInputElement).value).toBe('카메라 렌즈 ')
+  })
+
   it('상태 탭·카테고리와 조합된다 — 셋이 한 조건으로 나간다', async () => {
     currentQuery.value = { state: 'ended', q: '카메라' }
     const store = useRoomStore()

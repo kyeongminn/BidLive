@@ -141,7 +141,10 @@ watch(
     // 안 끊으면 방금 되돌린 주소를 옛 입력값이 다시 덮어쓴다.
     cancelPendingSearch()
     activeKeyword.value = readKeywordFromQuery()
-    searchInput.value = activeKeyword.value
+    // 입력창은 **다른 검색어로 바뀔 때만** 갈아 끼운다. 여기로는 우리 자신의 `syncQuery()`가
+    // 만든 주소 변경도 되돌아오는데, 그때 무조건 쓰면 사용자가 방금 친 **앞뒤 공백이 지워진다** —
+    // `카메라 렌즈 `까지 치고 잠깐 쉬면 `카메라 렌즈`가 되고 다음 글자가 `카메라 렌즈2`로 붙는다.
+    if (searchInput.value.trim() !== activeKeyword.value) searchInput.value = activeKeyword.value
     syncQuery()
   },
   { immediate: true },
