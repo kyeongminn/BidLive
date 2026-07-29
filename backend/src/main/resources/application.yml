@@ -105,3 +105,7 @@ app:
       # auction 검증 구현이 없는 동안의 임시 우회 스위치이며 운영 환경에서 켜지 않는다.
       # auction 도메인이 AuctionSnapshotVerifier를 구현하면 이 키를 제거한다.
       skip-auction-verification: "${SNAPSHOT_SKIP_AUCTION_VERIFICATION:false}"
+  product-image:
+    max-size: "${PRODUCT_IMAGE_MAX_SIZE:5MB}"
+    allowed-content-types: "${PRODUCT_IMAGE_ALLOWED_CONTENT_TYPES:image/jpeg,image/png,image/webp}"
+    key-prefix: "${PRODUCT_IMAGE_KEY_PREFIX:products}"
