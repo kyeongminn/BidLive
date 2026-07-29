@@ -19,6 +19,7 @@ import com.ssafy.bidlive.common.security.StompTokenRenewalResult;
 import com.ssafy.bidlive.common.security.StompTokenRenewalService;
 import com.ssafy.bidlive.common.websocket.StompErrorContext;
 import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
+import com.ssafy.bidlive.common.websocket.StompReceiptPublisher;
 import com.ssafy.bidlive.common.websocket.StompSessionTokenExpirationUpdater;
 import com.ssafy.bidlive.common.websocket.UserWebSocketErrorPublisher;
 import com.ssafy.bidlive.member.domain.MemberRole;
@@ -56,6 +57,9 @@ class StompTokenRenewalControllerTest {
 	@Mock
 	private UserWebSocketErrorPublisher errorPublisher;
 
+	@Mock
+	private StompReceiptPublisher receiptPublisher;
+
 	private StompTokenRenewalController controller;
 	private SecurityPrincipal principal;
 
@@ -65,7 +69,8 @@ class StompTokenRenewalControllerTest {
 			renewalService,
 			expirationUpdater,
 			errorContextResolver,
-			errorPublisher
+			errorPublisher,
+			receiptPublisher
 		);
 		principal = new SecurityPrincipal(25L, MemberRole.USER);
 	}
@@ -83,6 +88,7 @@ class StompTokenRenewalControllerTest {
 		controller.renew(new StompTokenRenewalRequest(TOKEN), message);
 
 		verify(expirationUpdater).update(sessionAttributes, EXPIRES_AT);
+		verify(receiptPublisher).publish(SESSION_ID, RECEIPT_ID);
 		verifyNoInteractions(errorPublisher);
 	}
 
@@ -102,7 +108,7 @@ class StompTokenRenewalControllerTest {
 		controller.renew(new StompTokenRenewalRequest(TOKEN), message);
 
 		verify(errorPublisher).publish(errorContext, errorCode);
-		verifyNoInteractions(expirationUpdater);
+		verifyNoInteractions(expirationUpdater, receiptPublisher);
 	}
 
 	@Test
@@ -126,6 +132,7 @@ class StompTokenRenewalControllerTest {
 			errorContext,
 			StompTokenRenewalErrorCode.AUTH_RENEW_INVALID
 		);
+		verifyNoInteractions(receiptPublisher);
 	}
 
 	@Test
@@ -142,7 +149,7 @@ class StompTokenRenewalControllerTest {
 			errorContext,
 			StompTokenRenewalErrorCode.AUTH_RENEW_INVALID
 		);
-		verifyNoInteractions(renewalService, expirationUpdater);
+		verifyNoInteractions(renewalService, expirationUpdater, receiptPublisher);
 	}
 
 	@Test
@@ -157,7 +164,7 @@ class StompTokenRenewalControllerTest {
 			errorContext,
 			StompTokenRenewalErrorCode.AUTH_RENEW_INVALID
 		);
-		verifyNoInteractions(renewalService, expirationUpdater);
+		verifyNoInteractions(renewalService, expirationUpdater, receiptPublisher);
 	}
 
 	@Test
@@ -178,7 +185,7 @@ class StompTokenRenewalControllerTest {
 			errorContext,
 			StompTokenRenewalErrorCode.AUTH_RENEW_INVALID
 		);
-		verifyNoInteractions(expirationUpdater);
+		verifyNoInteractions(expirationUpdater, receiptPublisher);
 	}
 
 	@Test

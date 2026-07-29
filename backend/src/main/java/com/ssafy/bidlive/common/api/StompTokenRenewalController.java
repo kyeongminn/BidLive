@@ -11,6 +11,7 @@ import com.ssafy.bidlive.common.security.StompTokenRenewalResult;
 import com.ssafy.bidlive.common.security.StompTokenRenewalService;
 import com.ssafy.bidlive.common.websocket.StompErrorContext;
 import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
+import com.ssafy.bidlive.common.websocket.StompReceiptPublisher;
 import com.ssafy.bidlive.common.websocket.StompSessionTokenExpirationUpdater;
 import com.ssafy.bidlive.common.websocket.UserWebSocketErrorPublisher;
 import org.springframework.messaging.Message;
@@ -28,17 +29,20 @@ public class StompTokenRenewalController {
 	private final StompSessionTokenExpirationUpdater expirationUpdater;
 	private final StompErrorContextResolver errorContextResolver;
 	private final UserWebSocketErrorPublisher errorPublisher;
+	private final StompReceiptPublisher receiptPublisher;
 
 	public StompTokenRenewalController(
 		StompTokenRenewalService renewalService,
 		StompSessionTokenExpirationUpdater expirationUpdater,
 		StompErrorContextResolver errorContextResolver,
-		UserWebSocketErrorPublisher errorPublisher
+		UserWebSocketErrorPublisher errorPublisher,
+		StompReceiptPublisher receiptPublisher
 	) {
 		this.renewalService = renewalService;
 		this.expirationUpdater = expirationUpdater;
 		this.errorContextResolver = errorContextResolver;
 		this.errorPublisher = errorPublisher;
+		this.receiptPublisher = receiptPublisher;
 	}
 
 	@MessageMapping("/auth/renew")
@@ -63,8 +67,16 @@ public class StompTokenRenewalController {
 				sessionAttributes,
 				result.tokenExpiresAt()
 			);
+			publishReceipt(errorContext);
 		} catch (StompTokenRenewalException exception) {
 			errorPublisher.publish(errorContext, exception.errorCode());
+		}
+	}
+
+	private void publishReceipt(StompErrorContext errorContext) {
+		String receiptId = errorContext.correlationId();
+		if (receiptId != null) {
+			receiptPublisher.publish(errorContext.sessionId(), receiptId);
 		}
 	}
 
