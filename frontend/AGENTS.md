@@ -17,6 +17,11 @@
 4. **FE2 소유 영역을 합의 없이 수정하지 말 것**: `features/live/media/`·`features/live/socket/`, `features/chat/`, `stores/live.ts`.
    단 `features/live/LiveView.vue`·`LiveLayout.vue`는 FE1 소유(프레임)다. 입찰·예측 패널은 `features/bid/`·`features/prediction/`(FE1).
    상대 소유 컴포넌트는 import는 자유, 내부 수정만 사전 합의 대상.
+   **위 목록은 폴더 단위 기준이고 전부가 아니다 — 폴더가 갈리지 않는 화면은 파일 단위로 갈린다
+   (`docs/03-역할-경계-합의.md` §1-1).** 예: `features/room/`은 FE1이지만 그 안에서 소켓 수명주기를 지는
+   `WaitingRoomView.vue`·`mocks/waitingRoom.ts`는 FE2다. 폴더만 보고 소유를 단정하면 틀린다.
+   여기서 "사전 합의"는 **오너의 MR 승인**을 뜻한다 — 상대 파일을 고치는 것 자체는 자유고 그 MR에 오너를
+   리뷰어로 넣으면 그게 합의다. 티켓을 새로 파야 하는 것은 계약이 바뀔 때뿐이다(§1-1).
    `stores/live.ts`의 state·action 시그니처는 FE1·FE2 합의 사항(`docs/03-역할-경계-합의.md` §3)이다 — 변경은 제안만 하고 임의 커밋하지 않는다.
 5. **타이머를 클라이언트에서 자체 계산하지 말 것.** 남은 시간은 항상 `live` 스토어의 `endsAt` + `serverOffset`(서버 권위, BID-05) 기준으로 표시만 한다. `Date.now()` 단독 계산 금지.
 6. **비크리 비공개 원칙**: 진행 중 화면에 타인의 입찰 금액·순위·최고가를 표시하는 UI를 만들지 않는다.
