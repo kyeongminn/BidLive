@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
 import AppHeader from './AppHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore } from '@/stores/wallet'
+import * as walletsApi from '@/shared/api/wallets'
 import type { AuthMemberSummary } from '@/shared/api/auth'
+
+/** 내비게이션을 흉내 내는 상자 — 헤더가 경로 변화에 반응하는지 보려면 바꿀 수 있어야 한다 */
+const currentPath = ref('/')
 
 // PNT-01 헤더 지갑 칩 (S15P11A704-332).
 //
@@ -25,10 +30,17 @@ function mountHeader() {
   })
 }
 
-// `useRoute()`는 라우터 없이 부르면 undefined다 — 칩의 redirect 쿼리에만 쓰이므로 최소로 흉내 낸다
+// `useRoute()`는 라우터 없이 부르면 undefined다 — 칩의 redirect 쿼리와 재시도 시점에만 쓰인다
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
-  return { ...actual, useRoute: () => ({ fullPath: '/' }) }
+  return {
+    ...actual,
+    useRoute: () => ({
+      get fullPath() {
+        return currentPath.value
+      },
+    }),
+  }
 })
 
 function member(over: Partial<AuthMemberSummary> = {}): AuthMemberSummary {
@@ -46,6 +58,7 @@ describe('AppHeader 지갑 칩', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    currentPath.value = '/'
   })
 
   it('비로그인이면 지갑을 부르지 않는다', async () => {
@@ -102,7 +115,7 @@ describe('AppHeader 지갑 칩', () => {
     expect(wrapper.text()).toContain('—')
   })
 
-  it('조회에 실패하면 재시도 루프를 돌지 않는다', async () => {
+  it('조회에 실패하면 같은 화면에서 재시도 루프를 돌지 않는다', async () => {
     const auth = useAuthStore()
     await auth.establishSession(member())
     const wallet = useWalletStore()
@@ -117,6 +130,23 @@ describe('AppHeader 지갑 칩', () => {
     expect(spy).toHaveBeenCalledTimes(1)
   })
 
+  it('실패해도 다음 화면에서 한 번 더 시도한다 — 헤더가 유일한 호출자라 영구히 —로 남는다', async () => {
+    // `loadError`를 지우는 건 `loadWallet` 자신뿐이다. 홈·방 목록만 도는 사용자는
+    // 지갑을 부르는 화면을 안 거치므로 복구 수단이 아예 없어진다.
+    const auth = useAuthStore()
+    await auth.establishSession(member())
+    const wallet = useWalletStore()
+    const spy = vi.spyOn(wallet, 'loadWallet').mockImplementation(async () => {
+      wallet.loadError = 'boom'
+    })
+
+    mountHeader()
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1))
+
+    currentPath.value = '/rooms'
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+  })
+
   it('지갑이 비워지면 다시 받는다 — 재로그인은 isLoggedIn이 안 바뀔 수 있다', async () => {
     // `resetMemberScope()`가 `$reset()`으로 loaded를 내린다. isLoggedIn만 보면
     // 로그아웃을 거치지 않은 재로그인에서 같은 틱에 false→true라 감시가 안 걸린다.
@@ -129,5 +159,36 @@ describe('AppHeader 지갑 칩', () => {
 
     wallet.$reset()
     await vi.waitFor(() => expect(wallet.loaded).toBe(true))
+  })
+
+  it('재로그인 중이면 이전 회원의 응답이 칩에 뜨지 않는다', async () => {
+    // 지갑 조회의 single-flight는 **모듈 변수**라 `$reset()`이 닿지 않는다.
+    // 회원 A의 요청이 떠 있는 채로 B가 로그인하면, 그 프라미스가 재사용되고
+    // A의 잔액이 B의 스토어에 기록된다 — `resetMemberScope`가 막으려던 바로 그 사고다.
+    const auth = useAuthStore()
+    await auth.establishSession(member({ memberId: 1 }))
+    const wallet = useWalletStore()
+
+    let releaseA: (() => void) | null = null
+    vi.spyOn(walletsApi, 'getMyWallets').mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        releaseA = resolve
+      })
+      return {
+        tradeWallet: { balance: 999_999, heldAmount: 0, availableAmount: 999_999 },
+        bettingWallet: { balance: 999, heldAmount: 0, availableAmount: 999 },
+      } as Awaited<ReturnType<typeof walletsApi.getMyWallets>>
+    })
+
+    mountHeader()
+    await vi.waitFor(() => expect(releaseA).not.toBeNull())
+
+    // A의 응답이 도착하기 전에 회원이 바뀐다
+    auth.resetMemberScope()
+    releaseA!()
+    await new Promise((r) => setTimeout(r, 10))
+
+    expect(wallet.loaded).toBe(false)
+    expect(wallet.tradeWallet.availableBalance).toBe(0)
   })
 })
