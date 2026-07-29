@@ -428,7 +428,12 @@ export const useAuthStore = defineStore('auth', {
       this.terms = []
       this.onboardingError = null
       this.termsError = null
-      useWalletStore().$reset()
+      // `$reset()`만으로는 부족하다 — 지갑 조회의 single-flight는 모듈 변수라 상태 초기화가
+      // 닿지 않는다. 떠 있던 이전 회원의 요청이 살아남아 비워 둔 스토어에 남의 잔액을 쓰고,
+      // 그 프라미스가 재사용되기까지 한다(S15P11A704-332). 세대를 먼저 끊는다.
+      const wallet = useWalletStore()
+      wallet.discardInFlight()
+      wallet.$reset()
     },
 
     /**
