@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.media.infrastructure.s3;
 
+import com.ssafy.bidlive.common.config.S3Properties;
 import com.ssafy.bidlive.media.application.port.out.SnapshotStorageException;
 import com.ssafy.bidlive.media.application.port.out.SnapshotStorageGateway;
 import com.ssafy.bidlive.media.domain.LiveSnapshotImage;
