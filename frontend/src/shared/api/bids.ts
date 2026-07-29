@@ -139,6 +139,11 @@ export async function placeBid(
   mockContext?: BidMockContext,
 ): Promise<PlaceBidResponse> {
   if (isMockApi()) {
+    // 컨텍스트 없이 부르면 직전 입찰가·잔액을 모른 채 응답을 만든다 — 매번 첫 입찰로 보이고
+    // 잔액이 지갑과 어긋난다. 조용히 넘기면 시연 도중에야 드러나므로 개발 중에 티를 낸다.
+    if (mockContext === undefined) {
+      console.warn('[api/bids] 목 모드인데 mockContext가 없다 — 직전 입찰가·잔액이 화면과 어긋난다')
+    }
     return mockSubmitBid(
       auctionId,
       request.amount,

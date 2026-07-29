@@ -86,14 +86,34 @@ describe('placeBid — 목 모드', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.spyOn(mockApi, 'isMockApi').mockReturnValue(true)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
   it('http를 타지 않는다', async () => {
     const post = vi.spyOn(http, 'post')
 
-    await placeBid(7, { amount: 30_000 }, 'key-1')
+    await placeBid(7, { amount: 30_000 }, 'key-1', {
+      previousBidAmount: null,
+      availableBalance: 50_000,
+    })
 
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it('컨텍스트가 없어도 잔액이 음수로 내려가지 않는다', async () => {
+    // 지워진 옛 목에는 클램프가 있었다. 지금 유일한 호출부는 컨텍스트를 넘기지만
+    // placeBid는 계약 레이어의 공개 함수라 다음 호출부가 그대로 밟는다.
+    const result = await placeBid(7, { amount: 30_000 }, 'key-1')
+
+    expect(result.availableBalance).toBe(0)
+  })
+
+  it('컨텍스트가 없으면 경고를 남긴다 — 조용히 넘기면 시연에서야 드러난다', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await placeBid(7, { amount: 30_000 }, 'key-1')
+
+    expect(warn).toHaveBeenCalledOnce()
   })
 
   it('직전 입찰가·잔액을 반영한다 — 상향 입찰의 홀드는 차액만 잡힌다', async () => {
@@ -103,8 +123,16 @@ describe('placeBid — 목 모드', () => {
       availableBalance: 90_000,
     })
 
-    expect(result.previousBidAmount).toBe(20_000)
-    expect(result.additionalHoldAmount).toBe(10_000)
-    expect(result.availableBalance).toBe(80_000)
+    // 필드를 하나씩 보지 않고 응답 전체를 고정한다 — 계약 필드가 하나 빠져도
+    // 값 몇 개만 확인하는 테스트는 그대로 통과한다(실제로 `totalHeldAmount`를 놓쳤다).
+    expect(result).toEqual({
+      auctionId: 7,
+      myBidAmount: 30_000,
+      previousBidAmount: 20_000,
+      additionalHoldAmount: 10_000,
+      totalHeldAmount: 30_000,
+      availableBalance: 80_000,
+      submittedAt: expect.any(String),
+    })
   })
 })

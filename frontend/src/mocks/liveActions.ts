@@ -32,7 +32,9 @@ export async function mockSubmitBid(
     previousBidAmount,
     additionalHoldAmount,
     totalHeldAmount: amount,
-    availableBalance: availableBalance - additionalHoldAmount,
+    // 지갑 잔액은 음수가 될 수 없다 — 명세에 없는 상태이고 화면은 그대로 그린다.
+    // 기준 잔액을 모르는 채로 불리면(목 컨텍스트 누락) `0 - amount`가 되므로 여기서 막는다.
+    availableBalance: Math.max(0, availableBalance - additionalHoldAmount),
     submittedAt: new Date().toISOString(),
   }
 }
