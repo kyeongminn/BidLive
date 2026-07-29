@@ -596,3 +596,35 @@ describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', (
     expect(wrapper.text()).toContain('먼저 인사를 건네보세요')
   })
 })
+
+// 실패 표식 강화 (S15P11A704-424). 이전 표식은 text-dim 10px 인라인이라 "주의를 끈다"는 주석 의도와
+// 실제 렌더가 어긋났다 — 빠르게 흐르는 라이브 채팅에서 내 메시지가 안 나갔다는 걸 놓친다.
+describe('ChatPanel — 전송 실패 표식 강화 (S15P11A704-424)', () => {
+  const failedMarker = (wrapper: VueWrapper) =>
+    wrapper.findAll('[role="status"]').find((el) => el.text().includes('전송 실패'))
+
+  it('실패 표식에 경고 아이콘이 붙는다 — 색 없이 대비를 만든다(레드=기능색 배제)', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true }]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const marker = failedMarker(wrapper)
+    if (!marker) throw new Error('전송 실패 표식을 찾지 못함')
+    expect(marker.find('svg').exists()).toBe(true)
+  })
+
+  it('실패 행 자체에 좌측 표시가 붙는다 — 인라인 문구만으로는 스캔이 안 된다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true }, msg('ok')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-chat-row]')
+    // 클래스 이름 자체가 아니라 "실패 행만 좌측 보더를 갖는다"는 대비를 본다
+    expect(rows[0].classes().some((c) => c.startsWith('border-l'))).toBe(true)
+    expect(rows[1].classes().some((c) => c.startsWith('border-l'))).toBe(false)
+  })
+})

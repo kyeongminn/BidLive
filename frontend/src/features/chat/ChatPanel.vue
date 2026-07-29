@@ -408,6 +408,9 @@ function onEnterKey(e: KeyboardEvent) {
           :class="[
             highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
             m.pending ? 'opacity-60' : '',
+            // 실패 행은 좌측 보더로 행 자체를 표시한다(S15P11A704-424) — 인라인 문구만으로는 빠르게 흐르는
+            // 라이브 채팅에서 내 메시지가 안 나갔다는 걸 놓친다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
+            m.failed ? 'border-faint border-l-2 pl-2' : '',
           ]"
         >
           <span
@@ -428,8 +431,28 @@ function onEnterKey(e: KeyboardEvent) {
           >
           <!-- 전송 실패(S15P11A704-383·400) — 대기 큐 상한 초과로 폐기됨. 재입력 신호라 흐리게 안 하고
              중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1). 재시도(같은 clientMessageId, 멱등)·닫기 경로 -->
-          <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[10px]">
-            <span class="text-dim font-medium" role="status">· 전송 실패</span>
+          <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[11.5px]">
+            <!-- 표식을 키우고(10 → 11.5px) 굵게, 아이콘을 붙였다(S15P11A704-424). 이전엔 text-dim 10px라
+                 "주의를 끈다"는 의도와 실제 렌더가 어긋났다. 색이 아니라 크기·굵기·아이콘으로 대비를 만든다. -->
+            <span class="text-ink inline-flex items-center gap-1 font-semibold" role="status">
+              <svg
+                class="h-3 w-3 flex-none"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+                />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+              </svg>
+              전송 실패
+            </span>
             <button
               type="button"
               class="text-ink disabled:text-faint font-semibold underline underline-offset-2 hover:no-underline disabled:no-underline"

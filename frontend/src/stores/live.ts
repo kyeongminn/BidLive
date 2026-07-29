@@ -153,6 +153,54 @@ let stopMockFeed: (() => void) | null = null
 // 목 모드 전용 — 내 입찰을 집계에 즉시 반영하는 진입점(bumpMyBid). 실 모드는 서버 BID_ACCEPTED가 담당해 null.
 let bumpMockBid: (() => void) | null = null
 
+/**
+ * 낙관 행 전송 타임아웃 (S15P11A704-424).
+ *
+ * pending은 **서버 에코 승격**이나 **큐 폐기 신호**(markChatFailed)로만 풀린다. 그래서 둘 다 오지 않는 경우
+ * — 순단으로 SEND가 새거나 에코만 유실되면 — 「전송 중…」이 영구히 남고, pending은 capChat 보호 행이라
+ * 트림도 안 되며 재시도·닫기(400)는 failed 행만 대상이라 그 경로로도 못 들어간다. 클라이언트 타임아웃이
+ * 없던 것이 원인이다.
+ *
+ * 값은 STOMP heartbeat(10초)와 같은 자릿수로 둔다. 정상 왕복은 1초 안이라 오탐이 아니고, 재연결 큐가
+ * 이보다 늦게 flush돼 뒤늦게 성공하면 **에코가 failed 행을 확정 행으로 통째 교체해 스스로 바로잡는다**
+ * (handlers.handleChatMessage는 병합이 아니라 교체다) — 잠깐 「전송 실패」가 보였다 확정되는 것은
+ * 영구 대기보다 낫다고 보고 수용한다.
+ */
+export const CHAT_SEND_TIMEOUT_MS = 10_000
+
+/** clientMessageId → 대기 타이머. 승격·폐기·퇴장에서 정리한다. */
+const sendTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+function clearChatSendTimer(clientMessageId: string): void {
+  const t = sendTimers.get(clientMessageId)
+  if (t === undefined) return
+  clearTimeout(t)
+  sendTimers.delete(clientMessageId)
+}
+
+/**
+ * 전송 타임아웃을 걸어 pending 행을 failed로 승격시킨다.
+ *
+ * 스토어 액션이 아니라 모듈 함수인 이유: `stores/live.ts`의 state·action 시그니처는 FE1·FE2 합의 사항이라
+ * (AGENTS.md 규칙 4) 내부 사정으로 액션을 늘리지 않는다. 호출부가 이 파일 안뿐이다.
+ */
+function armChatSendTimeout(
+  store: { chat: ChatMessage[]; markChatFailed: (clientMessageId: string) => void },
+  clientMessageId: string,
+): void {
+  clearChatSendTimer(clientMessageId)
+  sendTimers.set(
+    clientMessageId,
+    setTimeout(() => {
+      sendTimers.delete(clientMessageId)
+      // **아직 pending인 행만** 승격한다. 서버 에코는 clientMessageId를 유지한 채 행을 교체하므로,
+      // 가드 없이 markChatFailed를 부르면 이미 전송된 확정 메시지를 「전송 실패」로 만든다.
+      const row = store.chat.find((m) => m.clientMessageId === clientMessageId)
+      if (row?.pending === true) store.markChatFailed(clientMessageId)
+    }, CHAT_SEND_TIMEOUT_MS),
+  )
+}
+
 // 낙관적 렌더용 임시 id — 서버 messageId(ULID 문자열)와 겹치지 않게 `opt-` 프리픽스 문자열로 발급한다(S15P11A704-416).
 // 서버 브로드캐스트 에코가 오면 handlers.handleChatMessage가 이 행을 서버 값으로 교체(승격)한다.
 let optimisticIdSeq = 0
@@ -304,6 +352,10 @@ export const useLiveStore = defineStore('live', {
     async disconnect(): Promise<void> {
       chatPublish = null
       bumpMockBid = null
+      // 대기 타이머 전량 정리 (S15P11A704-424) — 방을 나간 뒤 뒤늦게 도는 타이머를 남기지 않는다.
+      // 남아도 pending 가드에 걸려 오작동은 없지만, 정리 지점이 있는데 미루지 않는다.
+      sendTimers.forEach((t) => clearTimeout(t))
+      sendTimers.clear()
       if (isMockApi()) {
         // 목 모드 — 목 번들 순수성 유지를 위해 liveSocket을 import하지 않는다(리뷰 2)
         stopMockFeed?.()
@@ -355,6 +407,8 @@ export const useLiveStore = defineStore('live', {
       ])
       // 실 STOMP 연결 중이면 SEND(연결 시 주입됨). 미연결(목 모드)이면 무동작 — 위 낙관 반영만 남는다.
       chatPublish?.(payload)
+      // 목 모드는 pending을 세우지 않으므로 타이머도 걸지 않는다(승격시킬 대상이 없다).
+      if (chatPublish !== null) armChatSendTimeout(this, payload.clientMessageId)
     },
 
     /**
@@ -363,6 +417,8 @@ export const useLiveStore = defineStore('live', {
      * 이미 상한(CHAT_KEEP) 밖으로 밀려 없으면 조용히 무시한다.
      */
     markChatFailed(clientMessageId: string): void {
+      // 이미 failed로 갈 행이라 대기 타이머는 쓸모가 없다(S15P11A704-424).
+      clearChatSendTimer(clientMessageId)
       const idx = this.chat.findIndex((m) => m.clientMessageId === clientMessageId)
       if (idx === -1) return
       const next = [...this.chat]
@@ -392,9 +448,18 @@ export const useLiveStore = defineStore('live', {
       next[idx] = { ...row, failed: false, pending: chatPublish !== null }
       this.chat = next
       chatPublish?.(payload)
+      // 재시도도 pending으로 돌아가므로 같은 타임아웃을 다시 건다 — 없으면 재시도만 영구 대기에 빠진다(424).
+      if (chatPublish !== null) armChatSendTimeout(this, clientMessageId)
     },
 
-    /** 전송 실패 행 닫기 (S15P11A704-400) — 사용자가 재시도 대신 지운다. 실패 행만 대상(확정 메시지는 안 건드림). */
+    /**
+     * 전송 실패 행 닫기 (S15P11A704-400) — 사용자가 재시도 대신 지운다. 실패 행만 대상(확정 메시지는 안 건드림).
+     *
+     * 대기 타이머(424)를 여기서 정리하지 않는 이유: 이 액션은 failed 행만 지우고, failed가 되는 두 경로가
+     * 이미 타이머를 없앤다 — 큐 폐기 신호는 markChatFailed가 clearChatSendTimer를 부르고, 타임아웃 자신은
+     * 발화 시 맵에서 스스로 지운다. 즉 "failed인데 타이머가 살아 있는" 상태가 없다.
+     * (정리 코드를 넣어 뒀다가 변형 테스트로 도달 불가를 확인해 걷어냈다.)
+     */
     dismissChatFailed(clientMessageId: string): void {
       this.chat = this.chat.filter((m) => !(m.clientMessageId === clientMessageId && m.failed))
     },
