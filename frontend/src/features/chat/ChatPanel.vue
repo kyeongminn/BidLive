@@ -3,7 +3,7 @@
 //
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
@@ -80,39 +80,40 @@ const lockText = computed(() => {
   return '🔒 채팅이 일시 제한되었어요. 잠시 후 다시 시도해 주세요.'
 })
 
+// 빈 목록 문구 (S15P11A704-428) — 잠긴 방에서 "먼저 인사를 건네보세요"를 권하면 바로 아래 입력창이
+// LockNote로 막힌 것과 모순된다. 사실("아직 채팅이 없어요")은 같고 권유만 보낼 수 있을 때 붙인다.
+// 잠금 사유는 여기서 다시 안내하지 않는다 — LockNote가 바로 아래에서 이미 말한다(중복 방지).
+const emptyText = computed(() =>
+  locked.value ? '아직 채팅이 없어요' : '아직 채팅이 없어요 — 먼저 인사를 건네보세요',
+)
+
 const draft = ref('')
 const asQuestion = ref(false)
 
-// AI-05 개인 검열 경고(MODERATION_WARNING) — 발신자에게만 일시 배너로 띄우고 몇 초 뒤 사라진다.
-// 스토어의 moderationWarning.id가 바뀔 때마다(같은 사유 반복 포함) 다시 띄운다. 입력 잠금은 CHAT_MUTED(locked) 담당.
-const WARNING_VISIBLE_MS = 6000
+// AI-05 개인 검열 경고(MODERATION_WARNING) — 발신자에게만 보이는 안내. 입력 잠금은 CHAT_MUTED(locked) 담당.
+// 스토어의 moderationWarning.id가 바뀔 때마다(같은 사유 반복 포함) 다시 띄운다.
+//
+// **자동으로 사라지지 않는다(S15P11A704-428).** 6초 자동 소멸 + 한 줄 말줄임이던 동안엔 사유가 길면 읽기 전에
+// 사라지고 다시 불러올 방법이 없었다 — 이유를 모른 채 같은 이유로 재차 경고·뮤트를 받게 된다. 이 안내의 목적이
+// "왜 걸렸는지"를 전달하는 것이므로 사용자가 닫을 때까지 남긴다(그래서 타이머가 없다).
 const warningText = ref<string | null>(null)
-let warningTimer: ReturnType<typeof setTimeout> | null = null
 watch(
   () => live.moderationWarning,
   (w) => {
     if (!w) {
-      // 스토어에서 경고가 지워지면($reset·방 재입장) 떠 있던 토스트도 즉시 내린다(리뷰 3).
+      // 스토어에서 경고가 지워지면($reset·방 재입장) 떠 있던 안내도 즉시 내린다(리뷰 3).
       warningText.value = null
-      if (warningTimer !== null) {
-        clearTimeout(warningTimer)
-        warningTimer = null
-      }
       return
     }
     // 최종 명세(414): message가 사용자 표시 문구다 → 그대로 띄운다. reason은 공개 enum(서버 코드)이라
     // 사용자에게 노출하지 않고 콘솔로만 남긴다(356 해소). message가 비어 오면 안전한 폴백 문구로 대체한다.
     if (w.reason) console.warn('[chat] MODERATION_WARNING reason:', w.reason)
     warningText.value = w.message || '부적절한 내용으로 검열 경고를 받았어요'
-    if (warningTimer !== null) clearTimeout(warningTimer)
-    warningTimer = setTimeout(() => {
-      warningText.value = null
-    }, WARNING_VISIBLE_MS)
   },
 )
-onUnmounted(() => {
-  if (warningTimer !== null) clearTimeout(warningTimer)
-})
+function dismissWarning() {
+  warningText.value = null
+}
 
 // 검열 표시 정책 (CHAT-03, 최종 명세 정합 S15P11A704-413).
 // 구 per-message moderationStatus(FLAGGED/BLOCKED) 모델은 폐기됐다. 최종 명세는:
@@ -290,20 +291,23 @@ function onEnterKey(e: KeyboardEvent) {
       {{ title }}
     </div>
 
-    <!-- AI-05 개인 검열 경고 토스트 — 발신자에게만, 몇 초 뒤 사라짐. 레드=기능색이라 중립 다크 pill 사용(규칙 1) -->
+    <!-- AI-05 개인 검열 경고 — 발신자에게만. 닫을 때까지 남는다(S15P11A704-428): 이유를 읽는 것이 목적이라
+         자동 소멸·말줄임을 걷어냈다. 여러 줄로 늘어나므로 rounded-full 대신 각을 죽인 박스이고, 아이콘은
+         첫 줄에 맞춘다(items-start). 레드=라이브·입찰 기능색이라 중립 다크 톤(규칙 1). -->
     <div
       v-if="warningText"
-      class="text-on-dark bg-ink/90 absolute top-14 left-1/2 z-[2] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-full px-3.5 py-2 text-[12px] shadow-lg backdrop-blur-md"
+      class="text-on-dark bg-ink/90 absolute top-14 left-1/2 z-[2] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-start gap-2 rounded-[12px] px-3.5 py-2 text-[12px] shadow-lg backdrop-blur-md"
       role="alert"
     >
       <svg
-        class="h-3.5 w-3.5 flex-none"
+        class="mt-[3px] h-3.5 w-3.5 flex-none"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
         stroke-width="2"
         stroke-linecap="round"
         stroke-linejoin="round"
+        aria-hidden="true"
       >
         <path
           d="M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
@@ -311,7 +315,26 @@ function onEnterKey(e: KeyboardEvent) {
         <path d="M12 9v4" />
         <path d="M12 17h.01" />
       </svg>
-      <span class="truncate">{{ warningText }}</span>
+      <span class="min-w-0 flex-1 leading-relaxed">{{ warningText }}</span>
+      <button
+        type="button"
+        class="text-on-dark-dim hover:text-on-dark -mr-1 flex-none rounded p-0.5 transition-colors motion-reduce:transition-none"
+        aria-label="검열 경고 닫기"
+        @click="dismissWarning"
+      >
+        <svg
+          class="h-3.5 w-3.5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
     </div>
 
     <!-- 정적 안내(대기방 문맥 등) — 서버 공지(pinnedNotice)와 별개. 디자인 원본 `.notice`는 레드 틴트 -->
@@ -372,7 +395,7 @@ function onEnterKey(e: KeyboardEvent) {
           이전 메시지가 많아 여기까지만 불러왔어요
         </p>
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
-          아직 채팅이 없어요 — 먼저 인사를 건네보세요
+          {{ emptyText }}
         </p>
         <div
           v-for="m in messages"
