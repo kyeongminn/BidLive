@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ssafy.bidlive.auction.application.AuctionOwnershipReader;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -25,9 +26,10 @@ import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfi
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.socket.messaging.SessionSubscribeEvent;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -67,6 +69,9 @@ class UserWebSocketErrorIntegrationTest {
 
 	@Autowired
 	private TestStompClient.SubscriptionCollector subscriptionCollector;
+
+	@MockitoBean
+	private AuctionOwnershipReader auctionOwnershipReader;
 
 	@Test
 	void sendsErrorOnlyToOriginatingSessionAndKeepsConnectionOpen() throws Exception {
