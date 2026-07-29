@@ -40,9 +40,13 @@ vi.mock('openvidu-browser', () => ({
   },
 }))
 
-// live 전용 컨트롤의 노출 여부 — status가 live/mock/재연결+프레임일 때만(canToggle) 뜨는 전체화면 버튼을 본다.
+// live 전용 컨트롤의 노출 여부 — status가 live/mock/재연결+프레임일 때만(canShowControls) 뜨는 전체화면 버튼을 본다.
 // 463 전까지는 저대역폭 토글의 [aria-pressed]가 이 프록시였다. 그 버튼이 사라져 같은 조건을 쓰는 것으로 옮겼다
 // (jsdom엔 Fullscreen API가 없어 아래 setFullscreenEnabled(true)가 기본값이므로 항상 렌더된다).
+//
+// ⚠️ 이 프록시의 조건은 canShowControls보다 하나 넓다 — showFullscreenButton = canShowControls && fullscreenAvailable다.
+// 전체화면 버튼의 노출을 건드리는 변경(464의 우하단 이동 등)은 아래 「지금 live인가」 단정 4개의 의미를 조용히
+// 바꾼다. 그런 변경을 할 때 이 줄을 먼저 읽고, 필요하면 프록시를 다른 live 전용 요소로 옮긴다(!178 리뷰).
 const liveControl = (w: ReturnType<typeof mount>) => w.find('[aria-label="전체화면"]')
 
 // <video>의 playing 이벤트 발화 — 실 모드에서 status='live'는 실제 재생 시작 뒤에만 서므로(S15P11A704-421),
@@ -248,6 +252,18 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true) // 플레이스홀더 확대는 가능
+  })
+
+  it('보일 컨트롤이 하나도 없으면 클러스터 래퍼도 렌더하지 않는다 (!178 리뷰 nit 3)', async () => {
+    // iPhone 목 모드 — canShowControls는 true(status='mock')지만 자식 둘의 조건은 모두 false다:
+    // 전체화면은 표준·webkit 둘 다 없고, 오디오는 hasStream=false다. 래퍼가 자기 조건을 따로 갖고 있으면
+    // 자식 없는 빈 div가 남는다. 464에서 이 클러스터에 배경·히트영역을 얹으면 눈에 보이는 결함이 된다.
+    setFullscreenEnabled(false)
+    h.isMock.value = true
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-live-controls]').exists()).toBe(false)
   })
 })
 

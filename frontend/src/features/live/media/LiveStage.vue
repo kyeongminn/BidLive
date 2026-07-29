@@ -55,12 +55,13 @@ let disposed = false
 const muted = ref(true)
 
 // 컨트롤은 볼 게 있을 때만 노출한다 — 실 라이브(프레임 유지 재연결 포함) 또는 목 데모(플레이스홀더 전환).
+// 463까지 canToggle이던 이름이다 — 그 "토글"이 사라져 이름값을 못 하게 됐다(!178 리뷰 nit 2).
 //
 // ⚠️ LIVE-04 저대역폭 수동 대응(「영상 끄기 · 소리만」, S15P11A704-378)은 제거됐다(S15P11A704-463).
 // 자동 감지(networkQualityLevelChanged)는 CE 미지원으로 이미 없었으므로(S15P11A704-359), 이제 대역폭 대응은
 // **서버·SFU 자동 조절에만** 의존한다. 그것이 실제로 켜져 있는지는 S15P11A704-466에서 확인 중이다 —
 // 답이 "안 된다"면 378을 근거로 되살려야 한다.
-const canToggle = computed(
+const canShowControls = computed(
   () =>
     status.value === 'live' ||
     status.value === 'mock' ||
@@ -125,6 +126,11 @@ function syncWebkitFullscreenSupport(): void {
 const fullscreenAvailable = computed(
   () => canFullscreen || (canWebkitFullscreen.value && hasStream.value),
 )
+// 래퍼와 버튼이 같은 조건을 봐야 한다 — 둘을 따로 쓰면 자식 없는 빈 클러스터가 남는다(!178 리뷰 nit 3).
+// iPhone 목 모드가 그 경우다: canShowControls는 true인데 fullscreenAvailable(표준·webkit 둘 다 false)과
+// canControlAudio(hasStream=false)가 모두 false다. 지금은 배경이 없어 안 보이지만 464에서 hover 클러스터에
+// 배경·히트영역을 얹으면 눈에 띈다.
+const showFullscreenButton = computed(() => canShowControls.value && fullscreenAvailable.value)
 
 async function toggleFullscreen(): Promise<void> {
   try {
@@ -337,8 +343,7 @@ onUnmounted(() => {
       <span class="truncate">네트워크가 불안정해요 — 재연결 중…</span>
     </div>
 
-    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5).
- -->
+    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5). -->
     <div
       v-if="status !== 'live' && !(status === 'reconnecting' && hasStream)"
       class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
@@ -376,7 +381,8 @@ onUnmounted(() => {
          고친 것과 같은 모양이 위쪽에서 재현된다(!136 리뷰 3). 위 재연결 배지가 같은 이유로 이미 top-16을 쓴다.
          가로로 늘리지 않고 세로로 쌓는 것도 그 폭 경쟁을 만들지 않기 위해서다. -->
     <div
-      v-if="canToggle || canControlAudio"
+      v-if="canControlAudio || showFullscreenButton"
+      data-live-controls
       class="absolute top-16 right-4 z-[5] flex flex-col items-end gap-2"
     >
       <div class="flex items-center gap-2">
@@ -415,7 +421,7 @@ onUnmounted(() => {
         <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
              상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
         <button
-          v-if="canToggle && fullscreenAvailable"
+          v-if="showFullscreenButton"
           type="button"
           class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors motion-reduce:transition-none"
           :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
