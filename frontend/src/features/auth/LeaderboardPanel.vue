@@ -9,6 +9,7 @@ import { computed, onMounted, ref } from 'vue'
 import { toApiError } from '@/shared/api/errors'
 import { getDailyLeaderboard, type LeaderboardEntry } from '@/shared/api/predictions'
 import { formatPoint } from '@/shared/lib/point'
+import { formatPayoutRate, rankMark } from '@/shared/lib/leaderboard'
 
 const items = ref<LeaderboardEntry[]>([])
 const myRank = ref<LeaderboardEntry | null>(null)
@@ -17,12 +18,8 @@ const loadError = ref<string | null>(null)
 
 const isEmpty = computed(() => items.value.length === 0)
 
-/** 1~3위는 메달로 (와이어프레임 티커와 같은 표기) */
-const MEDALS = ['🥇', '🥈', '🥉']
-const rankMark = (rank: number) => MEDALS[rank - 1] ?? `${rank}위`
-
-/** 이미 100을 곱해 온 값이라 그대로 붙인다 */
-const ratePercent = (rate: number) => `${Math.round(rate)}%`
+// 순위 표기·수익률 서식은 홈 티커와 **같은 규칙**이라 `shared/lib/leaderboard`에 둔다.
+// 각자 들고 있으면 한쪽만 고쳐도 아무도 모른다 (S15P11A704-76).
 
 onMounted(async () => {
   try {
@@ -69,7 +66,7 @@ onMounted(async () => {
           </p>
         </div>
         <span class="text-slate flex-none text-[15px] font-bold tabular-nums">
-          {{ ratePercent(myRank.payoutRate) }}
+          {{ formatPayoutRate(myRank.payoutRate) }}
         </span>
       </div>
 
@@ -91,7 +88,7 @@ onMounted(async () => {
             </p>
           </div>
           <span class="text-success flex-none text-[14px] font-bold tabular-nums">
-            {{ ratePercent(entry.payoutRate) }}
+            {{ formatPayoutRate(entry.payoutRate) }}
           </span>
         </li>
       </ol>
