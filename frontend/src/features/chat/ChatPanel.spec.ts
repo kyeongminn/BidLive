@@ -1,8 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { ref } from 'vue'
 import { CHAT_OLDER_MAX, useLiveStore, type ChatMessage } from '@/stores/live'
+import { useAuthStore, type MemberProfile } from '@/stores/auth'
 import ChatPanel from './ChatPanel.vue'
+
+// ChatPanel이 setup에서 useRoute()를 부른다 — 비로그인 잠금의 로그인 링크가 복귀 경로를 실어 보내기 때문이다
+// (S15P11A704-430). 라우터 없이 부르면 undefined라 AppHeader.spec과 같은 방식으로 최소 스텁만 준다.
+const currentPath = ref('/rooms/1/live')
+vi.mock('vue-router', async () => {
+  const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
+  return {
+    ...actual,
+    useRoute: () => ({
+      get fullPath() {
+        return currentPath.value
+      },
+    }),
+  }
+})
+
+const RouterLinkStub = { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' }
+
+function member(): MemberProfile {
+  return { id: 25, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null }
+}
 
 // older 보관 상한(406) 검증용 — 상한만큼의 older 행 배열.
 const olderRowsAtCap = (): ChatMessage[] =>
@@ -104,8 +127,14 @@ async function mountAndTrim(supported: boolean, scrollTop: number) {
   return geo
 }
 
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  // 기본 픽스처는 로그인 상태다 — 채팅의 정상 시나리오이고, 비로그인은 전송 자체가 잠긴다(S15P11A704-430).
+  // 이걸 빼면 입력창을 만지는 모든 테스트가 잠금 안내만 보게 된다.
+  useAuthStore().user = member()
+})
 afterEach(() => {
+  currentPath.value = '/rooms/1/live'
   restoreOffsets?.()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -387,5 +416,84 @@ describe('ChatPanel — Enter 전송 · IME 조합 가드 (S15P11A704-420)', () 
 
     expect(send).not.toHaveBeenCalled() // 미완성 문장 전송 방지
     expect(evt.defaultPrevented).toBe(false) // 조합 확정을 막지 않는다(이 수정의 절반)
+  })
+})
+
+// 비로그인 시청자의 채팅 전송 (S15P11A704-430).
+// 이전에는 locked가 로그인 여부를 보지 않아 입력창이 그대로 열려 있었고, sendChat이 닉네임 null로 낙관 행을
+// 올린 뒤 실 서버(WS 인증 필요)가 거절했다 — 사용자는 왜 안 되는지도, 어디로 가야 하는지도 알 수 없었다.
+describe('ChatPanel — 비로그인 채팅 안내 (S15P11A704-430)', () => {
+  const mountAnonymous = (props: Record<string, unknown> = {}) => {
+    useAuthStore().user = null
+    return mount(ChatPanel, {
+      props: { roomId: 1, ...props },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+  }
+
+  it('비로그인이면 입력창을 잠그고 로그인 안내를 띄운다 — 열람은 계속 허용', async () => {
+    const live = useLiveStore()
+    live.chat = [msg('a')]
+    const wrapper = mountAnonymous()
+    await flushPromises()
+
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.text()).toContain('로그인하면 채팅에 참여할 수 있어요')
+    // 구경 허용 정책 — 라이브 진입 자체는 막지 않으므로 메시지는 계속 보여야 한다
+    expect(wrapper.text()).toContain('a')
+  })
+
+  it('로그인 링크가 지금 화면을 복귀 지점으로 실어 보낸다', async () => {
+    currentPath.value = '/rooms/7/live'
+    const wrapper = mountAnonymous()
+    await flushPromises()
+
+    const link = wrapper.getComponent({ name: 'RouterLink' })
+    expect(link.props('to')).toEqual({ name: 'login', query: { redirect: '/rooms/7/live' } })
+  })
+
+  it('비로그인 Enter는 전송되지 않는다 — 닉네임 null 낙관 행이 올라가지 않아야 한다', async () => {
+    const live = useLiveStore()
+    const send = vi.spyOn(live, 'sendChat').mockImplementation(() => {})
+    const wrapper = mountAnonymous()
+    await flushPromises()
+
+    // 입력창 자체가 없으므로 Enter를 칠 대상도 없다 — 그게 이 잠금의 요점이다
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('컨테이너가 잠근 방이면 로그인을 권하지 않는다 — 로그인으로 풀리지 않을 수 있다', async () => {
+    const wrapper = mountAnonymous({ disabled: true })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('종료된 방송이라 채팅을 보낼 수 없어요')
+    expect(wrapper.text()).not.toContain('로그인하면')
+    expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
+  })
+
+  // 컨테이너가 사유를 직접 지정하는 경로(대기방의 !permissions.chat)도 같은 우선순위를 탄다.
+  // 이 값이 터미널 사유라는 보장은 컨테이너 몫이라는 계약을 여기서 고정한다 — 그 전제가 바뀌면
+  // 사유를 구분해 넘기도록 계약을 넓혀야 하고, 그때 이 테스트가 먼저 걸린다(!140 리뷰 1).
+  it('컨테이너가 사유 문구를 지정하면 그것만 보여준다 — 로그인 유도로 덮지 않는다', async () => {
+    const wrapper = mountAnonymous({
+      disabled: true,
+      disabledText: '🔒 이 방에서는 채팅이 제한됐어요',
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('이 방에서는 채팅이 제한됐어요')
+    expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
+  })
+
+  it('로그인 상태에선 잠금도 링크도 없다', async () => {
+    const wrapper = mount(ChatPanel, {
+      props: { roomId: 1 },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('textarea').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
   })
 })
