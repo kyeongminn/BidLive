@@ -7,26 +7,61 @@
 // hover 정지는 장식이 아니다: 흐르는 텍스트가 클릭 목표라 멈추지 않으면 누를 수가 없다.
 // (원본도 같은 이유로 주석을 달아 뒀다.)
 //
-// ⚠️ 진행 중 베팅은 들어오지 않는다 — 정산된 것만 집계한다(규칙 7, `mocks/homeFeed.ts` 참조).
-import { mockLeaders, rankLabel } from '@/mocks/homeFeed'
+// ⚠️ 진행 중 베팅은 들어오지 않는다 — **정산된 것만** 집계한다. 진행 중 베팅을 넣으면
+// 예측이 새어나가 herding 방지 원칙이 깨진다(AGENTS.md 규칙 7). 그 필터는 서버 몫이고,
+// 순위·수익률도 서버가 끝낸 계산이라 화면은 정렬도 재계산도 하지 않는다.
+import { onMounted, ref } from 'vue'
+import { getDailyLeaderboard, type LeaderboardEntry } from '@/shared/api/predictions'
+import { formatPayoutRate, rankMark } from '@/shared/lib/leaderboard'
+
+/** 명세 비고: 홈은 `size=10`, 마이페이지는 커서 페이지(기본 20) */
+const HOME_SIZE = 10
+
+const entries = ref<LeaderboardEntry[]>([])
+const pending = ref(true)
+
+onMounted(async () => {
+  try {
+    const response = await getDailyLeaderboard({ size: HOME_SIZE })
+    entries.value = response.items
+  } catch {
+    // 티커는 홈의 곁다리다. 실패를 화면에 띄우는 대신 조용히 접는다 —
+    // 여기서 오류 배너를 그리면 정작 중요한 라이브 목록 위에 얹힌다.
+    entries.value = []
+  } finally {
+    pending.value = false
+  }
+})
 </script>
 
 <template>
   <!--
-    클릭하면 마이페이지로. 원본은 리더보드 탭까지 열지만 `/me`에 그 탭이 아직 없어
-    마이페이지 진입까지만 한다 (탭은 Phase 5 범위).
+    조회 전에는 **자리를 비우지 않는다** — 나중에 나타나면 아래 목록이 통째로 밀린다.
+    받아 보니 비었거나(그날 정산된 예측이 없다) 실패했으면 그때는 통째로 접는다.
+    빈 알약만 남기면 고장난 것처럼 보이고, 티커는 없어도 되는 요소다.
   -->
+  <div
+    v-if="pending"
+    class="border-line bg-surface text-faint rounded-full border py-[9px] text-center text-[12.5px]"
+  >
+    오늘의 예측 순위를 불러오는 중이에요
+  </div>
+
+  <!-- 클릭하면 마이페이지 리더보드 탭으로 (탭은 S15P11A704-336에서 생겼다) -->
   <RouterLink
-    :to="{ name: 'my-page' }"
+    v-else-if="entries.length > 0"
+    :to="{ name: 'my-page', query: { tab: 'board' } }"
     class="ticker border-line bg-surface relative block overflow-hidden rounded-full border py-[9px]"
     title="오늘 낙찰가 예측 수익률 순위 · 눌러서 전체 보기"
   >
     <div class="tk-track flex w-max">
       <div v-for="half in 2" :key="half" class="tk-half" :aria-hidden="half === 2 || undefined">
-        <span v-for="(leader, index) in mockLeaders" :key="leader.name" class="tk-rank">
-          <span class="text-[13px]">{{ rankLabel(index) }}</span>
-          <b class="text-ink font-semibold">{{ leader.name }}</b>
-          <span class="text-terra font-bold tabular-nums">+{{ leader.rate }}%</span>
+        <span v-for="entry in entries" :key="entry.rank" class="tk-rank">
+          <span class="text-[13px]">{{ rankMark(entry.rank) }}</span>
+          <b class="text-ink font-semibold">{{ entry.nickname }}</b>
+          <span class="text-terra font-bold tabular-nums">
+            {{ formatPayoutRate(entry.payoutRate, { withSign: true }) }}
+          </span>
         </span>
       </div>
     </div>
