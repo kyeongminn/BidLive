@@ -173,9 +173,13 @@ let chatPublish: ((payload: ChatSendPayload) => void) | null = null
  * ⚠️ 이 가드가 서는 전제는 **떠나는 쪽이 먼저 번호를 받는다**는 것이다. Vue는 컴포넌트를 갈아 끼울 때
  * 이전 것을 unmount한 뒤 새 것을 mount하고, 두 훅 모두 post-flush 큐에 그 순서로 들어간다 — 그래서
  * `onUnmounted`의 `disconnect()`가 `onMounted`의 `connect()`보다 **먼저 호출**된다. 늦는 것은 호출이 아니라
- * await 뒤의 꼬리이고, 그 꼬리를 막는 것이 이 번호다. 만약 반대 순서로 부르는 호출부가 생기면
- * (예: 다음 화면을 먼저 연결하고 이전 화면을 나중에 정리) 번호만으로는 못 막는다 — 그때는 호출부가
- * 자기 연결을 식별할 수단이 필요하다.
+ * await 뒤의 꼬리이고, 그 꼬리를 막는 것이 이 번호다.
+ *
+ * 만약 반대 순서로 부르는 호출부가 생기면(다음 화면을 먼저 연결하고 이전 화면을 나중에 정리)
+ * **번호만으로는 못 막는다.** 이 가드는 await **뒤**만 지키는데, `disconnect()`의 앞부분은 동기라
+ * `chatPublish = null`이 그대로 실행돼 **다음 화면의 전송 함수를 지운다.** 증상은 "채팅이 안 나감"이고,
+ * 소켓은 멀쩡히 붙어 있어서 원인을 찾기 어렵다. 지금은 그 순서로 부르는 곳이 없다.
+ * 생기면 번호가 아니라 호출부가 자기 연결을 식별할 수단이 필요하다.
  */
 let connectionGeneration = 0
 
@@ -397,6 +401,9 @@ export const useLiveStore = defineStore('live', {
       sendTimers.clear()
       if (isMockApi()) {
         // 목 모드 — 목 번들 순수성 유지를 위해 liveSocket을 import하지 않는다(리뷰 2)
+        // 여기에 세대 가드가 없는 것은 **await가 없어 꼬리가 생기지 않기** 때문이다.
+        // ⚠️ 이 분기에 await를 추가하게 되면(예: 목 모듈 동적 import) `connect()`의 목 분기처럼
+        //    가드도 같이 넣어야 한다. 안 넣으면 가드가 조용히 사라진다.
         stopMockFeed?.()
         stopMockFeed = null
       } else {
