@@ -191,7 +191,6 @@ export async function chargeTradePoint(
  * 홀드 금액은 대상이 아니라 `amount <= availableAmount`여야 한다.
  * 보낼 계좌는 이 API가 아니라 MEM-03 `settlement-account`가 들고 있다 — 둘을 한 화면이 함께 쓴다.
  *
- * ⚠️ **아직 호출부가 없다** — 출금 화면은 스토어 목(`withdrawTradePoint`)으로 차감한다 (S15P11A704-391).
  */
 export async function refundTradePoint(
   amount: number,
