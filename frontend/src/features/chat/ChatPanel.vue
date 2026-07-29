@@ -56,12 +56,13 @@ const atOlderCap = computed(() => live.atOlderChatCap)
 //    **그게 터미널 사유라는 보장은 컨테이너에 있다.** 지금은 도달 경로가 없다 — 라이브는 이 prop을 안 넘기고,
 //    대기방은 실 모드에서 비로그인 join이 401로 error phase가 되어 패널 자체가 안 그려진다. 그 전제가 깨지면
 //    (예: 비로그인 join이 성공하며 chat:false를 주면) 사유를 컨테이너가 구분해 넘기게 계약을 넓혀야 한다.
-//  - 비로그인이 뮤트보다 앞인 이유: 뮤트는 개인 큐(/user/queue/moderation, AI-05)로 오는 값이라
-//    비로그인 상태에서는 설 수 없다. 혹시 남아 있어도 지금 할 수 있는 행동을 먼저 안내한다.
-type LockReason = 'disabled-by-container' | 'anonymous' | 'muted'
+//
+// ⚠️ 비로그인은 여기 없다(S15P11A704-461). 430에서는 잠금 사유였는데, 그러면 입력창이 통째로 사라져
+// 패널이 "채팅이 안 되는 방"으로 보이고 참여 의사가 생기기 전에 차단한다. 지금은 입력부를 열어 두고
+// 입력하려는 순간(포커스) 안내한다 — 아래 needsLogin.
+type LockReason = 'disabled-by-container' | 'muted'
 const lockReason = computed<LockReason | null>(() => {
   if (props.disabled) return 'disabled-by-container'
-  if (!auth.isLoggedIn) return 'anonymous'
   if (live.muted) return 'muted'
   return null
 })
@@ -69,9 +70,6 @@ const locked = computed(() => lockReason.value !== null)
 const lockText = computed(() => {
   if (lockReason.value === 'disabled-by-container')
     return props.disabledText ?? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
-  // 라이브 진입 자체는 비로그인도 허용한다(구경 허용 정책, 라우터 가드가 안 막는다) — 잠그는 건 전송뿐이다.
-  if (lockReason.value === 'anonymous')
-    return '🔒 로그인하면 채팅에 참여할 수 있어요. 구경은 로그인 없이도 계속할 수 있어요.'
   // 뮤트 해제 시각은 서버값(mutedUntil) 기준 표시(규칙 5). 재접속 복원 전(null)이면 폴백 문구.
   // 스냅샷에 mutedUntil이 들어가는지는 350에서 BE 확인 중이다 (원래 여기 적혀 있던 키는 삭제된 번호였다).
   if (live.mutedUntil !== null) {
@@ -82,6 +80,34 @@ const lockText = computed(() => {
   }
   return '🔒 채팅이 일시 제한되었어요. 잠시 후 다시 시도해 주세요.'
 })
+
+/**
+ * 비로그인 로그인 유도 (S15P11A704-461).
+ *
+ * 라이브 진입 자체는 비로그인도 허용한다(구경 허용 정책 — 라우터 가드가 로그아웃을 막지 않는다).
+ * 그래서 입력부를 잠그지 않고 **정상처럼 보이게** 두되, 입력하려는 순간에 안내한다.
+ *
+ * 설계 판단 셋(461):
+ *  - **모달이 아니라 인라인** — 라이브 중에 화면을 덮으면 방송과 남은 시간이 가려진다. 보고 있는 것을 막지 않는다.
+ *  - **포커스를 훔치지 않는다** — 안내가 포커스를 가져가면 사용자가 입력창으로 돌아올 때 다시 뜨는 루프가 된다.
+ *  - **입력창을 readonly로 둔다** — "한 글자라도 치면 안내"를 이벤트로 처리하면 그 한 글자는 이미 들어가 있다.
+ *    readonly면 애초에 못 치므로 **잃을 초안이 없다**. 실 모드 로그인은 window.location.assign으로 페이지를
+ *    떠나서(useKakaoAuth) 메모리 초안은 어차피 살릴 수 없다 — 저장·복원 로직 자체를 없애는 선택이다.
+ *
+ * 컨테이너 잠금(종료 등)이 우선이라 종료된 방에서는 로그인을 권하지 않는다(430에서 세운 우선순위 유지).
+ * 그 우선순위는 **조건이 아니라 구조로** 성립한다 — 입력창·전송 버튼·이 안내가 모두 `locked`의 `v-else`
+ * 안에 있어서, 잠긴 방에서는 이 값을 읽는 지점 자체에 도달하지 않는다. `lockReason === null`을 조건에
+ * 덧붙여 봤지만 변형 테스트에서 아무것도 깨지 않았다(도달 불가) — 방어 코드로 남기지 않고 근거만 남긴다.
+ */
+const needsLogin = computed(() => !auth.isLoggedIn)
+const loginPromptShown = ref(false)
+
+/** 입력 시도(포커스·전송)에서 부른다. 표시만 하고 포커스는 건드리지 않는다. */
+function promptLogin(): void {
+  if (!needsLogin.value) return
+  loginPromptShown.value = true
+  srAnnouncement.value = '채팅을 보내려면 로그인이 필요해요'
+}
 
 // 빈 목록 문구 (S15P11A704-428) — 잠긴 방에서 "먼저 인사를 건네보세요"를 권하면 바로 아래 입력창이
 // LockNote로 막힌 것과 모순된다. 사실("아직 채팅이 없어요")은 같고 권유만 보낼 수 있을 때 붙인다.
@@ -355,6 +381,9 @@ function dismissFailed(m: ChatMessage) {
 }
 
 function send() {
+  // 비로그인은 스토어를 부르기 **전에** 막는다(S15P11A704-461) — sendChat이 닉네임 null로 낙관 행을 올려
+  // 목에선 유령 메시지가 쌓이고 실 서버는 거절한다(430이 막았던 실제 버그).
+  if (needsLogin.value) return promptLogin()
   if (locked.value || !draft.value.trim()) return
   // 내 메시지는 위치와 무관하게 바닥으로 보내고, 미읽음으로 오인하지 않게 한다(위 watch가 pinned로 처리).
   // pinNextToBottom은 아래 sendChat이 반드시 chat을 교체해 watch가 돌 때 소비된다 — 안 돌면 다음 남의
@@ -693,34 +722,42 @@ function demoDuplicateMessage() {
       </p>
       <template v-if="locked">
         <LockNote :text="lockText" />
-        <!-- 비로그인 잠금에는 갈 곳을 함께 준다 — 사유만 알려주고 경로가 없으면 안내가 끝이 되어 버린다.
-             복귀 지점은 헤더 지갑 칩과 같은 방식으로 redirect 쿼리에 실어 보낸다(useKakaoAuth가 소비).
-             LockNote(shared/ui)에 액션 슬롯을 만들지 않고 바깥에 둔 이유는 둘이다 — shared는 FE1 소유라
-             계약 변경이 합의 대상이고(규칙 4), 액션이 필요한 호출부가 아직 하나뿐이라 공용화 근거도 없다
-             (AGENTS 컨벤션: 같은 UI가 두 번째로 등장할 때 추출).
-             레드(terra)는 라이브·입찰 기능색이라 안내엔 쓰지 않고 중립 ink 링크로 둔다(규칙 1). -->
-        <RouterLink
-          v-if="lockReason === 'anonymous'"
-          :to="{ name: 'login', query: { redirect: route.fullPath } }"
-          class="text-ink mt-2 inline-block text-[12px] font-semibold underline underline-offset-2 hover:no-underline"
-        >
-          로그인하기
-        </RouterLink>
       </template>
       <template v-else>
+        <!-- 비로그인 로그인 유도 (S15P11A704-461) — 입력하려는 순간에만 뜬다. 모달이 아니라 인라인이라
+             방송·남은 시간을 가리지 않고, 포커스를 훔치지 않아 입력창으로 돌아올 때 반복되지 않는다.
+             복귀 지점은 헤더 지갑 칩과 같은 방식으로 redirect 쿼리에 실어 보낸다(useKakaoAuth가 소비).
+             레드(terra)는 라이브·입찰 기능색이라 안내엔 쓰지 않고 중립 톤으로 둔다(규칙 1). -->
+        <p
+          v-if="needsLogin && loginPromptShown"
+          class="border-faint/50 bg-line/40 text-dim mb-2.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-[10px] border border-dashed px-3 py-2 text-[12px]"
+        >
+          <span>🔒 채팅을 보내려면 로그인이 필요해요.</span>
+          <RouterLink
+            :to="{ name: 'login', query: { redirect: route.fullPath } }"
+            class="text-ink font-semibold underline underline-offset-2 hover:no-underline"
+          >
+            로그인하기
+          </RouterLink>
+        </p>
         <div class="flex items-end gap-2">
+          <!-- 비로그인은 readonly다(461) — 이벤트로 첫 글자를 막으면 그 글자는 이미 들어가 있다.
+               못 치게 하면 잃을 초안이 없고, 실 모드 로그인은 페이지를 떠나 초안 보존이 불가능하다.
+               모양은 로그인 상태와 같게 둔다 — 잠긴 박스로 바꾸면 430의 "고장 나 보이는" 문제로 돌아간다. -->
           <textarea
             v-model="draft"
             rows="1"
-            placeholder="메시지 입력…"
+            :readonly="needsLogin"
+            :placeholder="needsLogin ? '로그인하면 채팅할 수 있어요' : '메시지 입력…'"
             aria-label="채팅 메시지"
             class="border-line text-ink focus:border-terra focus:ring-terra-tint bg-surface max-h-24 min-h-[38px] flex-1 resize-none rounded-[10px] border px-3 py-2 text-[13px] outline-none focus:ring-2"
+            @focus="promptLogin"
             @keydown.enter.exact="onEnterKey"
           />
           <button
             type="button"
             class="bg-ink text-surface rounded-[10px] px-3.5 py-2 text-[13px] font-semibold transition-opacity disabled:opacity-40"
-            :disabled="!draft.trim()"
+            :disabled="!needsLogin && !draft.trim()"
             @click="send"
           >
             전송

@@ -434,9 +434,11 @@ describe('ChatPanel — Enter 전송 · IME 조합 가드 (S15P11A704-420)', () 
   })
 })
 
-// 비로그인 시청자의 채팅 전송 (S15P11A704-430).
-// 이전에는 locked가 로그인 여부를 보지 않아 입력창이 그대로 열려 있었고, sendChat이 닉네임 null로 낙관 행을
-// 올린 뒤 실 서버(WS 인증 필요)가 거절했다 — 사용자는 왜 안 되는지도, 어디로 가야 하는지도 알 수 없었다.
+// 비로그인 시청자의 채팅 (S15P11A704-430 → 461로 뒤집음).
+//
+// 430은 입력부를 통째로 잠갔다. 그러면 패널이 "채팅이 안 되는 방"으로 보이고, 참여 의사가 생기기 전에
+// 차단해 전환 지점을 놓친다. 461에서 입력부를 열어 두고 **입력하려는 순간**에 안내하도록 바꿨다.
+// 스토어 보호(닉네임 null 낙관 행 차단)는 그대로 유지된다 — send()가 sendChat 앞에서 가로챈다.
 describe('ChatPanel — 비로그인 채팅 안내 (S15P11A704-430)', () => {
   const mountAnonymous = (props: Record<string, unknown> = {}) => {
     useAuthStore().user = null
@@ -446,36 +448,64 @@ describe('ChatPanel — 비로그인 채팅 안내 (S15P11A704-430)', () => {
     })
   }
 
-  it('비로그인이면 입력창을 잠그고 로그인 안내를 띄운다 — 열람은 계속 허용', async () => {
+  it('비로그인도 입력창이 정상처럼 보이고 readonly다 — 잠긴 박스로 바꾸지 않는다', async () => {
     const live = useLiveStore()
     live.chat = [msg('a')]
     const wrapper = mountAnonymous()
     await flushPromises()
 
-    expect(wrapper.find('textarea').exists()).toBe(false)
-    expect(wrapper.text()).toContain('로그인하면 채팅에 참여할 수 있어요')
-    // 구경 허용 정책 — 라이브 진입 자체는 막지 않으므로 메시지는 계속 보여야 한다
-    expect(wrapper.text()).toContain('a')
+    const ta = wrapper.get('textarea')
+    expect(ta.attributes('readonly')).toBeDefined() // 못 치므로 잃을 초안이 없다
+    expect(wrapper.text()).not.toContain('로그인하면 채팅에 참여할 수 있어요') // 430의 잠금 문구는 없다
+    expect(wrapper.text()).toContain('a') // 구경 허용 — 메시지는 계속 보인다
+  })
+
+  it('상호작용 전에는 안내가 뜨지 않는다 — 참여 의사가 생기기 전에 차단하지 않는다', async () => {
+    const wrapper = mountAnonymous()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('로그인이 필요해요')
+  })
+
+  it('입력창에 포커스하면 안내가 뜬다', async () => {
+    const wrapper = mountAnonymous()
+    await flushPromises()
+
+    await wrapper.get('textarea').trigger('focus')
+
+    expect(wrapper.text()).toContain('채팅을 보내려면 로그인이 필요해요')
   })
 
   it('로그인 링크가 지금 화면을 복귀 지점으로 실어 보낸다', async () => {
     currentPath.value = '/rooms/7/live'
     const wrapper = mountAnonymous()
     await flushPromises()
+    await wrapper.get('textarea').trigger('focus')
 
     const link = wrapper.getComponent({ name: 'RouterLink' })
     expect(link.props('to')).toEqual({ name: 'login', query: { redirect: '/rooms/7/live' } })
   })
 
-  it('비로그인 Enter는 전송되지 않는다 — 닉네임 null 낙관 행이 올라가지 않아야 한다', async () => {
+  it('전송을 눌러도 sendChat이 불리지 않고 안내만 뜬다 — 닉네임 null 낙관 행 차단은 유지된다', async () => {
     const live = useLiveStore()
     const send = vi.spyOn(live, 'sendChat').mockImplementation(() => {})
     const wrapper = mountAnonymous()
     await flushPromises()
 
-    // 입력창 자체가 없으므로 Enter를 칠 대상도 없다 — 그게 이 잠금의 요점이다
-    expect(wrapper.find('textarea').exists()).toBe(false)
+    const btn = wrapper.findAll('button').find((b) => b.text() === '전송')
+    if (!btn) throw new Error('전송 버튼을 찾지 못함')
+    expect((btn.element as HTMLButtonElement).disabled).toBe(false) // 비어도 눌러 안내를 볼 수 있다
+    await btn.trigger('click')
+
     expect(send).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('채팅을 보내려면 로그인이 필요해요')
+  })
+
+  it('안내를 스크린리더에도 알린다 (422 리전 연계)', async () => {
+    const wrapper = mountAnonymous()
+    await flushPromises()
+    await wrapper.get('textarea').trigger('focus')
+
+    expect(wrapper.get('.sr-only[aria-live="polite"]').text()).toContain('로그인이 필요해요')
   })
 
   it('컨테이너가 잠근 방이면 로그인을 권하지 않는다 — 로그인으로 풀리지 않을 수 있다', async () => {
@@ -591,7 +621,9 @@ describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', (
     expect(wrapper.text()).not.toContain('먼저 인사를 건네보세요')
   })
 
-  it('비로그인 잠금에서도 인사를 권하지 않는다', async () => {
+  // 461에서 비로그인은 잠금 사유가 아니게 됐다 — 입력부가 열려 있으므로 권유가 나오는 것이 맞다.
+  // (로그인 안내는 입력하려는 순간에 별도로 뜬다.)
+  it('비로그인은 잠금이 아니므로 인사를 권한다 — 이제 칠 수 있다', async () => {
     setAnchorSupport(false)
     useAuthStore().user = null
     const wrapper = mount(ChatPanel, {
@@ -600,7 +632,7 @@ describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', (
     })
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('먼저 인사를 건네보세요')
+    expect(wrapper.text()).toContain('먼저 인사를 건네보세요')
   })
 
   it('보낼 수 있으면 인사를 권한다 — 권유는 실행 가능할 때만', async () => {
