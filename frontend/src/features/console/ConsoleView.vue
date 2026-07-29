@@ -216,22 +216,42 @@ const questionError = ref<string | null>(null)
 /** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
 const resolvingQuestionIds = ref<string[]>([])
 
-// 커서 페이지 상한 — 20건씩 5페이지(100건).
-// ⚠️ 소켓 배선(-328/-364)이 이 상한을 걷어주지는 **않는다** — /questions는 신규 QUESTION_ADDED만 나르므로,
-//    시드 시점에 이미 100건을 넘겨 밀려 있던 과거 질문은 그대로 잘린 채 남는다(S15P11A704-371).
-const MAX_QUESTION_PAGES = 5
+/**
+ * 진입 시 미리 받아 둘 페이지 수 — 20건씩 5페이지(100건).
+ *
+ * 상한 자체는 남긴다: 대기 질문이 수백 건이면 그만큼 진입이 느려지고, 판매자는 어차피 위에서부터 답한다.
+ * 바꾼 것은 **거기서 끝나지 않는다**는 점이다 (S15P11A704-371) — 남은 커서를 들고 있다가
+ * 「더 보기」로 이어 받는다.
+ *
+ * 예전에는 조용히 잘린 채 끝났다. 주석은 그 잔여를 소켓 배선(-328/-364)에 떠넘기고 있었는데
+ * **사실이 아니다** — `/questions`는 신규 `QUESTION_ADDED` 델타만 나르므로 잘린 구간은 영영 안 들어온다.
+ * 재연결 재시드도 같은 REST 경로라 같은 자리에서 잘린다. 판매자는 답변 안 한 질문이 남았는데
+ * 큐에 안 보이는 상태를 겪는다.
+ *
+ * 정렬이 `createdAt ASC`라 잘리는 쪽은 **최근 질문**이다. 그래서 이어 받은 페이지는 뒤에 붙인다.
+ */
+const QUESTION_SEED_PAGES = 5
+
+/** 아직 안 받은 다음 페이지의 커서. null이면 더 없다 */
+const questionsCursor = ref<string | null>(null)
+const questionsLoadingMore = ref(false)
+const hasMoreQuestions = computed(() => questionsCursor.value !== null)
 
 async function loadQuestions() {
   questionError.value = null
   try {
     const items: QuestionQueueItem[] = []
     let cursor: string | null = null
-    for (let page = 0; page < MAX_QUESTION_PAGES; page += 1) {
+    for (let page = 0; page < QUESTION_SEED_PAGES; page += 1) {
       const result = await getQuestionQueue(auctionId.value, cursor === null ? {} : { cursor })
       items.push(...result.items)
-      if (!result.hasNext || result.nextCursor === null) break
-      cursor = result.nextCursor
+      cursor = result.hasNext ? result.nextCursor : null
+      if (cursor === null) break
     }
+    // 상한에 걸려 남은 자리를 기억한다. 다 받았으면 null이라 「더 보기」가 안 뜬다.
+    // ⚠️ 재시드(재연결)는 여기서 다시 시작하므로, 「더 보기」로 받아 둔 뒤쪽은 한 번 떨어진다.
+    //    소켓이 붙은 뒤의 재시드라 드문 경로이고, 다시 눌러 받을 수 있으니 그대로 둔다.
+    questionsCursor.value = cursor
     // 스토어를 시드한다(단일 소스). 소켓이 이미 추가한 항목이 있으면 dedupe해 유지 — 시드가 델타를 덮지 않게.
     const seeded = items.map((i) => ({
       questionId: i.questionId,
@@ -250,6 +270,35 @@ async function loadQuestions() {
       return
     }
     questionError.value = apiError.message
+  }
+}
+
+/**
+ * 상한에 걸려 남은 질문을 한 페이지씩 이어 받는다 (S15P11A704-371).
+ * 큐가 `createdAt ASC`라 뒤에 붙이는 것이 시간 순서와 맞는다.
+ */
+async function loadMoreQuestions() {
+  const cursor = questionsCursor.value
+  if (cursor === null || questionsLoadingMore.value) return
+  questionsLoadingMore.value = true
+  questionError.value = null
+  try {
+    const result = await getQuestionQueue(auctionId.value, { cursor })
+    questionsCursor.value = result.hasNext ? result.nextCursor : null
+    // 소켓이 먼저 넣었거나 앞 페이지에 있던 것은 뺀다 — 시드와 같은 dedupe 규칙이다.
+    const known = new Set(live.questions.map((q) => q.questionId))
+    const appended = result.items
+      .filter((item) => !known.has(item.questionId))
+      .map((item) => ({
+        questionId: item.questionId,
+        nickname: item.nickname,
+        content: item.content,
+      }))
+    live.questions = [...live.questions, ...appended]
+  } catch (error) {
+    questionError.value = toApiError(error).message
+  } finally {
+    questionsLoadingMore.value = false
   }
 }
 
@@ -441,7 +490,10 @@ onUnmounted(() => {
           <QuestionQueue
             :items="live.questions"
             :resolving-ids="resolvingQuestionIds"
+            :has-more="hasMoreQuestions"
+            :loading-more="questionsLoadingMore"
             @answer="markAnswered"
+            @more="loadMoreQuestions"
           />
           <p v-if="questionError" class="text-red mt-2 text-[11.5px]" role="alert">
             {{ questionError }}
