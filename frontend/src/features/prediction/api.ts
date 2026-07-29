@@ -1,33 +1,12 @@
-// PRED-01 낙찰가 예측 베팅 접수 — POST /api/v1/auctions/{auctionId}/predictions
-// 명세: 「최종(종합) 명세서」 > API 명세 테이블 > 낙찰가 예측 베팅 접수 (상태: 확정)
+// PRED-01 낙찰가 예측 베팅 접수 — **화면 표현 계층** (S15P11A704-395)
+//
+// 제출 함수·요청/응답 타입·목은 `shared/api/predictions.ts`의 `submitPrediction`이 갖는다.
+// 여기 남은 것은 화면에만 필요한 것 둘뿐이다: 서버 오류 코드 → 문장 매핑, 배타 잠금 신호 판정.
 //
 // 신 설계 기준이다 — 구간(bucket)·상한·프리셋이 없고, 금액을 직접 입력한다(AGENTS.md 규칙 7).
 // 진행 중에는 타인의 예측 정보나 분포를 서버가 반환하지 않으므로 분포 UI 자체가 성립하지 않는다.
 
-import { http } from '@/shared/api/http'
-import { AUCTIONS_PATH } from '@/shared/api/bids'
-import { isMockApi } from '@/shared/api/mock'
 import { extractApiErrorCode } from '@/shared/lib/apiError'
-import { mockSubmitPrediction } from '@/mocks/liveActions'
-
-/** 응답 (명세 Response 예시와 필드 1:1) */
-export interface PredictionResult {
-  predictionId: number
-  auctionId: number
-  predictedPrice: number
-  stakeAmount: number
-  /** 명세 예시는 "PLACED". 값 목록은 명세에 없다 */
-  status: string
-  submittedAt: string
-}
-
-/** 요청 바디 (명세 Request 예시와 필드 1:1) */
-export interface PredictionPayload {
-  predictedPrice: number
-  stakeAmount: number
-  /** 중복 요청 방지 키 — 재시도 시 같은 값을 다시 보낸다 */
-  clientRequestId: string
-}
 
 // PRED-01 「낙찰가 예측 베팅 접수」의 오류 코드 표 12개를 그대로 옮긴 것.
 // 이전에는 표가 없어 BID-06 작명 규칙으로 추측했는데, 표가 신설되며 5개가 전부 다른 이름으로
@@ -60,28 +39,4 @@ export function predictionErrorMessage(error: unknown): string {
  */
 export function isBidAlreadyJoined(error: unknown): boolean {
   return extractApiErrorCode(error) === 'BIDDER_CANNOT_PREDICT'
-}
-
-/**
- * 예측 베팅 제출.
- *
- * `clientRequestId`는 **호출부가 만들어 재시도 때 같은 값을 다시 넘긴다.**
- * `prediction.idempotency_key`가 NOT NULL UNIQUE이고 방당 예측은 1회뿐이라
- * 키를 새로 만들면 재시도가 "이미 베팅함" 거절로 바뀐다.
- */
-export async function submitPrediction(
-  auctionId: number,
-  payload: PredictionPayload,
-): Promise<PredictionResult> {
-  if (isMockApi()) {
-    return mockSubmitPrediction(auctionId, payload.predictedPrice, payload.stakeAmount)
-  }
-
-  // 경로는 baseURL(`/api/v1`) 기준 상대경로다(shared/api 규약, `/v1` 프리픽스 없음) —
-  // 이전의 `/v1/auctions/...`는 최종 URL이 `/api/v1/v1/...`가 되던 버그였다(목 모드에선 이 줄에 안 와서 안 드러남).
-  const { data } = await http.post<PredictionResult>(
-    `${AUCTIONS_PATH}/${auctionId}/predictions`,
-    payload,
-  )
-  return data
 }

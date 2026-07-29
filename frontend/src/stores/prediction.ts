@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { submitPrediction, type PredictionResult } from '@/features/prediction/api'
+import { submitPrediction, type SubmitPredictionResponse } from '@/shared/api/predictions'
+import { newRequestId } from '@/shared/api/idempotency'
 
 // 오너: FE1 (PRED-01~05) — 낙찰가 예측 베팅
 // 구간(bucket) 파리뮤추얼은 폐기된 구 설계다. 현행은 금액 직접 입력 + 오차율 고정 배당.
@@ -75,17 +76,20 @@ export const usePredictionStore = defineStore('prediction', {
       auctionId: number,
       predictedPrice: number,
       stakeAmount: number,
-    ): Promise<PredictionResult> {
+    ): Promise<SubmitPredictionResponse> {
       if (this.submitted) throw new Error('이 방에서는 이미 예측 베팅을 했어요')
 
-      this.pendingRequestId ??= crypto.randomUUID()
+      // 폴백이 있는 계약 레이어 헬퍼를 쓴다 — `crypto.randomUUID`는 보안 컨텍스트 전용이다
+      this.pendingRequestId ??= newRequestId()
       this.submitting = true
       try {
-        const result = await submitPrediction(auctionId, {
-          predictedPrice,
-          stakeAmount,
-          clientRequestId: this.pendingRequestId,
-        })
+        // `clientRequestId`는 본문 필드지만 계약 레이어가 조립한다 — 여기서는 키만 넘긴다.
+        // 방당 1회 제약이라 재시도에 키를 새로 만들면 "이미 베팅함" 거절이 된다.
+        const result = await submitPrediction(
+          auctionId,
+          { predictedPrice, stakeAmount },
+          this.pendingRequestId,
+        )
         this.myPrediction = result.predictedPrice
         this.myStake = result.stakeAmount
         this.submitted = true

@@ -12,6 +12,7 @@
 import { http } from '@/shared/api/http'
 import { idempotent, newRequestId } from '@/shared/api/idempotency'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
+import { mockSubmitBid } from '@/mocks/liveActions'
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
 export const AUCTIONS_PATH = '/auctions'
@@ -34,6 +35,18 @@ export interface PlaceBidResponse {
   /** 홀드 반영 후 남은 가용 거래 포인트 */
   availableBalance: number
   submittedAt: IsoDateTime
+}
+
+/**
+ * 목 모드에서만 쓰는 화면 상태. 실 모드에서는 **무시된다** — 서버가 직접 아는 값이다.
+ *
+ * 목이 이걸 받아야 직전 입찰가·잔액이 반영된 응답을 만들 수 있고, 그래야 상향 입찰과
+ * 홀드 차감이 시연에서 실제처럼 움직인다. 없이 만들면 매번 첫 입찰로 보이고
+ * 잔액이 고정 상수에서 깎여 화면 숫자가 지갑과 어긋난다.
+ */
+export interface BidMockContext {
+  previousBidAmount: number | null
+  availableBalance: number
 }
 
 // ── 연장 (BID-03) ──
@@ -109,27 +122,36 @@ export interface RealtimeStateSnapshot {
 // ── 엔드포인트 ──
 
 /**
- * BID-06 입찰 제출.
+ * BID-06 입찰 제출. **이 엔드포인트의 유일한 구현이다** (S15P11A704-395).
+ *
+ * 화면 문장 매핑과 배타 잠금 판정은 `features/bid/api.ts`가 갖는다 — 계약·경로·목은 여기,
+ * 표현은 거기로 나눈다. 예전에는 양쪽에 제출 함수가 하나씩 있었고 화면이 쓰는 쪽만
+ * 경로가 틀려서(`/api/v1/v1/...`) 실 모드에서 404였다.
+ *
  * @param idempotencyKey 재시도 시 **같은 키를 다시 넘겨야** 중복 입찰이 되지 않는다.
  *                       생략하면 새 UUID를 만든다(= 최초 시도).
+ * @param mockContext 목 모드 전용. 실 모드에서는 쓰이지 않는다.
  */
 export async function placeBid(
   auctionId: Id,
   request: PlaceBidRequest,
   idempotencyKey: string = newRequestId(),
+  mockContext?: BidMockContext,
 ): Promise<PlaceBidResponse> {
   if (isMockApi()) {
-    await mockDelay(350)
-    return {
-      auctionId,
-      myBidAmount: request.amount,
-      previousBidAmount: null,
-      additionalHoldAmount: request.amount,
-      totalHeldAmount: request.amount,
-      availableBalance: Math.max(0, 200_000 - request.amount),
-      submittedAt: new Date().toISOString(),
+    // 컨텍스트 없이 부르면 직전 입찰가·잔액을 모른 채 응답을 만든다 — 매번 첫 입찰로 보이고
+    // 잔액이 지갑과 어긋난다. 조용히 넘기면 시연 도중에야 드러나므로 개발 중에 티를 낸다.
+    if (mockContext === undefined) {
+      console.warn('[api/bids] 목 모드인데 mockContext가 없다 — 직전 입찰가·잔액이 화면과 어긋난다')
     }
+    return mockSubmitBid(
+      auctionId,
+      request.amount,
+      mockContext?.previousBidAmount ?? null,
+      mockContext?.availableBalance ?? 0,
+    )
   }
+  // 경로는 baseURL(`/api/v1`) 기준 상대경로다 — `/v1`을 또 붙이면 `/api/v1/v1/...`가 된다(394).
   const { data } = await http.post<PlaceBidResponse>(
     `${AUCTIONS_PATH}/${auctionId}/bids`,
     request,
