@@ -45,20 +45,27 @@ const pinned = computed(() => live.pinnedNotice)
 const atOlderCap = computed(() => live.atOlderChatCap)
 
 // 입력 잠금 사유를 한 값으로 모은다 — 문구와 액션(로그인 유도)이 같은 근거를 읽어야 어긋나지 않는다.
-// 우선순위: 종료 > 비로그인 > 뮤트.
-//  - 종료가 먼저인 이유: 로그인해도 보낼 수 없으므로 로그인을 권하면 헛걸음이 된다.
+// 우선순위: 컨테이너 잠금 > 비로그인 > 뮤트.
+//  - 컨테이너 잠금이 먼저인 이유: 그쪽이 이 패널보다 방 상태를 많이 안다. 로그인으로 풀리지 않는 사유일 수
+//    있으므로(종료 등) 로그인을 권하면 헛걸음이 된다.
+//    ⚠️ 'disabled-by-container'라고 이름을 붙인 것은 이 값이 종료 전용이 아니기 때문이다 — props 주석대로
+//    사유는 컨테이너가 정하고, 실제로 대기방은 권한(!permissions.chat)으로 쓴다. 권한은 로그인으로 바뀔 수
+//    있는 값이라, 컨테이너가 비로그인에게도 이 prop을 켜서 넘기면 로그인 유도가 가려진다.
+//    **그게 터미널 사유라는 보장은 컨테이너에 있다.** 지금은 도달 경로가 없다 — 라이브는 이 prop을 안 넘기고,
+//    대기방은 실 모드에서 비로그인 join이 401로 error phase가 되어 패널 자체가 안 그려진다. 그 전제가 깨지면
+//    (예: 비로그인 join이 성공하며 chat:false를 주면) 사유를 컨테이너가 구분해 넘기게 계약을 넓혀야 한다.
 //  - 비로그인이 뮤트보다 앞인 이유: 뮤트는 개인 큐(/user/queue/moderation, AI-05)로 오는 값이라
 //    비로그인 상태에서는 설 수 없다. 혹시 남아 있어도 지금 할 수 있는 행동을 먼저 안내한다.
-type LockReason = 'ended' | 'anonymous' | 'muted'
+type LockReason = 'disabled-by-container' | 'anonymous' | 'muted'
 const lockReason = computed<LockReason | null>(() => {
-  if (props.disabled) return 'ended'
+  if (props.disabled) return 'disabled-by-container'
   if (!auth.isLoggedIn) return 'anonymous'
   if (live.muted) return 'muted'
   return null
 })
 const locked = computed(() => lockReason.value !== null)
 const lockText = computed(() => {
-  if (lockReason.value === 'ended')
+  if (lockReason.value === 'disabled-by-container')
     return props.disabledText ?? '🔒 종료된 방송이라 채팅을 보낼 수 없어요.'
   // 라이브 진입 자체는 비로그인도 허용한다(구경 허용 정책, 라우터 가드가 안 막는다) — 잠그는 건 전송뿐이다.
   if (lockReason.value === 'anonymous')

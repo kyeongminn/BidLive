@@ -463,12 +463,26 @@ describe('ChatPanel — 비로그인 채팅 안내 (S15P11A704-430)', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('종료된 방송이면 로그인을 권하지 않는다 — 로그인해도 보낼 수 없다', async () => {
+  it('컨테이너가 잠근 방이면 로그인을 권하지 않는다 — 로그인으로 풀리지 않을 수 있다', async () => {
     const wrapper = mountAnonymous({ disabled: true })
     await flushPromises()
 
     expect(wrapper.text()).toContain('종료된 방송이라 채팅을 보낼 수 없어요')
     expect(wrapper.text()).not.toContain('로그인하면')
+    expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
+  })
+
+  // 컨테이너가 사유를 직접 지정하는 경로(대기방의 !permissions.chat)도 같은 우선순위를 탄다.
+  // 이 값이 터미널 사유라는 보장은 컨테이너 몫이라는 계약을 여기서 고정한다 — 그 전제가 바뀌면
+  // 사유를 구분해 넘기도록 계약을 넓혀야 하고, 그때 이 테스트가 먼저 걸린다(!140 리뷰 1).
+  it('컨테이너가 사유 문구를 지정하면 그것만 보여준다 — 로그인 유도로 덮지 않는다', async () => {
+    const wrapper = mountAnonymous({
+      disabled: true,
+      disabledText: '🔒 이 방에서는 채팅이 제한됐어요',
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('이 방에서는 채팅이 제한됐어요')
     expect(wrapper.findComponent({ name: 'RouterLink' }).exists()).toBe(false)
   })
 
