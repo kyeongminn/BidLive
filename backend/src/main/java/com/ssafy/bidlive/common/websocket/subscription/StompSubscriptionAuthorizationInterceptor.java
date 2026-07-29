@@ -3,6 +3,7 @@ package com.ssafy.bidlive.common.websocket.subscription;
 import com.ssafy.bidlive.common.security.SecurityPrincipal;
 import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
 import com.ssafy.bidlive.common.websocket.UserWebSocketErrorPublisher;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp.StompCommand;
@@ -23,7 +24,7 @@ public class StompSubscriptionAuthorizationInterceptor
 	public StompSubscriptionAuthorizationInterceptor(
 		StompSubscriptionAuthorizationService authorizationService,
 		StompErrorContextResolver errorContextResolver,
-		UserWebSocketErrorPublisher errorPublisher
+		@Lazy UserWebSocketErrorPublisher errorPublisher
 	) {
 		this.authorizationService = authorizationService;
 		this.errorContextResolver = errorContextResolver;

@@ -2,6 +2,7 @@ package com.ssafy.bidlive.common.config;
 
 import com.ssafy.bidlive.common.security.StompConnectAuthenticationInterceptor;
 import com.ssafy.bidlive.common.security.StompConnectErrorHandler;
+import com.ssafy.bidlive.common.websocket.subscription.StompSubscriptionAuthorizationInterceptor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,15 +22,18 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
 	private final WebSocketProperties properties;
 	private final StompConnectAuthenticationInterceptor authenticationInterceptor;
+	private final StompSubscriptionAuthorizationInterceptor subscriptionInterceptor;
 	private final StompConnectErrorHandler connectErrorHandler;
 
 	public WebSocketConfig(
 		WebSocketProperties properties,
 		StompConnectAuthenticationInterceptor authenticationInterceptor,
+		StompSubscriptionAuthorizationInterceptor subscriptionInterceptor,
 		StompConnectErrorHandler connectErrorHandler
 	) {
 		this.properties = properties;
 		this.authenticationInterceptor = authenticationInterceptor;
+		this.subscriptionInterceptor = subscriptionInterceptor;
 		this.connectErrorHandler = connectErrorHandler;
 	}
 
@@ -56,7 +60,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
 	@Override
 	public void configureClientInboundChannel(ChannelRegistration registration) {
-		registration.interceptors(authenticationInterceptor);
+		registration.interceptors(
+			authenticationInterceptor,
+			subscriptionInterceptor
+		);
 	}
 
 	@Bean
