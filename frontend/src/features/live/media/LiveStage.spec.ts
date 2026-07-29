@@ -217,6 +217,81 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
   })
 })
 
+describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423)', () => {
+  it('음소거를 켜고 다시 끌 수 있다 — 421은 한 방향이라 되돌릴 수 없었다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element as HTMLVideoElement
+    expect(video.muted).toBe(true) // 자동재생 정책 통과용 초기 음소거(S15P11A704-421)
+
+    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
+    expect(video.muted).toBe(false)
+    // 421에선 버튼이 사라져 다시 줄일 방법이 시스템 볼륨뿐이었다 — 이제 반대 방향이 남는다
+    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true)
+
+    await wrapper.get('[aria-label="음소거"]').trigger('click')
+    expect(video.muted).toBe(true)
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+  })
+
+  it('전체화면 버튼이 스테이지 루트에 requestFullscreen을 요청한다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    // jsdom엔 Fullscreen API가 없다 — 루트에 직접 심어 호출 대상까지 확인한다
+    const requestFullscreen = vi.fn(() => Promise.resolve())
+    Object.assign(wrapper.element, { requestFullscreen })
+
+    await wrapper.get('[aria-label="전체화면"]').trigger('click')
+    expect(requestFullscreen).toHaveBeenCalledOnce()
+  })
+
+  it('브라우저 UI(ESC·F11)로 나가도 라벨이 실제 상태를 따라간다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const setFullscreenElement = (el: Element | null) =>
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el })
+    try {
+      // 클릭이 아니라 이벤트로 상태가 선다 — 클릭 시점에 뒤집으면 브라우저 UI 이탈과 어긋난다
+      setFullscreenElement(wrapper.element)
+      document.dispatchEvent(new Event('fullscreenchange'))
+      await flushPromises()
+      expect(wrapper.find('[aria-label="전체화면 종료"]').exists()).toBe(true)
+
+      setFullscreenElement(null)
+      document.dispatchEvent(new Event('fullscreenchange'))
+      await flushPromises()
+      expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true)
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement')
+    }
+  })
+
+  it('목 모드엔 오디오 컨트롤이 없다 — 소리가 없는 플레이스홀더다', async () => {
+    h.isMock.value = true
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true) // 플레이스홀더 확대는 가능
+  })
+})
+
 // no-publisher는 세 곳에서 세워진다(:167 connect resolve · :133 streamDestroyed · :144 reconnected).
 // 426은 그중 "받다가 소멸"(:133)만 stream-ended로 가른다 — 셋을 한 곳에서 짝으로 고정해,
 // 나중에 한 진입점만 고치고 나머지를 놓치는 일을 막는다(!133 리뷰 참고사항).

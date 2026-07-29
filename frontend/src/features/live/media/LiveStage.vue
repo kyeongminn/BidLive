@@ -67,10 +67,36 @@ const canToggle = computed(
 )
 const showAudioOnly = computed(() => !videoEnabled.value && canToggle.value)
 
-// 「소리 켜기」 — 사용자 제스처로 음소거를 푼다. 자동재생 정책상 여기서만 오디오가 살아난다(S15P11A704-421).
-function unmute(): void {
-  muted.value = false
-  if (videoRef.value) videoRef.value.muted = false
+// 음소거 토글 (S15P11A704-423) — 첫 클릭은 자동재생 정책상의 「소리 켜기」 제스처를 겸한다(S15P11A704-421).
+// 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다.
+function toggleMute(): void {
+  muted.value = !muted.value
+  if (videoRef.value) videoRef.value.muted = muted.value
+}
+
+// 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안(목 모드는 소리가 없다).
+const canControlAudio = computed(() => hasStream.value)
+
+// 전체화면 (S15P11A704-423) — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇혀 몰입 시청이 안 되는 문제.
+// 대상은 이 컴포넌트의 루트다. 프레임(FE1)의 스테이지 컨테이너를 잡으려면 DOM 구조에 결합해야 하는데,
+// 레이아웃은 프레임 책임이라(docs/03 §4) 남의 구조를 가정하지 않는다.
+// ⚠️ 그래서 전체화면에는 상단 타이머 칩(FE1)이 따라오지 않는다 — 남은 시간이 안 보인다. 별도 협의 대상.
+const stageRef = ref<HTMLElement | null>(null)
+const isFullscreen = ref(false)
+
+async function toggleFullscreen(): Promise<void> {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await stageRef.value?.requestFullscreen?.()
+  } catch (error) {
+    // 브라우저가 거부할 수 있다(권한·제스처 컨텍스트). 상태는 fullscreenchange가 잡으므로 여기선 흘린다.
+    console.warn('[live/media] 전체화면 전환 실패:', error)
+  }
+}
+
+// 브라우저 UI(ESC·F11)로도 빠져나올 수 있어 상태는 이벤트로만 따라간다 — 클릭 시점에 뒤집지 않는다.
+function syncFullscreen(): void {
+  isFullscreen.value = document.fullscreenElement === stageRef.value
 }
 
 function toggleVideo(): void {
@@ -208,7 +234,10 @@ function start(): void {
   void connect()
 }
 
-onMounted(start)
+onMounted(() => {
+  document.addEventListener('fullscreenchange', syncFullscreen)
+  start()
+})
 
 // 방이 바뀌면(vue-router가 컴포넌트 재사용) 이전 세션을 끊고 새 방으로 재연결한다(리뷰 2)
 watch(
@@ -217,6 +246,7 @@ watch(
 )
 
 onUnmounted(() => {
+  document.removeEventListener('fullscreenchange', syncFullscreen)
   disposed = true
   session?.disconnect()
   session = null
@@ -226,7 +256,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative h-full w-full overflow-hidden">
+  <div ref="stageRef" class="bg-stage relative h-full w-full overflow-hidden">
+    <!-- 루트에 ref를 잡는 이유는 전체화면 대상이기 때문이다(S15P11A704-423).
+         주석을 루트 밖에 두면 프래그먼트가 되어 루트 엘리먼트를 잡을 수 없으므로 안에 둔다.
+         bg-stage를 여기 깐 것도 전체화면용이다 — 전체화면 요소는 부모 배경을 상속하지 않아 흰 배경이 된다. -->
     <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5).
          저대역폭 토글로 영상을 끄면(videoEnabled=false) 숨기고 아래 오디오-온리 오버레이가 대신 뜬다(S15P11A704-378) -->
     <!-- 스트림이 붙으면(hasStream) connecting 동안에도 화면에 두고(위 오버레이가 덮음) 실제 재생을 기다린다 —
@@ -330,40 +363,89 @@ onUnmounted(() => {
       <p class="text-[13px]">오디오만 재생 중이에요 — 소리는 계속 들려요</p>
     </div>
 
-    <!-- 저대역폭 토글 (S15P11A704-378, LIVE-04) — 볼 게 있을 때만. 영상만 끄고 오디오는 유지한다. -->
-    <button
-      v-if="canToggle"
-      type="button"
-      class="text-on-dark bg-ink/70 hover:bg-ink/85 absolute top-4 right-4 z-[5] flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
-      :aria-pressed="!videoEnabled"
-      @click="toggleVideo"
+    <!-- 시청 컨트롤 (S15P11A704-423) — 저대역폭·음소거·전체화면을 우상단 한 묶음으로 모은다.
+         하단(right-4 bottom-4)에 두면 프레임의 prodbar(inset-x-0 bottom-0 z-[6], FE1)가 덮는다 —
+         그쪽은 pointer-events를 풀지 않아 클릭까지 막히고, 모바일에선 prodbar가 상시 노출이라 상시 불가다.
+         가로로 늘리지 않고 세로로 쌓는다: 상단 중앙 타이머 칩(FE1)이 좁은 화면에서 이미 빠듯하다. -->
+    <div
+      v-if="canToggle || canControlAudio"
+      class="absolute top-4 right-4 z-[5] flex flex-col items-end gap-2"
     >
-      {{ videoEnabled ? '영상 끄기 · 소리만' : '영상 켜기' }}
-    </button>
-
-    <!-- 소리 켜기 (S15P11A704-421) — 자동재생 정책상 초기 음소거로 시작하므로, 재생 중(live)이고 아직 음소거면
-         사용자 제스처로 오디오를 켠다. 레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
-    <button
-      v-if="status === 'live' && muted"
-      type="button"
-      class="text-on-dark bg-ink/70 hover:bg-ink/85 absolute right-4 bottom-4 z-[5] flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
-      aria-label="소리 켜기"
-      @click="unmute"
-    >
-      <svg
-        class="h-3.5 w-3.5 flex-none"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
+      <!-- 저대역폭 토글 (S15P11A704-378, LIVE-04) — 볼 게 있을 때만. 영상만 끄고 오디오는 유지한다. -->
+      <button
+        v-if="canToggle"
+        type="button"
+        class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
+        :aria-pressed="!videoEnabled"
+        @click="toggleVideo"
       >
-        <path d="M11 5 6 9H2v6h4l5 4V5Z" />
-        <path d="M23 9l-6 6M17 9l6 6" />
-      </svg>
-      소리 켜기
-    </button>
+        {{ videoEnabled ? '영상 끄기 · 소리만' : '영상 켜기' }}
+      </button>
+
+      <div class="flex items-center gap-2">
+        <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
+             눈에 걸리게 한다(S15P11A704-421의 의도 유지). 소리가 켜진 뒤엔 아이콘만 남겨 폭을 줄인다.
+             레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
+        <button
+          v-if="canControlAudio"
+          type="button"
+          class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
+          :aria-label="muted ? '소리 켜기' : '음소거'"
+          :title="muted ? '소리 켜기' : '음소거'"
+          @click="toggleMute"
+        >
+          <svg
+            class="h-3.5 w-3.5 flex-none"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+            <template v-if="muted">
+              <path d="M23 9l-6 6M17 9l6 6" />
+            </template>
+            <template v-else>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+            </template>
+          </svg>
+          <template v-if="muted">소리 켜기</template>
+        </button>
+
+        <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
+             상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
+        <button
+          v-if="canToggle"
+          type="button"
+          class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors motion-reduce:transition-none"
+          :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
+          :title="isFullscreen ? '전체화면 종료' : '전체화면'"
+          @click="toggleFullscreen"
+        >
+          <svg
+            class="h-3.5 w-3.5 flex-none"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <template v-if="isFullscreen">
+              <path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4" />
+              <path d="M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4" />
+            </template>
+            <template v-else>
+              <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3" />
+              <path d="M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
+            </template>
+          </svg>
+        </button>
+      </div>
+    </div>
   </div>
 </template>
