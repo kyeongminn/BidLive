@@ -400,6 +400,10 @@ function onEnterKey(e: KeyboardEvent) {
         <p v-if="messages.length === 0" class="text-faint py-8 text-center text-[12.5px]">
           {{ emptyText }}
         </p>
+        <!-- 실패 행은 좌측 보더로 행 자체를 표시한다(S15P11A704-424) — 인라인 문구만으로는 빠르게 흐르는
+             라이브 채팅에서 내 메시지가 안 나갔다는 걸 놓친다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
+             (설명을 :class 배열 안에 줄 주석으로 두지 않는다 — 속성이 한 줄로 접히면 뒤 항목이 통째로
+              주석 처리돼 클래스가 조용히 사라진다. 빌드는 그대로 통과한다.) -->
         <div
           v-for="m in messages"
           :key="m.clientMessageId ?? m.id"
@@ -408,8 +412,6 @@ function onEnterKey(e: KeyboardEvent) {
           :class="[
             highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
             m.pending ? 'opacity-60' : '',
-            // 실패 행은 좌측 보더로 행 자체를 표시한다(S15P11A704-424) — 인라인 문구만으로는 빠르게 흐르는
-            // 라이브 채팅에서 내 메시지가 안 나갔다는 걸 놓친다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
             m.failed ? 'border-faint border-l-2 pl-2' : '',
           ]"
         >
