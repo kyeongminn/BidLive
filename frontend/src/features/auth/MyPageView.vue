@@ -138,10 +138,24 @@ const {
   act,
   closeAddress,
   submitAddress,
+  disarmConfirm,
 } = useDealAction(async () => {
   // 전이가 끝나면 그 건은 내 할 일에서 빠지고 경매 목록의 상태 라벨도 바뀐다 — 둘 다 다시 받는다
   await Promise.all([loadTodos(), auctionsPanel.value?.refresh() ?? Promise.resolve()])
 })
+
+/**
+ * 탭이 바뀌면 수령 확인 2단계를 푼다 (S15P11A704-382).
+ *
+ * `useDealAction`이 하나뿐이라 무장 상태도 패널 사이에 공유되는데, 같은 거래가
+ * 「지금 할 일」과 「경매 목록」 **양쪽에서** 액션 버튼을 갖는다(`myAuctions`의 `actionCode`).
+ * 그래서 한 탭에서 1회 + 다른 탭에서 1회를 누르면 **두 번째 클릭이 곧바로 대금 지급**이 된다 —
+ * 각 탭에서 한 번씩 눌렀을 뿐이라 사용자는 되돌릴 수 없는 동작을 한 것을 모른다.
+ *
+ * 위 탭 watch에 합치지 않은 이유는 `disarmConfirm`이 여기서 선언돼 그 시점엔 아직 없기 때문이다.
+ * 지키는 대상 옆에 두는 편이 "왜 여기서 푸는지"도 잘 읽힌다.
+ */
+watch(activeTab, disarmConfirm)
 
 /**
  * 원장 화면은 활성 지갑 타입으로 탭이 갈린다 — 어느 카드에서 들어왔는지 `?cur=`로 넘겨 준다.

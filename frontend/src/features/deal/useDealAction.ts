@@ -49,6 +49,17 @@ export function useDealAction(reload: () => void | Promise<void>) {
     }
   }
 
+  /**
+   * 수령 확인 2단계를 푼다.
+   *
+   * **화면 맥락이 바뀌면 호출부가 반드시 불러야 한다** (S15P11A704-382).
+   * 이 composable은 마이페이지에 **하나**만 있고 「지금 할 일」·「경매 목록」 두 패널이 공유한다.
+   * 그래서 무장 상태(`confirmingDealId`)도 공유되는데, `myAuctions`의 `actionCode` 때문에
+   * **같은 거래가 두 탭 모두에서 액션 버튼을 갖는다.** 풀지 않으면 한 탭에서 1회 + 다른 탭에서 1회로
+   * 대금이 나간다 — 사용자는 각각 한 번씩 눌렀을 뿐이라 2단계를 거쳤다고 느끼지 못한다.
+   *
+   * "5초 뒤 자동 해제"는 이걸 못 막는다. 탭 전환은 클릭 한 번이라 그 창 안에 들어간다.
+   */
   function disarmConfirm() {
     clearTimer()
     confirmingDealId.value = null
@@ -140,5 +151,7 @@ export function useDealAction(reload: () => void | Promise<void>) {
     act,
     closeAddress,
     submitAddress,
+    /** 화면 맥락(탭 등)이 바뀔 때 호출한다 — 위 정의의 주석 참조 */
+    disarmConfirm,
   }
 }
