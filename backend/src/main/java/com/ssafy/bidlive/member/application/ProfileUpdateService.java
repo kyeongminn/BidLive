@@ -1,19 +1,9 @@
 package com.ssafy.bidlive.member.application;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
 import com.ssafy.bidlive.member.application.port.out.NicknameProhibitedWordSource;
 import com.ssafy.bidlive.member.domain.Member;
 import com.ssafy.bidlive.member.domain.NicknamePolicy;
 import com.ssafy.bidlive.member.domain.ProfileUpdateErrorCode;
-import com.ssafy.bidlive.member.domain.Term;
-import com.ssafy.bidlive.member.domain.TermCode;
-import com.ssafy.bidlive.member.domain.TermsPurpose;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,33 +13,16 @@ public class ProfileUpdateService {
 
 	private final MemberPersistence memberPersistence;
 	private final NicknameProhibitedWordSource prohibitedWordSource;
-	private final TermsQueryPersistence termsQueryPersistence;
-	private final Clock clock;
+	private final OnboardingStatusService onboardingStatusService;
 
-	@Autowired
 	public ProfileUpdateService(
 		MemberPersistence memberPersistence,
 		NicknameProhibitedWordSource prohibitedWordSource,
-		TermsQueryPersistence termsQueryPersistence
-	) {
-		this(
-			memberPersistence,
-			prohibitedWordSource,
-			termsQueryPersistence,
-			Clock.systemUTC()
-		);
-	}
-
-	ProfileUpdateService(
-		MemberPersistence memberPersistence,
-		NicknameProhibitedWordSource prohibitedWordSource,
-		TermsQueryPersistence termsQueryPersistence,
-		Clock clock
+		OnboardingStatusService onboardingStatusService
 	) {
 		this.memberPersistence = memberPersistence;
 		this.prohibitedWordSource = prohibitedWordSource;
-		this.termsQueryPersistence = termsQueryPersistence;
-		this.clock = clock;
+		this.onboardingStatusService = onboardingStatusService;
 	}
 
 	@Transactional
@@ -74,12 +47,11 @@ public class ProfileUpdateService {
 
 		member.changeNickname(nickname);
 		Member savedMember = memberPersistence.saveProfile(member);
-		boolean onboardingRequired = onboardingRequired(savedMember);
 
 		return new ProfileUpdateResult(
 			savedMember.getId(),
 			savedMember.getNickname(),
-			onboardingRequired,
+			onboardingStatusService.isOnboardingRequired(savedMember),
 			savedMember.getUpdatedAt()
 		);
 	}
@@ -98,34 +70,6 @@ public class ProfileUpdateService {
 			)) {
 			throw error(ProfileUpdateErrorCode.INVALID_NICKNAME);
 		}
-	}
-
-	private boolean onboardingRequired(Member member) {
-		Instant now = clock.instant();
-		List<Term> latestTerms = latestTerms(
-			termsQueryPersistence.findActiveTerms(TermsPurpose.ONBOARDING, now)
-		);
-		List<Long> requiredTermIds = latestTerms.stream()
-			.filter(Term::isRequired)
-			.map(Term::getId)
-			.toList();
-		Map<Long, Boolean> agreementStatuses =
-			termsQueryPersistence.findAgreementStatuses(
-				member.getId(),
-				requiredTermIds
-			);
-
-		boolean allRequiredTermsAgreed = requiredTermIds.stream()
-			.allMatch(termId -> agreementStatuses.getOrDefault(termId, false));
-		return member.getNickname() == null
-			|| member.getNickname().isBlank()
-			|| !allRequiredTermsAgreed;
-	}
-
-	private List<Term> latestTerms(List<Term> activeTerms) {
-		Map<TermCode, Term> latestByCode = new LinkedHashMap<>();
-		activeTerms.forEach(term -> latestByCode.putIfAbsent(term.getCode(), term));
-		return List.copyOf(latestByCode.values());
 	}
 
 	private ProfileUpdateException error(ProfileUpdateErrorCode errorCode) {
