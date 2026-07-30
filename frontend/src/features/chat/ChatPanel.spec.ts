@@ -727,6 +727,14 @@ describe('ChatPanel — 연결 상태 표시 (S15P11A704-425)', () => {
 // 꼬리 추가만 대상으로 한다 — 과거 조회 prepend까지 낭독되면 고치려던 소음보다 커진다.
 describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
   const region = (wrapper: VueWrapper) => wrapper.get('.sr-only[aria-live="polite"]')
+  /**
+   * 통지 문구 — 낭독 유실 방지 토글 문자(U+200B, S15P11A704-516)는 벗겨서 본다.
+   * 문구 자체를 단정하는 테스트들은 그 문자에 관심이 없고, **바뀌는지**는 아래 516 테스트가 따로 본다.
+   */
+  const announced = (wrapper: VueWrapper) =>
+    region(wrapper)
+      .text()
+      .replace(/\u200B/g, '')
 
   const mounted = async () => {
     setAnchorSupport(false)
@@ -750,7 +758,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     const { wrapper } = await mounted()
     // find로 본다 — 상주 여부가 이 테스트의 대상이라 없으면 throw가 아니라 false로 드러나야 한다
     expect(wrapper.find('.sr-only[aria-live="polite"]').exists()).toBe(true)
-    expect(region(wrapper).text()).toBe('')
+    expect(announced(wrapper)).toBe('')
   })
 
   it('메시지 목록은 role="log"이고 암시 라이브는 꺼 둔다 — prepend 낭독 방지', async () => {
@@ -759,12 +767,45 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     expect(list.attributes('aria-live')).toBe('off')
   })
 
+  // 같은 문구 유실 (S15P11A704-516). 447에서 **리더 없이 확정된** 결함이다 —
+  // 값이 같으면 Vue가 DOM을 갱신조차 하지 않으므로 리더에게 알릴 변경이 없다.
+  it('같은 문구가 연속으로 와도 리전 텍스트가 바뀐다 — 안 바뀌면 두 번째가 유실된다', async () => {
+    const { live, wrapper } = await mounted()
+
+    live.chat = [msg('a'), from('준호', 'ㅋㅋㅋ', 'b')]
+    await flushPromises()
+    const first = region(wrapper).text() // 마커까지 포함한 원문을 본다
+    expect(announced(wrapper)).toBe('준호: ㅋㅋㅋ')
+
+    // 같은 사람이 같은 말을 다시 — 문구는 같지만 DOM은 달라야 한다
+    live.chat = [...live.chat, from('준호', 'ㅋㅋㅋ', 'c')]
+    await flushPromises()
+
+    expect(announced(wrapper)).toBe('준호: ㅋㅋㅋ') // 사용자에게 읽히는 문구는 그대로
+    expect(region(wrapper).text()).not.toBe(first) // 그런데 텍스트는 바뀌었다
+  })
+
+  it('토글 문자는 문구를 오염시키지 않는다 — 화면·낭독에 나타나지 않는 문자여야 한다', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [msg('a'), from('준호', '안녕', 'b')]
+    await flushPromises()
+
+    // 마커가 붙은 쪽이든 아닌 쪽이든, 벗기면 문구가 온전해야 한다
+    expect(
+      region(wrapper)
+        .text()
+        .replace(/\u200B/g, ''),
+    ).toBe('준호: 안녕')
+    // 공백을 쓰면 정규화로 접혀 「바뀌지 않았다」로 판정될 여지가 남는다 — 공백이 아닌 문자여야 한다
+    expect(region(wrapper).text()).not.toMatch(/ $/)
+  })
+
   it('꼬리에 붙은 새 메시지를 발신자와 함께 통지한다', async () => {
     const { live, wrapper } = await mounted()
     live.chat = [msg('a'), from('준호', '안녕하세요', 'b')]
     await flushPromises()
 
-    expect(region(wrapper).text()).toBe('준호: 안녕하세요')
+    expect(announced(wrapper)).toBe('준호: 안녕하세요')
   })
 
   it('한 프레임에 여러 건이 들어오면 건수와 마지막만 통지한다 — 전부 읽으면 다음 묶음이 온다', async () => {
@@ -772,7 +813,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     live.chat = [msg('a'), from('준호', '먼저', 'b'), from('서연', '마지막', 'c')]
     await flushPromises()
 
-    expect(region(wrapper).text()).toBe('새 메시지 2개. 마지막 서연: 마지막')
+    expect(announced(wrapper)).toBe('새 메시지 2개. 마지막 서연: 마지막')
   })
 
   it('내가 보낸 메시지는 통지하지 않는다 — 직접 친 문장을 되읽는 소비다', async () => {
@@ -781,7 +822,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     live.chat = [msg('a'), msg('mine')]
     await flushPromises()
 
-    expect(region(wrapper).text()).toBe('')
+    expect(announced(wrapper)).toBe('')
   })
 
   it('실제 전송 경로(입력 → 전송)로도 통지하지 않는다 — 스토어가 올린 낙관 행 기준', async () => {
@@ -796,7 +837,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('안녕하세요') // 목록엔 들어갔다
-    expect(region(wrapper).text()).toBe('') // 통지는 안 한다
+    expect(announced(wrapper)).toBe('') // 통지는 안 한다
   })
 
   it('내 전송과 남의 메시지가 같은 프레임이면 남의 것만 통지한다', async () => {
@@ -805,7 +846,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     await flushPromises()
 
     // 내 행을 빼고 한 건이라 요약 없이 그대로 읽는다 — pinned 불리언으로 걸렀다면 둘 다 조용해진다
-    expect(region(wrapper).text()).toBe('서연: 안녕')
+    expect(announced(wrapper)).toBe('서연: 안녕')
   })
 
   it('과거 조회 prepend는 새 메시지로 통지하지 않는다', async () => {
@@ -813,7 +854,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     live.chat = [{ ...msg('old1'), older: true }, { ...msg('old2'), older: true }, msg('a')]
     await flushPromises()
 
-    expect(region(wrapper).text()).not.toContain('새 메시지')
+    expect(announced(wrapper)).not.toContain('새 메시지')
   })
 
   it('과거 조회는 시작과 끝을 알린다 — 꼬리 통지 대상이 아니어서 침묵하지 않게', async () => {
@@ -821,12 +862,12 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
 
     live.chatLoadingOlder = true
     await flushPromises()
-    expect(region(wrapper).text()).toBe('이전 메시지 불러오는 중')
+    expect(announced(wrapper)).toBe('이전 메시지 불러오는 중')
 
     live.chatHasMore = false
     live.chatLoadingOlder = false
     await flushPromises()
-    expect(region(wrapper).text()).toBe('이전 메시지를 모두 불러왔어요')
+    expect(announced(wrapper)).toBe('이전 메시지를 모두 불러왔어요')
   })
 
   it('연결 상태 변화를 통지한다 — 시각 배너는 v-if라 통지를 못 맡는다', async () => {
@@ -834,7 +875,7 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     live.connectionStatus = 'reconnecting'
     await flushPromises()
 
-    expect(region(wrapper).text()).toContain('연결이 끊겼어요')
+    expect(announced(wrapper)).toContain('연결이 끊겼어요')
   })
 
   it('전송 실패가 새로 생기면 조치 가능함을 함께 통지한다', async () => {
@@ -842,8 +883,8 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     live.chat = [{ ...msg('a'), failed: true }]
     await flushPromises()
 
-    expect(region(wrapper).text()).toContain('전송되지 않았어요')
-    expect(region(wrapper).text()).toContain('다시 시도')
+    expect(announced(wrapper)).toContain('전송되지 않았어요')
+    expect(announced(wrapper)).toContain('다시 시도')
   })
 })
 
