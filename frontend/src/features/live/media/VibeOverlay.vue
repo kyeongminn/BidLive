@@ -48,8 +48,31 @@ onUnmounted(() => {
 <template>
   <div class="pointer-events-none absolute inset-0 z-[5] overflow-hidden" aria-hidden="true">
     <!-- LiveLayout 하단 타이틀 바(bottom-0, z-[6], 약 90px·모바일 상시 노출)에 가리지 않게 그 위로 올린다(리뷰 2).
-         슬롯 래퍼가 z-auto라 z로는 z-[6]을 못 이겨 위치로 피한다(!46 배지와 같은 처리). -->
-    <div class="absolute bottom-24 left-4 flex flex-col items-start gap-1.5">
+         슬롯 래퍼가 z-auto라 z로는 z-[6]을 못 이겨 위치로 피한다(!46 배지와 같은 처리).
+
+         **좁은 화면에서는 최근 2개만 보인다**(S15P11A704-478). 스테이지가 `aspect-video`라 세로가 폭에
+         묶여 있어서, 칩 앵커(bottom-24 = 96px) 위로 남는 높이가 모바일에서 100px 정도뿐이다.
+         칩 하나가 30px + gap 6px이고, **거기에 vibe-rise의 -26px을 더해야 한다** — 칩은 수명 끝에 26px
+         위로 올라가므로 시각적 최상단이 layout보다 그만큼 높다(!228 리뷰 1이 잡았다. 처음 표는 이걸
+         빼먹어서 여유를 과대평가했다). 실측 기준(481) + rise 포함 계산:
+
+           칩 수   layout   +rise    360px(93)   375px(101)   390px(110)
+           2개     66px     92px     여유 1px     여유 9px      여유 18px
+           3개     102px    128px    35px 초과    27px 초과     18px 초과
+           4개     138px    164px    71px 초과    63px 초과     54px 초과
+
+         *3개를 골랐다면 390px에서 뒤집혔다* — rise를 빼면 「여유 8px」로 보이지만 실제로는 18px 초과다.
+         2개도 360px에서 여유가 1px뿐인데, 그 순간의 칩은 opacity 0으로 사라지는 중이라(키프레임 100%가
+         opacity 0) 눈에 보이는 잘림은 그보다 작다. 더 줄이면(1개) 연출이 사라지므로 2개에서 멈춘다.
+
+         그대로 두면 위쪽 칩이 통째로 잘려 「왜 두 개만 보이지」가 된다 — 잘림을 방치하는 대신
+         **의도적으로 최근 2개만 남긴다.** 오래된 것이 위에 쌓이므로 감출 대상은 앞쪽 자식이고,
+         그래서 `nth-child`가 아니라 `nth-last-child(n+3)`(마지막 2개를 뺀 전부)이다.
+         JS 상한(MAX_CHIPS)을 건드리지 않는 이유: resize 리스너 없이 CSS로 끝나고, 데스크톱은 4개가
+         그대로 보인다. -->
+    <div
+      class="absolute bottom-24 left-4 flex flex-col items-start gap-1.5 max-sm:[&>*:nth-last-child(n+3)]:hidden"
+    >
       <span
         v-for="c in chips"
         :key="c.id"
