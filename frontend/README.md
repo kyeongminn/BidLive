@@ -30,7 +30,7 @@ src/
 │  ├─ live/        # LIVE·BID·CHAT — 프레임 FE1, 미디어·소켓 FE2
 │  ├─ prediction/  # PRED (FE1)
 │  └─ result/      # 결과 리포트 (FE1)
-└─ mocks/          # 백엔드 연동 전 목 데이터·목 소켓
+└─ mocks/          # 아직 서버가 없는 것의 목 + 테스트용 가짜 서버(`*Server.ts`)
 ```
 
 ## 문서

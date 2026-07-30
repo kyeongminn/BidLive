@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 시연 전용 스위치 — 제품 UI가 아니다 (와이어프레임 login·signup의 demorow).
 // 실제로는 서버가 카카오 계정 식별자로 신규/기존을 판별한다.
-// TODO: 실 API 연동 시 이 컴포넌트와 호출부를 통째로 삭제한다.
+// TODO(S15P11A704-506): 목 로그인이 토큰 없는 세션을 만들어 더 이상 쓸 수 없다 — 호출부와 함께 삭제 예정.
 const newMember = defineModel<boolean>({ required: true })
 
 const OPTIONS = [

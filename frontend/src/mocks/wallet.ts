@@ -58,7 +58,7 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
 // 목 데이터는 모듈 로드 시각 기준으로 상대 시각을 만든다 (고정 epoch를 박으면 나중에 열었을 때 어색해진다).
-// TODO: shared/api/http.ts 경유 실API로 교체 — 서버가 created_at을 내려주므로 이 계산은 삭제한다.
+// 실 연동 뒤에는 **테스트 픽스처 전용**이다(S15P11A704-504) — `mocks/walletServer.ts`가 유일한 소비자다.
 const now = Date.now()
 
 export const mockWallets: Wallet[] = [

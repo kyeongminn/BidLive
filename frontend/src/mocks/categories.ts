@@ -1,11 +1,11 @@
 // ROOM-02 상품 카테고리 목 시드 — 서버의 `product_category` 마스터를 흉내 낸 것.
 // 참조: docs/04-백엔드-스키마-메모.md §3.4
 //
-// ⚠️ **화면은 이 배열을 직접 읽지 않는다.** `shared/api/rooms.ts`의 `getAuctionCategories()`가
-//    유일한 소비자이고, 화면은 `stores/category.ts`를 거친다.
+// ⚠️ **이제 테스트 픽스처다** (S15P11A704-504). 카테고리 조회가 실 API가 되면서
+//    `getAuctionCategories()`의 목 분기가 사라졌고, 소비자는 `mocks/roomServer.ts`와
+//    `stores/category.spec.ts` 둘뿐이다 — **화면 코드는 이 파일을 임포트하지 않는다.**
 //    명세가 "프론트의 하드코딩된 카테고리 목록 대신 이 API 결과를 사용한다"고 못 박은 부분이라,
-//    S15P11A704-397에서 화면 넷의 직접 참조를 끊었다. 목 시드 자체는 다른 도메인과 같이
-//    여기(`src/mocks/`)에 둔다 — `mocks/wallet.ts`의 `mockSettlementAccount`와 같은 배치다.
+//    S15P11A704-397에서 화면 넷의 직접 참조를 끊었다. 그 결론은 그대로다.
 //
 // 스키마 반영 사항
 // - `product_category.code`가 UNIQUE → 전송·매칭 키는 `code`, 화면 표시는 `name`
