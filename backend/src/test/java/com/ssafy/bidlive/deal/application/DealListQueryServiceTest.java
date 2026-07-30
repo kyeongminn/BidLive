@@ -12,7 +12,6 @@ import java.util.stream.IntStream;
 
 import com.ssafy.bidlive.deal.domain.DealListCursor;
 import com.ssafy.bidlive.deal.domain.DealRole;
-import com.ssafy.bidlive.deal.domain.DealStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -43,7 +42,7 @@ class DealListQueryServiceTest {
 			"키크론 Q1 Pro",
 			null,
 			74_000L,
-			DealStatus.COMPLETED,
+			"COMPLETED",
 			"판**",
 			BASE,
 			BASE.minusSeconds(dealId)
@@ -59,8 +58,8 @@ class DealListQueryServiceTest {
 	}
 
 	@Test
-	void 다음_장_판정을_위해_size보다_한_건_더_읽는다() {
-		// COUNT를 따로 치면 두 쿼리가 다른 스냅샷을 봐서 "있다는데 비어 있는" 경계가 생긴다
+	void 정규화된_size를_어댑터에_그대로_넘긴다() {
+		// 실제 +1은 어댑터(criteria.size() + 1)가 한다 — 여기서 검사하는 것은 넘어가는 값이다
 		when(query.findDeals(any())).thenReturn(items(3));
 
 		service.getDeals(criteria(20));
@@ -117,6 +116,20 @@ class DealListQueryServiceTest {
 		verify(query, org.mockito.Mockito.times(3)).findDeals(captor.capture());
 		assertThat(captor.getAllValues()).extracting(DealListCriteria::size)
 			.containsExactly(20, 100, 20);
+	}
+
+	@Test
+	void enum에_없는_상태가_와도_그대로_실어_보낸다() {
+		// deal_status에는 DB CHECK가 없다. valueOf로 왕복시키면 그 한 행 때문에 목록 전체가 500이 된다
+		DealListItem unknown = new DealListItem(
+			9L, 109L, DealRole.SELLER, "상품", null, 1_000L, "SOMETHING_NEW", "판**", null, BASE
+		);
+		when(query.findDeals(any())).thenReturn(List.of(unknown));
+
+		DealListPage page = service.getDeals(criteria(20));
+
+		assertThat(page.items()).singleElement()
+			.extracting(DealListItem::status).isEqualTo("SOMETHING_NEW");
 	}
 
 	@Test

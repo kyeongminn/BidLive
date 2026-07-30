@@ -28,14 +28,7 @@ public class JpaDealTodoQueryAdapter implements DealTodoQuery {
 			d.deal_id,
 			ar.auction_room_id,
 			p.title,
-			(
-				SELECT thumbnail.image_url
-				FROM product_image thumbnail
-				WHERE thumbnail.product_id = p.product_id
-					AND thumbnail.moderation_status <> 'BLOCKED'
-				ORDER BY thumbnail.is_thumbnail DESC, thumbnail.sort_order ASC
-				LIMIT 1
-			),
+			%s,
 			CASE WHEN d.buyer_member_id = :memberId THEN 'BUYER' ELSE 'SELLER' END,
 			d.deal_status,
 			d.final_price,
@@ -51,7 +44,7 @@ public class JpaDealTodoQueryAdapter implements DealTodoQuery {
 			OR (d.deal_status = 'WAITING_SHIPMENT' AND d.seller_member_id = :memberId)
 			OR (d.deal_status = 'WAITING_RECEIPT' AND d.buyer_member_id = :memberId)
 		ORDER BY %s ASC, d.deal_id ASC
-		""".formatted(LAST_CHANGED_AT, LAST_CHANGED_AT);
+		""".formatted(DealProductThumbnail.SELECT, LAST_CHANGED_AT, LAST_CHANGED_AT);
 
 	private final EntityManager entityManager;
 

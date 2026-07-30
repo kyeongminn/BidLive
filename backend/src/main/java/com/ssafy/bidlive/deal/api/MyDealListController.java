@@ -2,7 +2,9 @@ package com.ssafy.bidlive.deal.api;
 
 import com.ssafy.bidlive.deal.api.dto.MyDealListResponse;
 import com.ssafy.bidlive.deal.application.DealListCriteria;
+import com.ssafy.bidlive.deal.application.DealException;
 import com.ssafy.bidlive.deal.application.DealListQueryService;
+import com.ssafy.bidlive.deal.domain.DealErrorCode;
 import com.ssafy.bidlive.deal.domain.DealListCursor;
 import com.ssafy.bidlive.deal.domain.DealRole;
 import com.ssafy.bidlive.deal.domain.DealStatus;
@@ -34,7 +36,9 @@ public class MyDealListController {
 		@RequestParam(required = false) String role,
 		@RequestParam(required = false) String status,
 		@RequestParam(required = false) String cursor,
-		@RequestParam(required = false, defaultValue = "0") int size,
+		// int로 받으면 `size=abc`가 Spring 타입 변환에서 터져 이 도메인 오류 봉투를 벗어난다.
+		// 문자열로 받아 다른 파라미터와 같은 경로로 400을 낸다.
+		@RequestParam(required = false) String size,
 		Authentication authentication
 	) {
 		return MyDealListResponse.from(
@@ -43,7 +47,7 @@ public class MyDealListController {
 				parseRole(role),
 				parseStatus(status),
 				parseCursor(cursor),
-				size
+				parseSize(size)
 			))
 		);
 	}
@@ -56,18 +60,23 @@ public class MyDealListController {
 		try {
 			return DealRole.valueOf(value);
 		} catch (IllegalArgumentException exception) {
-			throw new InvalidDealListRequestException("role", exception);
+			throw new DealException(DealErrorCode.INVALID_DEAL_FILTER);
 		}
 	}
 
-	private static DealStatus parseStatus(String value) {
+	/**
+	 * {@code DealStatus}로 <b>검증만</b> 하고 값은 문자열 그대로 넘긴다 —
+	 * {@code deal_status}에 DB CHECK가 없어 조회 결과에는 enum에 없는 값도 올 수 있고,
+	 * 그때 enum으로 왕복시키면 목록 전체가 500이 된다.
+	 */
+	private static String parseStatus(String value) {
 		if (value == null || value.isBlank()) {
 			return null;
 		}
 		try {
-			return DealStatus.valueOf(value);
+			return DealStatus.valueOf(value).name();
 		} catch (IllegalArgumentException exception) {
-			throw new InvalidDealListRequestException("status", exception);
+			throw new DealException(DealErrorCode.INVALID_DEAL_FILTER);
 		}
 	}
 
@@ -78,7 +87,19 @@ public class MyDealListController {
 		try {
 			return DealListCursor.decode(value);
 		} catch (IllegalArgumentException exception) {
-			throw new InvalidDealListRequestException("cursor", exception);
+			throw new DealException(DealErrorCode.INVALID_CURSOR);
+		}
+	}
+
+	/** 생략하면 0(서비스가 기본값으로 되돌린다). 숫자가 아니면 필터와 같은 400이다 */
+	private static int parseSize(String value) {
+		if (value == null || value.isBlank()) {
+			return 0;
+		}
+		try {
+			return Integer.parseInt(value);
+		} catch (NumberFormatException exception) {
+			throw new DealException(DealErrorCode.INVALID_DEAL_FILTER);
 		}
 	}
 }

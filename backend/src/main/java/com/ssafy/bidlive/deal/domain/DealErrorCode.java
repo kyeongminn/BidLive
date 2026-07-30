@@ -14,5 +14,9 @@ public enum DealErrorCode {
 	NOT_DEAL_BUYER,
 	NOT_DEAL_SELLER,
 	INVALID_DEAL_STATUS,
-	INVALID_SHIPPING_ADDRESS
+	INVALID_SHIPPING_ADDRESS,
+	/** DEAL-01 목록의 `role`·`status` 필터가 알아볼 수 없는 값일 때 */
+	INVALID_DEAL_FILTER,
+	/** DEAL-01 목록의 커서가 깨졌을 때 */
+	INVALID_CURSOR
 }

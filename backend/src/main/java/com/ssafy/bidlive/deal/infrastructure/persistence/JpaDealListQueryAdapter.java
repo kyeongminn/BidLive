@@ -9,7 +9,6 @@ import com.ssafy.bidlive.deal.application.DealListCriteria;
 import com.ssafy.bidlive.deal.application.DealListItem;
 import com.ssafy.bidlive.deal.application.DealListQuery;
 import com.ssafy.bidlive.deal.domain.DealRole;
-import com.ssafy.bidlive.deal.domain.DealStatus;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.springframework.stereotype.Repository;
@@ -36,14 +35,7 @@ public class JpaDealListQueryAdapter implements DealListQuery {
 			ar.auction_room_id,
 			CASE WHEN d.buyer_member_id = :memberId THEN 'BUYER' ELSE 'SELLER' END,
 			p.title,
-			(
-				SELECT thumbnail.image_url
-				FROM product_image thumbnail
-				WHERE thumbnail.product_id = p.product_id
-					AND thumbnail.moderation_status <> 'BLOCKED'
-				ORDER BY thumbnail.is_thumbnail DESC, thumbnail.sort_order ASC
-				LIMIT 1
-			),
+			%s,
 			d.final_price,
 			d.deal_status,
 			CASE
@@ -59,7 +51,7 @@ public class JpaDealListQueryAdapter implements DealListQuery {
 		JOIN member seller ON seller.member_id = d.seller_member_id
 		JOIN member buyer ON buyer.member_id = d.buyer_member_id
 		WHERE (d.buyer_member_id = :memberId OR d.seller_member_id = :memberId)
-		""".formatted(SORTED_AT);
+		""".formatted(DealProductThumbnail.SELECT, SORTED_AT);
 
 	/** 최신순. 같은 시각이면 `deal_id`로 갈라 페이지 경계가 겹치지 않게 한다 */
 	private static final String ORDER_BY = " ORDER BY %s DESC, d.deal_id DESC LIMIT :limit"
@@ -94,7 +86,7 @@ public class JpaDealListQueryAdapter implements DealListQuery {
 			// size + 1 — 다음 장 존재 판정용
 			.setParameter("limit", criteria.size() + 1);
 		if (criteria.status() != null) {
-			query.setParameter("status", criteria.status().name());
+			query.setParameter("status", criteria.status());
 		}
 		if (criteria.cursor() != null) {
 			query.setParameter("cursorSortedAt", criteria.cursor().sortedAt().toString());
@@ -110,11 +102,12 @@ public class JpaDealListQueryAdapter implements DealListQuery {
 		return new DealListItem(
 			((Number) row[0]).longValue(),
 			((Number) row[1]).longValue(),
+			// 서버가 CASE로 만든 값이라 항상 BUYER/SELLER다 — DB 컬럼이 아니라 안전하다
 			DealRole.valueOf((String) row[2]),
 			(String) row[3],
 			(String) row[4],
 			((Number) row[5]).longValue(),
-			DealStatus.valueOf((String) row[6]),
+			(String) row[6],
 			SellerNicknameMask.of((String) row[7]),
 			toInstant(row[8]),
 			toInstant(row[9])

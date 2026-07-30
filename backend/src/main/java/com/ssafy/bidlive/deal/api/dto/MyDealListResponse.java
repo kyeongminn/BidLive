@@ -37,7 +37,7 @@ public record MyDealListResponse(List<Item> items, String nextCursor, boolean ha
 				item.productName(),
 				item.thumbnailUrl(),
 				item.finalPrice(),
-				item.status().name(),
+				item.status(),
 				item.counterpartyNickname(),
 				item.settledAt()
 			);
