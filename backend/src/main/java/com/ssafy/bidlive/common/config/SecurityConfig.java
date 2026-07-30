@@ -70,6 +70,10 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.POST, "/api/v1/auctions/*/bids").authenticated()
 				.requestMatchers(
 					HttpMethod.POST,
+					"/api/v1/auctions/*/predictions"
+				).authenticated()
+				.requestMatchers(
+					HttpMethod.POST,
 					"/api/v1/rooms/*/live/publisher",
 					"/api/v1/rooms/*/live/end",
 					"/api/v1/rooms/*/live/snapshot"
@@ -87,6 +91,7 @@ public class SecurityConfig {
 					"/api/v1/members/me",
 					"/api/v1/product-images",
 					"/api/v1/auctions/*/bids",
+					"/api/v1/auctions/*/predictions",
 					"/api/v1/rooms/*/live/publisher",
 					"/api/v1/rooms/*/live/subscriber",
 					"/api/v1/rooms/*/live/end",

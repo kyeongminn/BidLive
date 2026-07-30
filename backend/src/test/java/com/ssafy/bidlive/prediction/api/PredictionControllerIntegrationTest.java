@@ -86,7 +86,7 @@ class PredictionControllerIntegrationTest {
 			.andExpect(jsonPath("$.stakeAmount").value(300L))
 			.andExpect(jsonPath("$.status").value("PLACED"))
 			.andExpect(jsonPath("$.submittedAt")
-				.value(SUBMITTED_AT.toString()));
+				.value("2026-07-21T20:08:00+09:00"));
 
 		verify(commandService).createPrediction(
 			100L,
