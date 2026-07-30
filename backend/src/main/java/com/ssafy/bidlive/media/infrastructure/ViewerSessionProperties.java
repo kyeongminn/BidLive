@@ -37,6 +37,13 @@ public class ViewerSessionProperties {
 		return Duration.ofSeconds(ttlSeconds);
 	}
 
+	public Duration redisKeyTtl() {
+		return Duration.ofSeconds(Math.addExact(
+			ttlSeconds,
+			cleanupIntervalSeconds
+		));
+	}
+
 	private static long requirePositive(long value, String name) {
 		if (value <= 0) {
 			throw new IllegalArgumentException(name + "는 양수여야 합니다.");

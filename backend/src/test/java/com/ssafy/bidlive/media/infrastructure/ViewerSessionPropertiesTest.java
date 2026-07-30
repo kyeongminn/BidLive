@@ -16,6 +16,7 @@ class ViewerSessionPropertiesTest {
 
 		assertThat(properties.viewerTtl()).isEqualTo(Duration.ofSeconds(30));
 		assertThat(properties.getCleanupIntervalSeconds()).isEqualTo(10L);
+		assertThat(properties.redisKeyTtl()).isEqualTo(Duration.ofSeconds(40));
 	}
 
 	@Test
@@ -27,6 +28,7 @@ class ViewerSessionPropertiesTest {
 
 		assertThat(properties.viewerTtl()).isEqualTo(Duration.ofSeconds(60));
 		assertThat(properties.getCleanupIntervalSeconds()).isEqualTo(20L);
+		assertThat(properties.redisKeyTtl()).isEqualTo(Duration.ofSeconds(80));
 	}
 
 	@Test

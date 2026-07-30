@@ -3,6 +3,7 @@ package com.ssafy.bidlive.media.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -56,6 +57,8 @@ class ViewerSessionTrackingServiceTest {
 
 		verify(sessionStore, times(3)).record(42L, "session-1", NOW);
 		verify(sessionStore, times(2)).record(84L, "session-1", NOW);
+		verify(viewerCountService, times(3)).refresh(42L);
+		verify(viewerCountService, times(2)).refresh(84L);
 	}
 
 	@Test
@@ -120,17 +123,20 @@ class ViewerSessionTrackingServiceTest {
 			.doesNotThrowAnyException();
 
 		verify(sessionStore, times(2)).record(42L, "session-1", NOW);
+		verify(viewerCountService).refresh(42L);
 	}
 
 	@Test
 	void keepsDisconnectNonBlockingWhenRedisRemoveFails() {
 		service.subscribe("session-1", "viewers", 42L);
+		clearInvocations(viewerCountService);
 		doThrow(new IllegalStateException("redis unavailable"))
 			.when(sessionStore)
 			.remove(42L, "session-1");
 
 		assertThatCode(() -> service.disconnect("session-1"))
 			.doesNotThrowAnyException();
+		verify(viewerCountService, never()).refresh(42L);
 	}
 
 	@Test

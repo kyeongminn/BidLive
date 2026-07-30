@@ -1,24 +1,41 @@
 package com.ssafy.bidlive.media.infrastructure.redis;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
 import com.ssafy.bidlive.media.application.port.out.ViewerSessionStore;
+import com.ssafy.bidlive.media.infrastructure.ViewerSessionProperties;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
-/** 활성 STOMP 세션을 Redis ZSET으로 저장하고 조회·만료 정리·활성 수 집계를 수행합니다. */
+/** 활성 STOMP 세션을 TTL이 있는 Redis ZSET으로 저장하고 만료 정리·활성 수 집계를 수행합니다. */
 @Repository
 public class RedisViewerSessionStore implements ViewerSessionStore {
 
-	private final StringRedisTemplate redisTemplate;
+	private static final RedisScript<Long> RECORD_SESSION_SCRIPT = RedisScript.of("""
+		redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+		redis.call('PEXPIRE', KEYS[1], ARGV[3])
+		return 1
+		""", Long.class);
 
-	public RedisViewerSessionStore(StringRedisTemplate redisTemplate) {
+	private final StringRedisTemplate redisTemplate;
+	private final Duration redisKeyTtl;
+
+	public RedisViewerSessionStore(
+		StringRedisTemplate redisTemplate,
+		ViewerSessionProperties properties
+	) {
 		this.redisTemplate = Objects.requireNonNull(redisTemplate, "redisTemplate");
+		this.redisKeyTtl = Objects.requireNonNull(
+			properties,
+			"properties"
+		).redisKeyTtl();
 	}
 
 	@Override
@@ -30,11 +47,16 @@ public class RedisViewerSessionStore implements ViewerSessionStore {
 		Objects.requireNonNull(stompSessionId, "stompSessionId");
 		Objects.requireNonNull(lastSeenAt, "lastSeenAt");
 
-		redisTemplate.opsForZSet().add(
-			MediaRedisKey.viewerSessions(auctionId),
+		Long result = redisTemplate.execute(
+			RECORD_SESSION_SCRIPT,
+			List.of(MediaRedisKey.viewerSessions(auctionId)),
+			Long.toString(lastSeenAt.toEpochMilli()),
 			stompSessionId,
-			lastSeenAt.toEpochMilli()
+			Long.toString(redisKeyTtl.toMillis())
 		);
+		if (result == null) {
+			throw new IllegalStateException("접속 세션 기록 결과를 확인할 수 없습니다.");
+		}
 	}
 
 	@Override

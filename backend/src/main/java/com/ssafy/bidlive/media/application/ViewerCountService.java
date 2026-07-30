@@ -58,6 +58,9 @@ public class ViewerCountService {
 					auctionId,
 					measuredInstant.minus(viewerTtl)
 				);
+				if (previousCount == null && currentCount == 0L) {
+					return 0L;
+				}
 				if (previousCount != null && previousCount == currentCount) {
 					return previousCount;
 				}

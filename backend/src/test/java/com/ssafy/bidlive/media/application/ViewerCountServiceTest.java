@@ -67,6 +67,16 @@ class ViewerCountServiceTest {
 	}
 
 	@Test
+	void skipsUnknownInitialZeroCount() {
+		when(sessionStore.removeExpiredAndCount(42L, NOW.minus(VIEWER_TTL)))
+			.thenReturn(0L);
+
+		service.refresh(42L);
+
+		verify(publisher, never()).publish(any(ViewerCountUpdate.class));
+	}
+
+	@Test
 	void skipsDuplicateCount() {
 		when(sessionStore.removeExpiredAndCount(42L, NOW.minus(VIEWER_TTL)))
 			.thenReturn(3L);
