@@ -75,6 +75,10 @@ public class SecurityConfig {
 					"/api/v1/rooms/*/live/snapshot"
 				).authenticated()
 				.requestMatchers(HttpMethod.POST, "/api/v1/ai/products/inspect").authenticated()
+				.requestMatchers(
+					HttpMethod.DELETE,
+					"/api/v1/auction-rooms/*"
+				).authenticated()
 				.anyRequest().permitAll()
 			)
 			.cors(Customizer.withDefaults())
@@ -87,6 +91,9 @@ public class SecurityConfig {
 					"/api/v1/members/me",
 					"/api/v1/product-images",
 					"/api/v1/auctions/*/bids",
+					// 경매방 삭제(ROOM-04 DELETE)·수정(ROOM-04 PATCH). 빠뜨리면 CsrfFilter가
+					// 인증 판정 **전에** 403으로 끊어, 명세의 401 UNAUTHORIZED가 나가지 않는다.
+					"/api/v1/auction-rooms/*",
 					"/api/v1/rooms/*/live/publisher",
 					"/api/v1/rooms/*/live/subscriber",
 					"/api/v1/rooms/*/live/end",
@@ -123,7 +130,9 @@ public class SecurityConfig {
 
 		CorsConfiguration configuration = new CorsConfiguration();
 		configuration.setAllowedOrigins(List.of(frontendOrigin));
-		configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
+		// DELETE는 경매방 삭제(ROOM-04)가 쓴다. 빠뜨리면 서버 로직이 맞아도 브라우저가 preflight에서
+		// 막는데, curl로는 통과하므로 브라우저로 확인하지 않으면 발견되지 않는다.
+		configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
 		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
 		configuration.setAllowCredentials(true);
 

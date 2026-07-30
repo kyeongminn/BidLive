@@ -44,6 +44,9 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 	 */
 	private static final String NOT_BLOCKED_PRODUCT = "p.moderation_status <> 'BLOCKED'";
 
+	/** 논리 삭제된 방(ROOM-04)은 공개 목록과 집계에서 모두 빠진다. */
+	private static final String NOT_DELETED = "ar.deleted_at IS NULL";
+
 	private static final String SELECT_ROOMS = """
 		SELECT
 			ar.auction_room_id,
@@ -113,6 +116,7 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 		Map<String, Object> parameters = new LinkedHashMap<>();
 		List<String> conditions = new ArrayList<>();
 		conditions.add(PUBLIC_STATUSES);
+		conditions.add(NOT_DELETED);
 		conditions.add(NOT_BLOCKED_PRODUCT);
 		addScopeConditions(criteria, conditions, parameters);
 		if (criteria.status() != null) {
@@ -151,6 +155,7 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 		Map<String, Object> parameters = new LinkedHashMap<>();
 		List<String> conditions = new ArrayList<>();
 		conditions.add(PUBLIC_STATUSES);
+		conditions.add(NOT_DELETED);
 		conditions.add(NOT_BLOCKED_PRODUCT);
 		addScopeConditions(criteria, conditions, parameters);
 
