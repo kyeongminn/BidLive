@@ -17,8 +17,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 // 값(OpenVidu)은 connect()에서 동적 import한다 — SDK가 ~200KB라 목 모드 번들에 딸려 들어가지 않게(208과 같은 패턴).
 // 타입만 정적 import(런타임 코드 아님).
 import type { OpenVidu, Session, StreamEvent, SessionDisconnectedEvent } from 'openvidu-browser'
-import { useRoute } from 'vue-router'
 import { isMockApi } from '@/shared/api/mock'
+import { useMockDemoFlag } from '@/shared/lib/useMockDemoFlag'
 import { issueSubscriberToken } from './api'
 
 const props = defineProps<{
@@ -37,9 +37,6 @@ const props = defineProps<{
 type StageStatus =
   'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'stream-ended' | 'error' | 'mock'
 const status = ref<StageStatus>('connecting')
-
-// 목 데모 쿼리(`?audiodemo=1`)를 읽기 위한 것뿐이다 — 아래 audioDemo 참조.
-const route = useRoute()
 
 const videoRef = ref<HTMLVideoElement | null>(null)
 // SDK 객체는 반응형이 아니다(스트림 핸들·소켓을 품고 있어 reactive로 감싸면 안 된다)
@@ -122,11 +119,8 @@ function onVolumeInput(event: Event): void {
 //
 // 상시 노출로 하지 않는 이유는 ChatPanel의 시연 스트립과 같다(453, !161 리뷰) — **시연도 목 모드로 돈다.**
 // 상시로 켜면 심사위원 화면에 소리가 안 나는 슬라이더가 보인다. 잊었을 때의 비용이 한쪽으로만 쏠려 있다.
-const audioDemo = computed(() => {
-  if (!isMockApi()) return false
-  const flag = route.query.audiodemo
-  return flag !== undefined && flag !== '0' // `?audiodemo` · `?audiodemo=1` 모두 허용
-})
+// 쿼리 파싱은 둘이 같아 shared/lib으로 뽑았다(!184 리뷰 1) — `?audiodemo` · `?audiodemo=` · `=1` 모두 켬.
+const audioDemo = useMockDemoFlag('audiodemo')
 const canControlAudio = computed(() => hasStream.value || audioDemo.value)
 
 // 전체화면 (S15P11A704-423) — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇혀 몰입 시청이 안 되는 문제.
@@ -397,10 +391,14 @@ onUnmounted(() => {
       <span class="truncate">네트워크가 불안정해요 — 재연결 중…</span>
     </div>
 
-    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5). -->
+    <!-- 비-라이브 상태 오버레이 (스테이지 다크 위). 재연결이라도 남길 프레임이 없으면 여기서 안내한다(리뷰 5).
+         **pointer-events를 풀어 둔다**(!184 리뷰 3) — inset-0으로 스테이지 전체를 덮으므로, 클릭을 막으면
+         그 아래·위의 컨트롤이 상태에 따라 조용히 죽는다. 지금은 컨트롤이 z-[7]로 히트테스트를 이겨서
+         목 모드 데모(?audiodemo)가 성립하는데, 이 오버레이가 나중에 z를 얻으면 그 데모가 조용히 죽고
+         테스트는 DOM 존재만 보므로 안 깨진다. 클릭이 필요한 것은 「다시 시도」 버튼뿐이라 그쪽만 되살린다. -->
     <div
       v-if="status !== 'live' && !(status === 'reconnecting' && hasStream)"
-      class="text-on-dark-dim absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
+      class="text-on-dark-dim pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
       role="status"
     >
       <svg
@@ -419,7 +417,7 @@ onUnmounted(() => {
       <button
         v-if="status === 'error'"
         type="button"
-        class="text-on-dark rounded-full border border-white/20 px-4 py-1.5 text-[12px] font-medium transition-colors hover:bg-white/10 motion-reduce:transition-none"
+        class="text-on-dark pointer-events-auto rounded-full border border-white/20 px-4 py-1.5 text-[12px] font-medium transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
         @click="connect"
       >
         다시 시도

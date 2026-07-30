@@ -10,6 +10,7 @@ import ChatPanel from './ChatPanel.vue'
 // (S15P11A704-430). 라우터 없이 부르면 undefined라 AppHeader.spec과 같은 방식으로 최소 스텁만 준다.
 const currentPath = ref('/rooms/1/live')
 // 시연 스트립은 `?chatdemo=1` 옵트인이다(453, !161 리뷰) — 쿼리도 바꿀 수 있어야 한다.
+// 파싱 변형(`?k`은 null이고 `?k=`은 '')은 shared/lib/useMockDemoFlag.spec.ts가 덮는다 — 여기선 배선만 본다.
 const currentQuery = ref<Record<string, string>>({})
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -931,14 +932,6 @@ describe('ChatPanel — 시연 스트립 옵트인 게이트 (S15P11A704-453)', 
   it('?chatdemo=1이면 뜬다', async () => {
     setAnchorSupport(false)
     currentQuery.value = { chatdemo: '1' }
-    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
-    await flushPromises()
-    expect(hasStrip(wrapper)).toBe(true)
-  })
-
-  it('값 없이 ?chatdemo만 붙여도 뜬다 — 손으로 치는 쿼리라 관대하게', async () => {
-    setAnchorSupport(false)
-    currentQuery.value = { chatdemo: '' }
     const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
     await flushPromises()
     expect(hasStrip(wrapper)).toBe(true)

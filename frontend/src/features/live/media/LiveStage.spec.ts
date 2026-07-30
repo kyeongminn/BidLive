@@ -399,6 +399,8 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
 
   // 위 결정의 대가: **목 모드에서 이 UI를 볼 방법이 없다**(S15P11A704-470).
   // 실 미디어 서버 없이 배치·펼침·키보드를 확인해야 하는데 화면에 없으면 확인할 수가 없다.
+  // 여기서 볼 것은 **배선**뿐이다 — `?k`(null)·`?k=`·`?k=0` 같은 파싱 변형은
+  // shared/lib/useMockDemoFlag.spec.ts가 한곳에서 덮는다(!184 리뷰 2).
   describe('목 모드 확인용 쿼리 ?audiodemo (S15P11A704-470)', () => {
     it('쿼리를 붙이면 목 모드에서도 스피커·슬라이더가 뜬다', async () => {
       h.isMock.value = true
@@ -408,14 +410,6 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
 
       expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
       expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(true)
-    })
-
-    it('값 없이 ?audiodemo만 붙여도 뜬다 — 손으로 치는 쿼리라 관대하게', async () => {
-      h.isMock.value = true
-      currentQuery.value = { audiodemo: '' }
-      const wrapper = mount(LiveStage, { props: { roomId: 1 } })
-      await flushPromises()
-      expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
     })
 
     it('실 모드에선 쿼리를 켜도 스트림 전에는 안 뜬다 — 목 전용 스위치다', async () => {
