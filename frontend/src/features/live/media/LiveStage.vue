@@ -71,6 +71,10 @@ const canShowControls = computed(
 // 음량 (S15P11A704-465) — 스피커에 마우스를 올리면 펼쳐지는 슬라이더로 조절한다(유튜브 방식).
 // **퍼센트로 들고 있다.** <video>.volume은 0~1이지만 <input type="range">의 값이 그대로 리더에 읽히므로
 // (0.65보다 65가 낫다) 경계에서 한 번만 나눈다. 단위가 둘로 갈리지 않게 상태는 이쪽 하나뿐이다.
+//
+// DOM 반영은 **muted와 같은 방식으로 템플릿 바인딩에 맡긴다**(`:volume`, !182 리뷰 1). 명령형으로 쓰면
+// volumePercent를 바꾸는 경로가 늘어날 때 동기화를 잊는 순간 화면 값과 실제 소리가 어긋나고, 예외도
+// 로그도 안 남는다. 네이티브 컨트롤(controls)을 쓰지 않으므로 역방향 동기화도 필요 없다.
 const volumePercent = ref(100)
 // 0으로 내렸다가 스피커로 되돌릴 때 복구할 값 — 없으면 "음소거 해제"가 무음 해제가 되어 아무 일도 안 일어난다.
 // 화면에 그리지 않는 값이라 ref가 아니어도 된다.
@@ -79,14 +83,6 @@ let lastAudiblePercent = 100
 // **"소리가 안 나는 상태"는 muted 하나로 판정되지 않는다.** 슬라이더를 0까지 내리면 muted는 false인데도
 // 무음이다 — 그때 스피커 아이콘이 「소리 나는 중」으로 보이면 화면이 거짓말을 한다(유튜브도 0이면 사선을 켠다).
 const silent = computed(() => muted.value || volumePercent.value === 0)
-
-// 두 값을 항상 같이 쓴다 — 한쪽만 쓰면 muted를 풀었는데 volume이 0이거나 그 반대인 상태가 남는다.
-function applyAudio(): void {
-  const v = videoRef.value
-  if (!v) return
-  v.muted = muted.value
-  v.volume = volumePercent.value / 100
-}
 
 // 음소거 토글 (S15P11A704-423) — 첫 클릭은 자동재생 정책상의 「소리 켜기」 제스처를 겸한다(S15P11A704-421).
 // 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다.
@@ -98,7 +94,6 @@ function toggleMute(): void {
   } else {
     muted.value = true
   }
-  applyAudio()
 }
 
 // 슬라이더 조작 (S15P11A704-465 확정 결정) — **움직이면 음소거가 풀린다**(유튜브와 동일).
@@ -112,7 +107,6 @@ function onVolumeInput(event: Event): void {
     lastAudiblePercent = next
     muted.value = false
   }
-  applyAudio()
 }
 
 // 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안(목 모드는 소리가 없다).
@@ -348,6 +342,7 @@ onUnmounted(() => {
       ref="videoRef"
       class="h-full w-full object-cover"
       :muted="muted"
+      :volume="volumePercent / 100"
       autoplay
       playsinline
       @playing="onStreamPlaying"
@@ -495,12 +490,15 @@ onUnmounted(() => {
 
              치수 둘은 서로 물려 있다.
               · 펼친 폭 w-20(80px) = input w-16(64px) + mx-2(8+8). 어긋나면 오른쪽 여백이 잘린다.
-              · span에 h-6을 준 것은 **thumb이 세로로 잘리지 않게** 하려는 것이다 — overflow-hidden이
-                가로만 자를 수는 없다(한 축만 hidden이면 다른 축이 auto가 되어 스크롤바가 생긴다).
+              · span에 h-7을 준 것은 **thumb과 포커스 링이 세로로 잘리지 않게** 하려는 것이다 —
+                overflow-hidden이 가로만 자를 수는 없다(한 축만 hidden이면 다른 축이 auto가 되어
+                스크롤바가 생긴다). 필요 높이는 네이티브 range 높이(16~20px) + outline-offset-2 +
+                outline-2 = 24~28px이라 h-6(24px)은 여유가 0이고 브라우저에 따라 잘린다(!182 리뷰 3).
+                버튼 높이(약 30px)가 알약 높이를 정하므로 h-7로 올려도 겉모습은 그대로다.
                 input 높이를 지정하지 않는 것도 같은 이유다: 네이티브 크기를 쓰면 thumb이 온전히 들어온다.
                 트랙 색을 직접 칠하려면 벤더 의사요소가 필요해 accent-on-dark(네이티브 틴트)로 둔다. -->
         <span
-          class="flex h-6 items-center overflow-hidden transition-[width,opacity] duration-200 group-hover/volume:w-20 group-hover/volume:opacity-100 focus-within:w-20 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:w-0 [@media(hover:hover)]:opacity-0"
+          class="flex h-7 items-center overflow-hidden transition-[width,opacity] duration-200 group-hover/volume:w-20 group-hover/volume:opacity-100 focus-within:w-20 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:w-0 [@media(hover:hover)]:opacity-0"
         >
           <input
             class="accent-on-dark mx-2 w-16 flex-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
