@@ -2,9 +2,10 @@
 //
 // HTTP는 전부 `shared/api`의 함수를 거친다 (AGENTS.md 규칙 8) — 여기서 fetch/axios를 직접 부르지 않는다.
 // 이 모듈이 하는 일은 둘뿐이다.
-//   ① 목 모드일 때 `mocks/resultFixtures.ts`의 시나리오를 대신 돌려준다.
-//      (`shared/api/results.ts`의 목 분기는 낙찰 한 장뿐이라 4분기·3분기를 확인할 수 없고,
-//       `shared/api/**`에는 이 MR에서 새 파일을 만들지 않기로 했다.)
+//   ① 목 모드일 때 `mocks/resultFixtures.ts`의 시나리오를 대신 돌려준다 — 역할 4분기(-67)·
+//      유찰 사유 3분기(-69)를 실제 경매를 끝내지 않고 확인하기 위한 데모 경로다.
+//      **여기가 결과 화면의 유일한 목이다** — `shared/api/results.ts`의 목 분기는 걷어냈다
+//      (S15P11A704-518). 실 모드(`VITE_API_MOCK=false`)에서는 이 분기를 타지 않는다.
 //   ② "결과 확정 전"을 화면이 구분할 수 있게 오류 코드를 판정한다.
 
 import { extractApiErrorCode, extractApiErrorStatus } from '@/shared/lib/apiError'

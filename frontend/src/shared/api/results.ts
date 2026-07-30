@@ -6,7 +6,6 @@
 // (`docs/02`가 `/rooms/:id/result`와 `/rooms/:id/nosale` 두 화면으로 나눈 것과 대응된다.)
 
 import { http } from '@/shared/api/http'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { AUCTION_ROOMS_PATH } from '@/shared/api/rooms'
 import type { MaskedBidEntry } from '@/shared/api/bids'
 import type {
@@ -122,29 +121,14 @@ export function isSoldResult(result: AuctionResultResponse): result is SoldAucti
 }
 
 /**
- * DEAL-06·DEAL-08 경매 결과 조회.
+ * DEAL-06·DEAL-08 경매 결과 조회. `AuctionResultController`(S15P11A704-295)에 붙는다.
  * 결과가 확정되기 전에는 조회할 수 없고, 마스킹은 전부 서버가 한다(AGENTS.md 규칙 6).
+ *
+ * 목 분기는 없다 — 서버에 컨트롤러가 있으므로 여기서 응답을 지어내면 어긋난 걸 못 잡는다
+ * (S15P11A704-518). 목 모드의 역할·유찰 시나리오 데모는 `features/result/resultSource.ts`가
+ * `mocks/resultFixtures.ts`로 담당한다.
  */
 export async function getAuctionResult(auctionId: Id): Promise<AuctionResultResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    const sold: SoldAuctionResult = {
-      auctionId,
-      resultType: 'SOLD',
-      viewerRole: 'LOSING_BIDDER',
-      winnerLabel: '김**',
-      finalPrice: 74_000,
-      priceDecisionType: 'SECOND_PRICE',
-      myBidSettlement: { result: 'LOST', submittedAmount: 61_000, releasedAmount: 61_000 },
-      myPredictionSettlement: null,
-      bids: [
-        { bidderLabel: '박**', amount: 82_000, submittedAt: new Date().toISOString() },
-        { bidderLabel: '나', amount: 61_000, submittedAt: new Date().toISOString() },
-      ],
-      predictionBands: [],
-    }
-    return sold
-  }
   const { data } = await http.get<AuctionResultResponse>(
     `${AUCTION_ROOMS_PATH}/${auctionId}/result`,
   )
