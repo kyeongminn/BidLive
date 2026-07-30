@@ -24,6 +24,8 @@ import { isMockApi } from '@/shared/api/mock'
 import LiveStage from '@/features/live/media/LiveStage.vue'
 import VibeOverlay from '@/features/live/media/VibeOverlay.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
+import ReportModal from '@/features/report/ReportModal.vue'
+import { useAuctionReport } from '@/features/report/useAuctionReport'
 import LiveLayout from './LiveLayout.vue'
 
 const route = useRoute()
@@ -94,6 +96,21 @@ function goRoomList() {
 // 그 방이 없고, 그러면 아래 폴백(30,000P)으로 조용히 떨어져 입찰 검증 기준이 틀어진다
 // (S15P11A704-396).
 const currentRoom = computed(() => room.detailOf(auctionId.value))
+
+/**
+ * DEAL-04 신고. 상세를 아직 못 받았으면 버튼을 내지 않는다 — `isSeller`를 모르는 채로 띄우면
+ * 판매자에게도 보이고, 그건 서버가 403으로 되돌린다.
+ */
+const {
+  open: reportOpen,
+  pending: reportPending,
+  error: reportError,
+  notice: reportNotice,
+  openModal: openReport,
+  closeModal: closeReport,
+  submit: submitReport,
+} = useAuctionReport(() => auctionId.value || null)
+const canReport = computed(() => currentRoom.value !== undefined && !currentRoom.value.isSeller)
 const reservePrice = computed(() => currentRoom.value?.reservePrice ?? 30_000)
 const roomTitle = computed(
   () => currentRoom.value?.title ?? '기계식 키보드 커스텀 풀빌드 (게이트론 저소음 적축)',
@@ -173,6 +190,17 @@ function onBack() {
 
 <template>
   <LiveLayout :title="roomTitle" seller-name="지훈" :viewer-count="live.viewerCount" @back="onBack">
+    <!-- DEAL-04 신고. 판매자 본인에게는 내지 않는다 — 서버도 403으로 막지만 누를 수 있게 두지 않는다 -->
+    <template v-if="canReport" #header-action>
+      <button
+        type="button"
+        class="text-on-dark hover:bg-red/80 rounded-full bg-white/10 px-3 py-[5px] text-xs backdrop-blur-sm transition motion-reduce:transition-none"
+        @click="openReport()"
+      >
+        신고
+      </button>
+    </template>
+
     <!-- FE2 — WebRTC 스테이지 (features/live/media/LiveStage.vue). 실 모드는 OpenVidu 수신, 목 모드는 플레이스홀더 -->
     <template #video="{ fullscreenTarget }">
       <!-- 전체화면 대상은 프레임이 준다 — 타이머 칩·prodbar까지 함께 들어가야 한다(S15P11A704-433) -->
@@ -275,4 +303,22 @@ function onBack() {
     @leave="goRoomList"
     @detail="goResultDetail"
   />
+
+  <!-- 신고 모달·안내도 스테이지가 아니라 화면 전체 위에 얹는다 (RevealOverlay와 같은 이유) -->
+  <ReportModal
+    v-if="reportOpen"
+    :product-title="roomTitle"
+    :seller-nickname="currentRoom?.seller.nickname ?? null"
+    :pending="reportPending"
+    :submit-error="reportError"
+    @close="closeReport"
+    @submit="submitReport"
+  />
+  <p
+    v-if="reportNotice"
+    class="bg-ink text-on-dark fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2.5 text-[13px] font-medium shadow-lg"
+    role="status"
+  >
+    {{ reportNotice }}
+  </p>
 </template>
