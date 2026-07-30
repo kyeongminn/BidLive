@@ -22,12 +22,20 @@ import { isMockApi } from '@/shared/api/mock'
  *
  * 셋 다 켬으로 보고, 끄는 표기는 `?k=0` 하나뿐이다(쿼리를 지우는 것과 같게).
  * 같은 키를 반복하면(`?k=1&k=0`) 배열이 와서 켬이 되는데, 켜고 끄는 스위치에 그렇게 칠 이유가 없어 둔다.
+ *
+ * `defaultOn`은 **쿼리가 없을 때의 값**이다(S15P11A704-475). 둘이 갈린다:
+ * - `?chatdemo` (기본 끔) — 시연 스트립은 켤 때만 필요하다
+ * - `?audiodemo` (기본 켬) — 목 모드에 오디오 컨트롤이 원래 안 뜨는데, 쿼리를 붙여야 보이면
+ *   확인 비용이 너무 크다. 그래서 기본으로 켜고 `?audiodemo=0`으로 감춘다.
+ *
+ * 어느 쪽이든 `isMockApi()` 가드가 먼저다 — 실 모드에서는 `defaultOn`도 무시된다.
  */
-export function useMockDemoFlag(key: string): ComputedRef<boolean> {
+export function useMockDemoFlag(key: string, defaultOn = false): ComputedRef<boolean> {
   const route = useRoute()
   return computed(() => {
     if (!isMockApi()) return false
     const flag = route.query[key]
-    return flag !== undefined && flag !== '0'
+    if (flag === undefined) return defaultOn
+    return flag !== '0'
   })
 }
