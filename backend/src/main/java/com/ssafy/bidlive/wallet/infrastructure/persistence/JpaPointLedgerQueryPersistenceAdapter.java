@@ -41,7 +41,7 @@ public class JpaPointLedgerQueryPersistenceAdapter
 				trade.held_delta,
 				trade.available_balance_after,
 				trade.held_balance_after,
-				CASE
+				COALESCE(trade.reference_type, CASE
 					WHEN trade.deal_id IS NOT NULL THEN 'DEAL'
 					WHEN trade.point_charge_id IS NOT NULL
 						OR trade.transaction_type = 'CHARGE'
@@ -60,8 +60,8 @@ public class JpaPointLedgerQueryPersistenceAdapter
 						)
 						THEN 'AUCTION'
 					ELSE 'ADMIN'
-				END AS reference_type,
-				CASE
+				END) AS reference_type,
+				COALESCE(trade.reference_id, CASE
 					WHEN trade.deal_id IS NOT NULL
 						THEN trade.deal_id
 					WHEN trade.point_charge_id IS NOT NULL
@@ -78,7 +78,7 @@ public class JpaPointLedgerQueryPersistenceAdapter
 						)
 						THEN participant.auction_room_id
 					ELSE NULL
-				END AS reference_id,
+				END) AS reference_id,
 				trade.created_at,
 				0 AS source_order
 			FROM trade_point_ledger trade
