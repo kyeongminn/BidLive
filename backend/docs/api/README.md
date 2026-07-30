@@ -35,21 +35,24 @@
 > 각 명세의 메타데이터 표에 **`| 구현 |` 행**을 따로 넣었다. 근거는 추측이 아니라
 > **백엔드 소스의 `@RestController` 매핑 전수 대조**이고, 컨트롤러 클래스명을 함께 적었다.
 >
-> 마지막 대조: **2026-07-30** (`dev` 기준). ⚠️ **이 표는 며칠이면 낡는다** — 고칠 때
+> 마지막 대조: **2026-07-31** (`dev` `79b4726` 기준). ⚠️ **이 표는 며칠이면 낡는다** — 고칠 때
 > 기억에 의존하지 말고 매핑을 다시 훑는다.
+>
+> 실제로 낡았던 적이 있다: 2026-07-30 대조 뒤 개별 명세의 `| 구현 |` 행은 갱신됐는데
+> **이 요약표만 DEAL-01·DEAL-06/08을 ❌로 달고 있었다** (S15P11A704-520). 두 곳을 같이 고친다.
 
 | | 기능 ID | Method | Path / Destination | 근거 · 비고 |
 | --- | --- | --- | --- | --- |
 | ❌ | `AI-03` | `GET` | [/api/v1/auction-rooms/{auctionId}/catch-up-summary](./auction/ai-03-get-auction-rooms-by-auctionid-catch-up-summary-2ae776eb.md) | 프론트는 `catchUpSummaryAvailable: false`로 카드를 감춘다 (ROOM-07 join 응답) |
-| ❌ | `DEAL-01` | `GET` | [/api/v1/members/me/deals](./deal/deal-01-get-members-me-deals-4a7776eb.md) | 거래 **목록**이다. 「할 일」(`/members/me/deals/todos`)만 구현돼 있다 |
-| ❌ | `DEAL-06, DEAL-08` | `GET` | [/api/v1/auction-rooms/{auctionId}/result](./auction/deal-06-deal-08-get-auction-rooms-by-auctionid-result-800776eb.md) | 프론트 결과 화면은 아직 목이다 (`shared/api/results.ts`) |
 | ❌ | `DEAL-09` | `POST` | [/api/v1/admin/auctions/{auctionId}/force-end](./auction/deal-09-post-admin-auctions-by-auctionid-force-end-0c1776eb.md) | 관리자 강제 종료. 대응 화면도 없다 |
 | 🚫 | `—` | `—` | [(문서)](./auction/room-03-get-auctions-categoryid-1-status-live-size-20-cursor-by-cursor-293776eb.md) | 폐기 (2026-07-30) — ROOM-02가 완전히 포함한다. 새 엔드포인트를 만들지 않는다 |
+| ✅ | `DEAL-01` | `GET` | [/api/v1/members/me/deals](./deal/deal-01-get-members-me-deals-4a7776eb.md) | `MyDealListController` |
 | ✅ | `DEAL-04` | `POST` | [/api/v1/auctions/{auctionId}/reports](./report/deal-04-post-auctions-by-auctionid-reports-b7d776eb.md) | `AuctionReportController` |
 | ✅ | `DEAL-05` | `INTERNAL` | [내부 처리](./deal/deal-05-internal-internal-a43776eb.md) | `DealAutoConfirmService` (S15P11A704-489) — 발송 7일 경과 자동 확정 배치 |
 | ✅ | `DEAL-05` | `PATCH` | [/api/v1/deals/{dealId}/shipping-address](./deal/deal-05-patch-deals-by-dealid-shipping-address-620776eb.md) | `DealEscrowController` |
 | ✅ | `DEAL-05` | `POST` | [/api/v1/deals/{dealId}/receipt-confirmation](./deal/deal-05-post-deals-by-dealid-receipt-confirmation-f26776eb.md) | `DealEscrowController` |
 | ✅ | `DEAL-05` | `POST` | [/api/v1/deals/{dealId}/shipment-confirmation](./deal/deal-05-post-deals-by-dealid-shipment-confirmation-255776eb.md) | `DealEscrowController` |
+| ✅ | `DEAL-06, DEAL-08` | `GET` | [/api/v1/auction-rooms/{auctionId}/result](./auction/deal-06-deal-08-get-auction-rooms-by-auctionid-result-800776eb.md) | `AuctionResultController` |
 | ✅ | `MEM-01` | `GET` | [/login/oauth2/code/kakao](./auth/mem-01-get-login-oauth2-code-kakao-aa6776eb.md) | Spring Security `oauth2Login` (`SecurityConfig`) — 프레임워크 제공 |
 | ✅ | `MEM-01` | `GET` | [/oauth2/authorization/kakao](./auth/mem-01-get-oauth2-authorization-kakao-203776eb.md) | Spring Security `oauth2Login` (`SecurityConfig`) — 프레임워크 제공 |
 | ✅ | `MEM-01` | `INTERNAL` | [내부 처리](./auth/mem-01-internal-internal-951776eb.md) | `KakaoOAuth2AuthenticationSuccessHandler` — OAuth 콜백에서 신규 회원 자동 가입 |
@@ -83,11 +86,12 @@
 | ✅ | `—` | `—` | [(문서)](./member/mem-03-get-members-me-settlement-account.md) | `SettlementAccountQueryController` (S15P11A704-490) |
 | ✅ | `—` | `—` | [(문서)](./member/mem-03-put-members-me-settlement-account.md) | `SettlementAccountUpdateController` (S15P11A704-490) |
 
-**구현 37 · 미구현 4 · 폐기 1**
+**구현 39 · 미구현 2 · 폐기 1**
 
-미구현 4건은 전부 **프론트에 대응 화면이 있거나(결과·중간 입장 요약) 아예 없는(관리자 강제 종료)** 것들이다.
-결과 조회(`DEAL-06`·`DEAL-08`)가 붙으면 프론트의 마지막 큰 목 하나가 사라진다
-(`frontend/src/shared/api/mock.ts` 머리말 참조).
+남은 2건은 **프론트에 대응 화면이 있거나(중간 입장 요약) 아예 없는(관리자 강제 종료)** 것들이다.
+결과 조회(`DEAL-06`·`DEAL-08`)와 거래 목록(`DEAL-01`)이 붙으면서 프론트의 REST 목은
+「서버에 컨트롤러가 없는 것」만 남았다 (`frontend/src/shared/api/mock.ts` 머리말 참조).
+가장 큰 덩어리는 이제 REST가 아니라 **라이브·대기방 소켓**이다.
 
 ## 도메인별 명세
 
