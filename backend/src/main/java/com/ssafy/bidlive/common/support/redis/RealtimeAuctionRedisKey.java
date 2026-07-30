@@ -16,10 +16,20 @@ public final class RealtimeAuctionRedisKey {
 	private RealtimeAuctionRedisKey() {
 	}
 
+	/**
+	 * 실시간 경매 상태 Hash Key다. 방송 시작(ROOM-05)이 이 Hash를 만들어야 입찰·예측 스크립트가
+	 * 경매를 찾을 수 있다 — 없으면 `EXISTS` 가드에서 `AUCTION_NOT_FOUND`로 거절된다.
+	 *
+	 * <p>목록에서 인덱스로 꺼내 쓰지 않도록 이름을 붙여 노출한다.
+	 */
+	public static String auctionStateKey(long auctionId) {
+		return auctionPrefix(auctionId) + "state";
+	}
+
 	public static List<String> bidProcessingKeys(long auctionId) {
 		String auctionPrefix = auctionPrefix(auctionId);
 		return List.of(
-			auctionPrefix + "state",
+			auctionStateKey(auctionId),
 			auctionPrefix + "member-bids",
 			auctionPrefix + "submitted-at",
 			auctionPrefix + "participation",
