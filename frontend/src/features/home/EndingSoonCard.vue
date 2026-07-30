@@ -5,14 +5,13 @@
 // 실제 마감 시각에서 영영 어긋난다 — 규칙 5가 금지하는 클라이언트 자체 계산이다.
 // 여기서는 서버가 준 **절대 마감 시각**(`endAt`)을 기준으로 표시만 한다.
 //
-// ⚠️ 다만 `serverOffset`은 넘기지 않아 기본값 `0`, 즉 **클라이언트 시계 기준**이다.
-// 홈에는 TIME_SYNC 채널이 없어 오프셋 소스가 아예 없다(`live.serverOffset`도 소켓 연결 전엔 null).
-// 마감 판정이 아니라 "곧 끝나요" 정보 표시라 클라 시계로 충분하다고 보고 의도적으로 0을 쓴다 —
-// 입찰 마감 판정(BID-05)은 라이브 화면이 스토어 오프셋으로 한다. 실 API 전환 시 재검토 지점.
+// 오프셋은 **목록 응답의 `serverTime`**에서 온다(ROOM-02 명세 2026-07-29 개정, `room.serverOffset`).
+// 예전 주석은 "홈에는 오프셋 소스가 아예 없다"였고 그래서 기본값 0(단말 시계)을 썼다 —
+// 소켓 TIME_SYNC가 없는 건 지금도 같지만, 목록 API가 서버 시각을 주기 시작해 그 전제가 깨졌다.
 //
 // 카드가 여러 장이어도 시계는 모듈 스코프에 하나만 돈다.
 import { computed } from 'vue'
-import { endAtMs, type AuctionRoomSummary } from '@/stores/room'
+import { endAtMs, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import { formatPoint } from '@/shared/lib/point'
 import { useCountdown } from '@/shared/lib/useCountdown'
 
@@ -20,7 +19,11 @@ const props = defineProps<{ room: AuctionRoomSummary }>()
 const emit = defineEmits<{ select: [room: AuctionRoomSummary] }>()
 
 // 목록 카드(`RoomCard`)와 같은 3분 기준으로 마감 임박을 강조한다
-const { display, remainingMs } = useCountdown(() => endAtMs(props.room), { urgentMs: 180_000 })
+const roomStore = useRoomStore()
+const { display, remainingMs } = useCountdown(() => endAtMs(props.room), {
+  serverOffset: () => roomStore.serverOffset,
+  urgentMs: 180_000,
+})
 
 /**
  * 다 흐르면 `00:00`이 아니라 "마감"이다 (정본 `v ? fmtM(v) : '마감'`).

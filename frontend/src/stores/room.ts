@@ -138,6 +138,19 @@ const isSameQuery = (a: RoomListQuery, b: RoomListQuery): boolean =>
 const isSameCountScope = (a: RoomListQuery, b: RoomListQuery): boolean =>
   a.categoryId === b.categoryId && a.keyword === b.keyword
 
+/**
+ * 목록 응답의 `serverTime`으로 서버-단말 시각 차이를 구한다.
+ * **로컬 시계를 여기서 딱 한 번 쓴다** — 이 지점이 동기화 지점이고, 이후 남은 시간은
+ * `endAt + serverOffset`으로만 계산한다 (규칙 5, live 스토어의 TIME_SYNC와 같은 방식).
+ *
+ * 파싱이 안 되면 `null`이다. 0을 반환하면 "서버와 시각이 같다"는 사실을 지어내게 된다.
+ */
+export function offsetFrom(serverTime: string | undefined): number | null {
+  if (serverTime === undefined) return null
+  const serverMs = Date.parse(serverTime)
+  return Number.isNaN(serverMs) ? null : serverMs - Date.now()
+}
+
 // 오너: FE1 (ROOM-01~07)
 export const useRoomStore = defineStore('room', {
   state: () => ({
@@ -163,6 +176,14 @@ export const useRoomStore = defineStore('room', {
      * 서버 구현이 아직이라 실 응답에 `counts`가 없을 수도 있고, 그때도 null로 남는다.
      */
     counts: null as AuctionRoomCounts | null,
+    /**
+     * 서버-단말 시각 차이(ms). 목록 응답의 `serverTime`에서 계산한다 (명세 2026-07-29 개정).
+     *
+     * 목록·홈 화면은 소켓을 붙이지 않아 `live.serverOffset`(TIME_SYNC)을 쓸 수 없었고,
+     * 그래서 카드 카운트다운이 단말 시계로 돌고 있었다. 이 값이 그 유일한 서버 시각 출처다.
+     * **아직 못 받았으면 null**이고, 그때 `useCountdown`은 남은 시간을 지어내지 않는다 (규칙 5).
+     */
+    serverOffset: null as number | null,
     /**
      * 방 상세 캐시(id → 상세). **목록이 "현재 페이지"가 되면서 필요해졌다** —
      * 라이브·결과·유찰 화면은 딥링크로 바로 들어올 수 있고, 그 방이 목록 페이지에
@@ -214,6 +235,7 @@ export const useRoomStore = defineStore('room', {
         this.hasNext = page.hasNext
         // 서버가 안 주면 null로 남긴다 — 화면은 숫자를 안 그린다
         this.counts = page.counts ?? null
+        this.serverOffset = offsetFrom(page.serverTime)
         this.loaded = true
       } catch (error) {
         if (token !== requestSeq) return
@@ -243,6 +265,8 @@ export const useRoomStore = defineStore('room', {
         this.rooms = [...this.rooms, ...page.items]
         this.nextCursor = page.nextCursor
         this.hasNext = page.hasNext
+        // 매 응답이 자기 시점의 `serverTime`을 주므로 최신 값으로 갱신한다 (오프셋 드리프트 보정)
+        this.serverOffset = offsetFrom(page.serverTime)
         // `counts`는 **전체** 개수라 페이지를 더 받아도 그대로다 — 덮어쓰지 않는다
       } catch (error) {
         if (token !== requestSeq) return

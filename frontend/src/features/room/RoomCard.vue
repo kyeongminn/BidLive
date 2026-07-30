@@ -5,7 +5,7 @@
 // 이전에는 목 `Room`을 직접 읽어서 `categoryCode`·`soldPrice`·`endedAt`이 타입에만 있고
 // 카드에는 닿지 않았다 — 318이 "카드가 못 그린다"고 올렸던 바로 그 세 값이다.
 import { computed } from 'vue'
-import { roomStateOf, endAtMs, type AuctionRoomSummary } from '@/stores/room'
+import { roomStateOf, endAtMs, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import { useCategoryStore } from '@/stores/category'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { formatRelativeDayIso, formatScheduledAt } from '@/shared/lib/relativeTime'
@@ -22,7 +22,12 @@ const state = computed(() => roomStateOf(props.room))
 
 // BID-05: 서버가 준 **예정** 마감 시각(endAt) 기준 표시 — 목록 카드도 3분 이하면 강조.
 // `endedAt`(실제 종료 시각)과 다른 값이다. 명세가 둘을 구분한다.
+//
+// 오프셋은 목록 응답의 `serverTime`에서 온다(명세 2026-07-29 개정). 이전에는 넘기지 않아
+// 기본값 0, 즉 **단말 시계 기준**이었다 — 시계가 틀어진 기기에서 남은 시간이 그만큼 틀렸다.
+const roomStore = useRoomStore()
 const { display: remainDisplay, urgent } = useCountdown(() => endAtMs(props.room), {
+  serverOffset: () => roomStore.serverOffset,
   urgentMs: 180_000,
 })
 const isUrgent = computed(() => state.value === 'live' && urgent.value)

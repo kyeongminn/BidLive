@@ -89,12 +89,22 @@ export interface AuctionRoomCounts {
 }
 
 /**
- * 목록 응답. `CursorPage`에 `counts`가 하나 더 붙은 모양이라 전용 타입을 둔다.
+ * 목록 응답. `CursorPage`에 `serverTime`·`counts`가 붙은 모양이라 전용 타입을 둔다.
  *
- * ⚠️ `counts`는 **선택**이다. 명세는 확정이지만 서버 구현이 아직이라(컨트롤러 없음)
- *    실 응답에 없을 수 있다 — 없으면 탭 숫자를 안 그리면 되고, 화면이 깨지면 안 된다.
+ * ⚠️ `counts`는 **선택으로 남긴다.** 서버는 구현됐지만(ROOM-02, S15P11A704-457) 배포 시점이
+ *    엇갈리면 없는 응답이 올 수 있다 — 없으면 탭 숫자를 안 그리면 되고, 화면이 깨지면 안 된다.
  */
 export interface AuctionRoomPage extends CursorPage<AuctionRoomSummary> {
+  /**
+   * 응답 생성 시점의 **서버** 시각 (명세 2026-07-29 개정으로 추가).
+   * 목록 카드의 카운트다운을 단말 시계가 아니라 이 값 기준으로 계산한다 — AGENTS.md 규칙 5.
+   * 홈·목록에는 TIME_SYNC 소켓 채널이 없어서 **여기가 유일한 서버 시각 출처**다.
+   *
+   * ⚠️ `counts`와 같은 이유로 **선택**이다. 명세는 항상 준다고 하지만 배포 시점이 엇갈리면
+   * 없는 응답이 올 수 있고, 그때 실패 모드가 `counts`보다 나쁘다 — 모든 카드의 남은 시간이
+   * `--:--`가 된다. 타입을 필수로 두면 `offsetFrom`의 undefined 처리가 죽은 코드처럼 보인다.
+   */
+  serverTime?: IsoDateTime
   counts?: AuctionRoomCounts
 }
 
@@ -356,6 +366,8 @@ export async function getAuctionRooms(query: AuctionRoomListQuery = {}): Promise
     const page = mockCursorPage(mockSortByStatusPolicy(items, query.status), query, 8)
     return {
       ...page,
+      // 목에는 서버가 없다 — 오프셋 0(단말 시계와 동일)이 되도록 지금 시각을 준다
+      serverTime: toIsoDateTime(Date.now()),
       counts: {
         LIVE: scoped.filter((r) => r.status === 'LIVE').length,
         WAITING: scoped.filter((r) => r.status === 'WAITING').length,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useRoomStore } from './room'
+import { offsetFrom, useRoomStore } from './room'
 import * as roomsApi from '@/shared/api/rooms'
 
 // 목록이 **전량 로딩에서 커서 페이지로** 바뀌었다 (S15P11A704-396).
@@ -428,5 +428,37 @@ describe('useRoomStore.createRoom', () => {
 
     expect(store.creating).toBe(false)
     expect(store.rooms).toHaveLength(before)
+  })
+})
+
+// ROOM-02 명세 2026-07-29 개정 — 목록 응답의 `serverTime`이 목록·홈 카운트다운의 유일한 서버 시각
+// 출처다. 예전에는 오프셋 소스가 없어 카드가 단말 시계로 돌았고, 시계가 틀어진 기기에서
+// 남은 시간이 그만큼 틀려도 화면은 멀쩡해 보였다.
+describe('offsetFrom', () => {
+  it('서버 시각과 단말 시각의 차이를 ms로 준다', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-07-21T10:59:30Z'))
+
+    expect(offsetFrom('2026-07-21T10:59:35Z')).toBe(5_000)
+  })
+
+  it('값이 없거나 파싱이 안 되면 null이다 — 0으로 두면 시각이 같다고 지어낸다', () => {
+    expect(offsetFrom(undefined)).toBeNull()
+    expect(offsetFrom('서버시각아님')).toBeNull()
+  })
+})
+
+describe('useRoomStore serverOffset', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+  })
+
+  it('목록을 받으면 serverOffset이 채워진다', async () => {
+    const store = useRoomStore()
+    expect(store.serverOffset).toBeNull()
+
+    await store.loadRooms({ status: 'LIVE' })
+
+    expect(store.serverOffset).not.toBeNull()
   })
 })
