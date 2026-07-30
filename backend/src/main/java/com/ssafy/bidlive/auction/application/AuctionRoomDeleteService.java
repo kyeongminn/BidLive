@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.auction.application;
 
+import com.ssafy.bidlive.auction.domain.AuctionRoomVisibility;
 import com.ssafy.bidlive.auction.domain.AuctionRoomDeleteErrorCode;
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
 import org.springframework.stereotype.Service;
@@ -8,9 +9,6 @@ import org.springframework.transaction.annotation.Transactional;
 /** 판매자가 시작 전 경매방을 삭제할 수 있는지 판정하고 논리 삭제한다. */
 @Service
 public class AuctionRoomDeleteService {
-
-	/** 상세 조회(`AuctionRoomDetailQueryService`)와 같은 값을 쓴다 */
-	private static final String PUBLIC_VISIBILITY = "PUBLIC";
 
 	private final AuctionRoomDeletePersistence deletePersistence;
 
@@ -42,7 +40,7 @@ public class AuctionRoomDeleteService {
 			));
 
 		boolean seller = memberId.equals(target.sellerId());
-		if (!seller && !PUBLIC_VISIBILITY.equals(target.visibility())) {
+		if (!seller && !AuctionRoomVisibility.isPublic(target.visibility())) {
 			throw new AuctionRoomDeleteException(AuctionRoomDeleteErrorCode.AUCTION_NOT_FOUND);
 		}
 		if (!seller) {

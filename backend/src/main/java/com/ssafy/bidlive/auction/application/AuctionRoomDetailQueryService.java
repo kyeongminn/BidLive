@@ -6,6 +6,7 @@ import static com.ssafy.bidlive.auction.domain.AuctionRoomDetailErrorCode.INVALI
 
 import java.time.Clock;
 
+import com.ssafy.bidlive.auction.domain.AuctionRoomVisibility;
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
 import com.ssafy.bidlive.auction.domain.SellerNicknameMask;
 import com.ssafy.bidlive.media.application.ViewerCountQueryService;
@@ -17,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuctionRoomDetailQueryService {
 
-	private static final String PUBLIC_VISIBILITY = "PUBLIC";
 	private static final String BLOCKED_MODERATION_STATUS = "BLOCKED";
 
 	private final AuctionRoomDetailPersistence detailPersistence;
@@ -60,7 +60,7 @@ public class AuctionRoomDetailQueryService {
 		if (room.deletedAt() != null) {
 			throw new AuctionRoomDetailException(AUCTION_DELETED);
 		}
-		if (!PUBLIC_VISIBILITY.equals(room.visibility())
+		if (!AuctionRoomVisibility.isPublic(room.visibility())
 			|| BLOCKED_MODERATION_STATUS.equals(room.productModerationStatus())) {
 			throw new AuctionRoomDetailException(AUCTION_NOT_FOUND);
 		}

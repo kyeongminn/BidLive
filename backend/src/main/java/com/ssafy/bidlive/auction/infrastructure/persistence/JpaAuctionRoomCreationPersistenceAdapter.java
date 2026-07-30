@@ -3,8 +3,8 @@ package com.ssafy.bidlive.auction.infrastructure.persistence;
 import java.time.OffsetDateTime;
 
 import com.ssafy.bidlive.auction.application.AuctionRoomCreationPersistence;
-import com.ssafy.bidlive.auction.domain.AuctionRoomStatus;
 import com.ssafy.bidlive.auction.domain.AuctionStartType;
+import com.ssafy.bidlive.auction.domain.AuctionStatus;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 
@@ -50,7 +50,7 @@ public class JpaAuctionRoomCreationPersistenceAdapter
 		int durationMinutes,
 		AuctionStartType startType,
 		OffsetDateTime scheduledAt,
-		AuctionRoomStatus status,
+		AuctionStatus status,
 		OffsetDateTime createdAt
 	) {
 		Number auctionId = (Number) entityManager.createNativeQuery(

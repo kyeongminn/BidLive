@@ -10,8 +10,8 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 
-import com.ssafy.bidlive.auction.domain.AuctionRoomStatus;
 import com.ssafy.bidlive.auction.domain.AuctionStartType;
+import com.ssafy.bidlive.auction.domain.AuctionStatus;
 import com.ssafy.bidlive.member.application.MemberPersistence;
 import com.ssafy.bidlive.member.domain.MemberStatus;
 import com.ssafy.bidlive.product.application.ProductRegistrationCommand;
@@ -77,7 +77,15 @@ public class AuctionRoomCreationService {
 		}
 
 		OffsetDateTime createdAt = OffsetDateTime.now(clock);
-		AuctionRoomStatus status = AuctionRoomStatus.WAITING;
+		// 시작 방식과 무관하게 생성 직후는 항상 `WAITING`이다(명세 「경매방 생성」).
+		//
+		// 이 불변식은 값이 하나뿐이던 `AuctionRoomStatus` enum이 타입으로 들고 있던 것인데,
+		// `AuctionStatus`(WAITING·LIVE·ENDED)로 통합하면서 타입이 강제하던 부분이 사라졌다.
+		// 이제 그 보장은 이 한 줄과, 생성 응답의 `status`를 검증하는
+		// `AuctionRoomCreationControllerIntegrationTest`에 있다.
+		// 값이 하나인 enum을 유지하는 비용(같은 개념의 enum 둘이 같은 패키지에서 헷갈리는 자리)이
+		// 더 크다고 판단했다 — MR !202 리뷰에서 합의.
+		AuctionStatus status = AuctionStatus.WAITING;
 		Long auctionId = persistence.save(
 			product.productId(),
 			auction.reservePrice(),
