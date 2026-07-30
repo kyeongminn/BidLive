@@ -12,6 +12,12 @@
 // - 카테고리:    GET    /api/v1/auctions/categories        ← `auctions` 쪽이다
 //
 // 반면 입찰·연장·예측·스냅샷은 `/api/v1/auctions/{auctionId}/...`다 (`bids.ts`·`predictions.ts`).
+//
+// ⚠️ **`GET /api/v1/auctions?categoryId=...`(「카테고리별 경매방 목록 조회」)는 폐기됐다** —
+// 명세에 남아 있지만 BE가 개발하지 않기로 확인했다(2026-07-30). 목록 조회 하나가 카테고리·상태·
+// 검색어·커서·`serverTime`·`counts`를 전부 지원하므로 중복이었다. 카테고리별 조회는
+// `getAuctionRooms({ categoryId })`로 하고, 표시명은 카테고리 목록의 `code`를 응답의
+// `categoryCode`와 이어 쓴다(`stores/category.ts`의 `idByCode`가 그 역방향이다).
 
 import { http } from '@/shared/api/http'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
