@@ -26,6 +26,7 @@ import { extractApiErrorCode } from '@/shared/lib/apiError'
 import { cssUrl } from '@/shared/lib/cssUrl'
 import { formatPoint } from '@/shared/lib/point'
 import { useLiveStore } from '@/stores/live'
+import { offsetFrom } from '@/stores/room'
 import {
   MOCK_DURATION_MINUTES,
   seedMockServerClock,
@@ -226,6 +227,13 @@ async function enter() {
 
   join.value = joined
 
+  // 대기방 카운트다운의 서버 시각 기준 (명세 2026-07-29 개정으로 join이 `serverTime`을 준다).
+  // **실 모드에서 소켓 TIME_SYNC가 오기 전까지 유일한 출처**다 — 없으면 첫 렌더의 '시작까지'가
+  // `--:--`로 뜬다. TIME_SYNC가 도착하면 더 최신 값으로 덮인다.
+  // (목 모드는 아래 `seedMockServerClock`이 0으로 채운다 — 목엔 TIME_SYNC가 아예 없다.)
+  const joinOffset = offsetFrom(joined.serverTime)
+  if (joinOffset !== null) live.$patch({ serverOffset: joinOffset })
+
   // 상태별 분기 — join 응답의 `roomStatus`가 단일 소스다.
   // 이미 시작된 방의 /waiting URL을 열었거나(공유 링크·새로고침) 종료된 방이면 제자리로 보낸다.
   if (joined.roomStatus === 'LIVE') {
@@ -254,10 +262,14 @@ async function enter() {
     seedMockServerClock(live)
     // 목 모드 — 대기방 전용 드라이버가 채팅·시청자·시작 이벤트를 흘린다(전송은 낙관 반영, 시연용).
     // join 응답의 destination으로 구독한다 — 실 STOMP로 바뀌어도 이 호출부가 그대로 남는다.
-    // ⚠️ `/viewers`는 join 응답에 없어 `destinations.room`에서 파생시켰다 (명세 공백, 리뷰 참조).
+    // `/viewers`는 이제 join 응답이 직접 준다 — 명세 2026-07-29 개정에 추가됐고 서버가 구현했다
+    // (S15P11A704-471). 예전에는 응답에 없어 `destinations.room`에서 파생시켰다.
     const roomDestination = joined.destinations?.room ?? `/topic/auctions/${auctionId.value}`
     subscription = subscribeMockWaitingRoom(
-      { room: roomDestination, viewers: `${roomDestination}/viewers` },
+      {
+        room: roomDestination,
+        viewers: joined.destinations?.viewers ?? `${roomDestination}/viewers`,
+      },
       handleRoomEvent,
       { seedViewerCount },
     )

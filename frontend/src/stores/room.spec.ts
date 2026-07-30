@@ -462,3 +462,47 @@ describe('useRoomStore serverOffset', () => {
     expect(store.serverOffset).not.toBeNull()
   })
 })
+
+// 딥링크 진입(라이브·결과·유찰)은 목록을 거치지 않아 `serverOffset`이 비어 있었다.
+// 상세 응답의 `serverTime`(명세 2026-07-29 개정)이 그 자리를 채운다 — 안 채우면 카운트다운이 `--:--`다.
+describe('useRoomStore.loadRoomDetail — 서버 시각', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+  })
+
+  it('목록을 거치지 않아도 상세가 serverOffset을 채운다', async () => {
+    const store = useRoomStore()
+    expect(store.serverOffset).toBeNull()
+
+    await store.loadRoomDetail(1)
+
+    expect(store.serverOffset).not.toBeNull()
+  })
+
+  it('상세에 serverTime이 없으면 기존 오프셋을 지우지 않는다', async () => {
+    const store = useRoomStore()
+    await store.loadRooms({ status: 'LIVE' })
+    const fromList = store.serverOffset
+    expect(fromList).not.toBeNull()
+
+    vi.spyOn(roomsApi, 'getAuctionRoom').mockResolvedValue({
+      auctionId: 42,
+      title: '서버 시각 없는 상세',
+      status: 'LIVE',
+      reservePrice: 10_000,
+      scheduledAt: null,
+      durationMinutes: 15,
+      viewerCount: 0,
+      isSeller: false,
+      notificationCount: null,
+      product: { productId: 42, title: 't', description: 'd', imageUrl: '' },
+      seller: { nickname: '판**', rating: 4.8 },
+      canEnter: true,
+    })
+
+    await store.loadRoomDetail(42)
+
+    expect(store.serverOffset).toBe(fromList)
+  })
+})

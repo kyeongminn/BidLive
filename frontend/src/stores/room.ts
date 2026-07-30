@@ -284,7 +284,11 @@ export const useRoomStore = defineStore('room', {
       if (this.details[auctionId] !== undefined) return
       this.detailError = null
       try {
-        this.details[auctionId] = await getAuctionRoom(auctionId)
+        const detail = await getAuctionRoom(auctionId)
+        this.details[auctionId] = detail
+        // 딥링크로 상세만 받은 화면(라이브·결과·유찰)은 목록을 거치지 않아 오프셋이 비어 있다.
+        // 그대로 두면 카운트다운이 `--:--`가 된다 — 상세 응답의 `serverTime`이 그 자리를 채운다.
+        this.serverOffset = offsetFrom(detail.serverTime) ?? this.serverOffset
       } catch (error) {
         this.detailError = toApiError(error).message
       }

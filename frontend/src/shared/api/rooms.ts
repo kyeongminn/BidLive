@@ -159,6 +159,12 @@ export interface AuctionRoomSeller {
 }
 
 export interface AuctionRoomDetail {
+  /**
+   * 응답 생성 시점의 **서버** 시각 (명세 2026-07-29 개정으로 추가, 구현 S15P11A704-458).
+   * 딥링크로 상세만 받은 화면도 이 값으로 카운트다운 기준을 세운다 — 목록을 거치지 않으면
+   * `room.serverOffset`이 비어 있어 남은 시간이 `--:--`가 된다 (규칙 5).
+   */
+  serverTime?: IsoDateTime
   auctionId: Id
   title: string
   status: AuctionStatus
@@ -255,9 +261,19 @@ export interface AuctionRoomPermissions {
 export interface AuctionRoomDestinations {
   room: string
   chat: string
+  /**
+   * 접속자 수 구독 (명세 2026-07-29 개정으로 추가). `StompViewerCountPublisher`가 이 destination으로
+   * 활성 STOMP 세션 수를 발행한다 — 구독 자체가 시청자 등록이기도 하다(S15P11A704-249).
+   */
+  viewers: string
 }
 
 export interface JoinAuctionRoomResponse {
+  /**
+   * 입장 판정 후 응답을 만든 **서버** 시각 (명세 2026-07-29 개정으로 추가).
+   * 대기방 카운트다운의 기준이다 — 소켓 `TIME_SYNC`가 오기 전까지 유일한 서버 시각 출처다.
+   */
+  serverTime?: IsoDateTime
   auctionId: Id
   roomStatus: AuctionStatus
   /** 대기방 응답에만 있는 안내용 시각 */
@@ -435,6 +451,7 @@ export async function getAuctionRoom(auctionId: Id): Promise<AuctionRoomDetail> 
       },
       seller: { nickname: '판**', rating: 4.8 },
       canEnter: true,
+      serverTime: toIsoDateTime(Date.now()),
     }
   }
   const { data } = await http.get<AuctionRoomDetail>(`${AUCTION_ROOMS_PATH}/${auctionId}`)
@@ -539,12 +556,14 @@ export async function joinAuctionRoom(auctionId: Id): Promise<JoinAuctionRoomRes
     await mockDelay(200)
     return {
       auctionId,
+      serverTime: toIsoDateTime(Date.now()),
       roomStatus: 'WAITING',
       scheduledAt: new Date(Date.now() + 600_000).toISOString(),
       permissions: { chat: true, bid: false, prediction: false },
       destinations: {
         room: `/topic/auctions/${auctionId}`,
         chat: `/topic/auctions/${auctionId}/chat`,
+        viewers: `/topic/auctions/${auctionId}/viewers`,
       },
     }
   }
