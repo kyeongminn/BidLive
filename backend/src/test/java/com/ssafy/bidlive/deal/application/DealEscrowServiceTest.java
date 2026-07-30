@@ -122,7 +122,7 @@ class DealEscrowServiceTest {
 		assertThat(result.sellerPayoutAmount()).isEqualTo(ESCROW_AMOUNT);
 		assertThat(result.completedAt()).isEqualTo(NOW);
 		verify(persistence).payoutToSeller(SELLER_ID, DEAL_ID, ESCROW_AMOUNT, PAYOUT_KEY);
-		verify(persistence).completeDeal(DEAL_ID, NOW);
+		verify(persistence).completeDeal(DEAL_ID, NOW, DealStatus.COMPLETED);
 	}
 
 	/**
@@ -137,7 +137,7 @@ class DealEscrowServiceTest {
 		service.confirmReceipt(DEAL_ID, BUYER_ID);
 
 		verify(persistence, never()).payoutToSeller(anyLong(), anyLong(), anyLong(), anyString());
-		verify(persistence).completeDeal(DEAL_ID, NOW);
+		verify(persistence).completeDeal(DEAL_ID, NOW, DealStatus.COMPLETED);
 	}
 
 	/** 원장은 증감 0인 행을 거부한다. 0원 거래는 지급을 건너뛰고 완료만 시킨다. */
@@ -155,7 +155,7 @@ class DealEscrowServiceTest {
 
 		assertThat(result.sellerPayoutAmount()).isZero();
 		verify(persistence, never()).payoutToSeller(anyLong(), anyLong(), anyLong(), anyString());
-		verify(persistence).completeDeal(DEAL_ID, NOW);
+		verify(persistence).completeDeal(DEAL_ID, NOW, DealStatus.COMPLETED);
 	}
 
 	@Test

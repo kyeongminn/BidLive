@@ -7,6 +7,7 @@ import java.util.List;
 
 import com.ssafy.bidlive.deal.application.DealEscrowTarget;
 import com.ssafy.bidlive.deal.application.ShippingAddressCommand;
+import com.ssafy.bidlive.deal.domain.DealStatus;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -109,7 +110,11 @@ class JpaDealEscrowAdapterIntegrationTest {
 
 	@Test
 	void marksDealCompletedAndReleasesEscrow() {
-		adapter.completeDeal(DealTestFixture.WAITING_RECEIPT_DEAL_ID, CONFIRMED_AT);
+		adapter.completeDeal(
+			DealTestFixture.WAITING_RECEIPT_DEAL_ID,
+			CONFIRMED_AT,
+			DealStatus.COMPLETED
+		);
 
 		Object[] deal = (Object[]) entityManager.createNativeQuery("""
 			SELECT deal_status, escrow_status, completed_at
@@ -201,6 +206,78 @@ class JpaDealEscrowAdapterIntegrationTest {
 		);
 
 		assertThat(adapter.payoutRecorded(key)).isTrue();
+	}
+
+	/**
+	 * 자동 확정 대상은 「수령 대기 + 기한 지남」 둘을 모두 만족하는 건뿐이다.
+	 *
+	 * <p>픽스처의 수령 대기 거래(9403)는 `auto_confirm_at`이 2026-07-27이고, 배송지 대기(9401)·발송
+	 * 대기(9402)는 상태부터 아니다. 기한 이전 시각으로 물으면 아무것도 나오지 않아야 한다.
+	 */
+	@Test
+	void findsOnlyWaitingReceiptDealsPastTheirDeadline() {
+		assertThat(adapter.findAutoConfirmDueDealIds(Instant.parse("2026-07-28T00:00:00Z"), 10))
+			.containsExactly(DealTestFixture.WAITING_RECEIPT_DEAL_ID);
+
+		// 기한 1초 전이면 아직 대상이 아니다
+		assertThat(adapter.findAutoConfirmDueDealIds(Instant.parse("2026-07-27T00:59:59Z"), 10))
+			.isEmpty();
+	}
+
+	/** 발송 확인 전에는 `auto_confirm_at`이 없다 — 상태가 수령 대기가 되어도 기한이 없으면 제외다. */
+	@Test
+	void excludesDealWithoutDeadline() {
+		DealTestFixture.execute(entityManager, """
+			UPDATE deal SET deal_status = 'WAITING_RECEIPT' WHERE deal_id = 9402
+			""");
+		DealTestFixture.execute(entityManager, """
+			UPDATE deal_shipping SET auto_confirm_at = NULL WHERE deal_id = 9402
+			""");
+		entityManager.flush();
+
+		assertThat(adapter.findAutoConfirmDueDealIds(Instant.parse("2026-07-28T00:00:00Z"), 10))
+			.doesNotContain(9402L);
+	}
+
+	/** 한 번에 훑는 상한이 걸린다 — 남은 건은 다음 주기가 가져간다. */
+	@Test
+	void limitsBatchSize() {
+		DealTestFixture.execute(entityManager, """
+			UPDATE deal SET deal_status = 'WAITING_RECEIPT' WHERE deal_id = 9402
+			""");
+		DealTestFixture.execute(entityManager, """
+			UPDATE deal_shipping SET auto_confirm_at = '2026-07-26T00:00:00Z' WHERE deal_id = 9402
+			""");
+		entityManager.flush();
+
+		// 오래된 기한이 먼저다 — 9402(07-26)가 9403(07-27)보다 앞선다
+		assertThat(adapter.findAutoConfirmDueDealIds(Instant.parse("2026-07-28T00:00:00Z"), 1))
+			.containsExactly(9402L);
+	}
+
+	/** 자동 확정은 같은 완료 경로를 쓰고 상태만 `AUTO_COMPLETED`로 남긴다. */
+	@Test
+	void marksAutoCompletedWithSameCompletionPath() {
+		adapter.completeDeal(
+			DealTestFixture.WAITING_RECEIPT_DEAL_ID,
+			CONFIRMED_AT,
+			DealStatus.AUTO_COMPLETED
+		);
+
+		Object[] deal = (Object[]) entityManager.createNativeQuery("""
+			SELECT deal_status, escrow_status, completed_at
+			FROM deal
+			WHERE deal_id = :dealId
+			""")
+			.setParameter("dealId", DealTestFixture.WAITING_RECEIPT_DEAL_ID)
+			.getSingleResult();
+
+		assertThat(deal[0]).isEqualTo("AUTO_COMPLETED");
+		assertThat(deal[1]).isEqualTo("RELEASED");
+		assertThat(DealTimestamps.toInstant(deal[2])).isEqualTo(CONFIRMED_AT);
+		// 확정된 뒤에는 대상에서 빠진다
+		assertThat(adapter.findAutoConfirmDueDealIds(Instant.parse("2026-07-28T00:00:00Z"), 10))
+			.isEmpty();
 	}
 
 	private static ShippingAddressCommand address(String receiverName, String detailAddress) {
