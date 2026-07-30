@@ -13,7 +13,7 @@
 | Method | `DELETE` |
 | Path / Destination | `/api/v1/auctions/{auctionId}/chat/pin` |
 | 상태 | 확정 |
-| 인증 | 불필요 |
+| 인증 | 필요 — Access Token |
 | 공개 범위 | 미지정 |
 | 담당자 | 김경민 |
 | 우선순위 | Medium |
