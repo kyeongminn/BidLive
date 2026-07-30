@@ -16,7 +16,7 @@
 | 인증 | 필요 |
 | 공개 범위 | Internal |
 | 담당자 | 신희원 |
-| 구현 | ❌ **미구현** — 거래 **목록**이다. 「할 일」(`/members/me/deals/todos`)만 구현돼 있다 (`2026-07-30` 확인) |
+| 구현 | ✅ **구현됨** — `MyDealListController` (S15P11A704-295 후속). 아래 「구현 메모」 참조 (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | Front↔BE |
 | 의존 대상 | Front, PostgreSQL, 경매 |
@@ -124,6 +124,46 @@ Authorization: Bearer {accessToken}
 → nextCursor와 hasNext 계산
 → 거래 목록 반환
 ```
+
+## 구현 메모 (2026-07-30)
+
+### 구현하며 정한 것
+
+- **거래 상태는 enum이 아니라 문자열로 다룬다.** `deal_status`에 DB CHECK가 없어 `DealStatus`에 없는
+  값이 들어 있을 수 있고, `valueOf`로 받으면 **그 한 행 때문에 목록 전체가 500**이 된다.
+  응답도 결국 문자열이라 enum 왕복은 얻는 것 없이 위험만 만든다.
+  (필터 파라미터는 `DealStatus`로 **검증만** 하고 값은 그대로 넘긴다.)
+- **정렬 키는 `COALESCE(completed_at, cancelled_at, created_at)` 내림차순**이다.
+  `deal`에는 갱신 시각 컬럼이 없어 완료·취소·생성 순으로 떨어뜨린다.
+  타이브레이커로 `deal_id`를 함께 싣는다 — 시각 하나만 쓰면 같은 시각의 행에서 페이지가 겹치거나 빠진다.
+- **다음 장 존재는 `size + 1`건을 읽어 판정한다.** COUNT를 따로 치면 두 쿼리가 서로 다른 스냅샷을 보게 되어
+  "다음 장이 있다는데 눌러 보면 비어 있는" 경계가 생긴다.
+- 오류는 도메인 공통 체계를 쓴다 — `INVALID_DEAL_FILTER`(역할·상태·size) · `INVALID_CURSOR`(커서).
+  형제 엔드포인트와 같은 `DealErrorResponse` 봉투다. `size=abc`도 같은 경로로 400이 되도록
+  문자열로 받아 직접 파싱한다(int로 받으면 Spring 타입 변환이 먼저 터져 봉투가 갈린다).
+- `role`·`status`에 알아볼 수 없는 값이 오면 **400**이다. 조용히 무시하면 필터를 건 사용자가
+  전체 목록을 보게 된다.
+- `counterpartyNickname`은 **서버가 마스킹**한다. 규칙은 `SellerNicknameMask`를 그대로 쓴다 —
+  두 벌이 되면 같은 사람이 화면마다 다르게 가려진다.
+### ⚠️ 이 문서의 거래 상태 어휘는 구현과 다르다
+
+「검증 규칙」의 상태 값(`PAYMENT_PENDING`·`PAID`·`SHIPPING`·`DELIVERED`·`COMPLETED`·`DISPUTED`·`CANCELED`)은
+실제 스키마와 **어휘가 통째로 다르다.** `deal.deal_status`가 쓰는 값은 에스크로 흐름 그대로다:
+
+`WAITING_ADDRESS` → `WAITING_SHIPMENT` → `WAITING_RECEIPT` → `COMPLETED` (+ `AUTO_COMPLETED`·`CANCELLED`)
+
+겹치는 `COMPLETED` 하나를 빼면 대응이 없고, 취소는 **스펠링까지 다르다**(`CANCELED` vs `CANCELLED`).
+구현은 **스키마·`DealStatus` 값을 정본으로** 삼았다 — 「지금 할 일」(MEM-02)과 에스크로 전이 API가
+이미 그 값으로 돌아가고 있어서, 여기만 문서 어휘를 따르면 같은 거래가 화면마다 다른 상태로 보인다.
+
+⚠️ **그래서 `deal_status`에는 「enum에 없는 값」이 들어올 여지가 문서에 남아 있는 셈이다.**
+DB CHECK도 없다. 구현이 상태를 문자열로 다루는 이유가 이것이다(위 「구현하며 정한 것」 참조).
+
+### 그 밖에
+
+- ⚠️ **경로가 「지금 할 일」과 한 겹 차이다.** `/members/me/deals`(이 계약)와
+  `/members/me/deals/todos`(MEM-02)는 다른 API다. `SecurityConfig`도 **둘을 따로 등록**해야 한다 —
+  하나만 적으면 나머지가 `anyRequest().permitAll()`로 새어 공개 조회가 된다.
 
 ## 출처
 
