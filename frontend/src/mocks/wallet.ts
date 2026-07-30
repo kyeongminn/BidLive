@@ -11,11 +11,7 @@
 // - `*BalanceAfter`가 함께 오므로 각 행 시점의 잔액을 표시할 수 있다.
 //
 // 값 집합의 단일 소스는 `shared/api/wallets.ts`다 — 목이 타입을 따로 정의하면 또 어긋난다.
-import type {
-  PointReferenceType,
-  PointTransactionType,
-  SettlementAccountResponse as SettlementAccount,
-} from '@/shared/api/wallets'
+import type { PointReferenceType, PointTransactionType } from '@/shared/api/wallets'
 
 /** `wallet.wallet_type` */
 export type WalletType = 'TRADE' | 'BETTING'
@@ -64,24 +60,6 @@ const DAY = 24 * HOUR
 // 목 데이터는 모듈 로드 시각 기준으로 상대 시각을 만든다 (고정 epoch를 박으면 나중에 열었을 때 어색해진다).
 // TODO: shared/api/http.ts 경유 실API로 교체 — 서버가 created_at을 내려주므로 이 계산은 삭제한다.
 const now = Date.now()
-
-/**
- * MEM-03 등록 계좌. 서버는 **마스킹된 요약만** 주므로 목도 원문을 들고 있지 않는다.
- *
- * `null`로 두면 "아직 등록 안 함" 흐름(출금 화면이 등록 UI로 바로 열린다)을 재현할 수 있다 —
- * 기본값은 등록된 상태로 둔다. 조회/변경 UI가 그쪽에 붙어 있어서다.
- * 쓰기 가능한 상자인 이유는 `putSettlementAccount` 목이 세션 동안 값을 기억해야 하기 때문이다.
- */
-export const mockSettlementAccount: { value: SettlementAccount | null } = {
-  value: {
-    bankCode: '004',
-    bankName: 'KB국민은행',
-    maskedAccountNumber: '123-****-**234',
-    accountHolderName: '준호',
-    verified: false,
-    updatedAt: new Date(now).toISOString(),
-  },
-}
 
 export const mockWallets: Wallet[] = [
   // 거래 지갑 — 충전·출금 가능. 진행 중인 입찰 1건이 보류로 잡혀 있다.

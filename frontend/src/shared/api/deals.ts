@@ -15,9 +15,6 @@
 // 각 단계를 넘기는 주체가 다르다(구매자 → 판매자 → 구매자) — 그 판정도 서버 몫이다.
 
 import { http } from '@/shared/api/http'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
-import { mockDealTodos, removeMockDealTodo } from '@/mocks/deals'
-import { clearMockAuctionAction } from '@/mocks/myAuctions'
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
 export const DEALS_PATH = {
@@ -64,13 +61,6 @@ export interface DealTodosResponse {
 
 /** MEM-02 지금 할 일 — 마이페이지 탭 배지(`totalCount`)와 목록을 함께 쓴다 */
 export async function getDealTodos(): Promise<DealTodosResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    // **복사해서** 준다. 목 배열을 그대로 넘기면 화면의 `ref`가 목 모듈 배열과 같은 객체가 되는데,
-    // 전이 API가 그 원본을 splice해도 Vue 프록시를 거치지 않아 변경이 추적되지 않는다.
-    // 그러면 `items.length`에 의존하는 computed(빈 상태 판정 등)가 낡은 값으로 굳는다(S15P11A704-337).
-    return { totalCount: mockDealTodos.length, items: [...mockDealTodos] }
-  }
   const { data } = await http.get<DealTodosResponse>(DEALS_PATH.todos)
   return data
 }
@@ -116,12 +106,6 @@ export async function submitShippingAddress(
   dealId: Id,
   body: ShippingAddressRequest,
 ): Promise<SubmitShippingAddressResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    removeMockDealTodo(dealId)
-    clearMockAuctionAction(dealId, 'WAITING_SHIPMENT')
-    return { dealId, status: 'WAITING_SHIPMENT', updatedAt: new Date().toISOString() }
-  }
   const { data } = await http.patch<SubmitShippingAddressResponse>(
     DEALS_PATH.shippingAddress(dealId),
     body,
@@ -131,19 +115,6 @@ export async function submitShippingAddress(
 
 /** DEAL-05 판매자 발송 확인 — 판매자만, `WAITING_SHIPMENT`에서만. 요청 본문 없음 */
 export async function confirmShipment(dealId: Id): Promise<ConfirmShipmentResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    removeMockDealTodo(dealId)
-    clearMockAuctionAction(dealId, 'WAITING_RECEIPT')
-    const now = Date.now()
-    return {
-      dealId,
-      status: 'WAITING_RECEIPT',
-      shippedAt: new Date(now).toISOString(),
-      // 명세 예시가 발송 +7일이다
-      autoConfirmAt: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    }
-  }
   const { data } = await http.post<ConfirmShipmentResponse>(DEALS_PATH.shipmentConfirmation(dealId))
   return data
 }
@@ -154,18 +125,6 @@ export async function confirmShipment(dealId: Id): Promise<ConfirmShipmentRespon
  * 호출부에서 한 번 더 확인받는 이유다.
  */
 export async function confirmReceipt(dealId: Id): Promise<ConfirmReceiptResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    const paidOut = mockDealTodos.find((todo) => todo.dealId === dealId)?.finalPrice ?? 0
-    removeMockDealTodo(dealId)
-    clearMockAuctionAction(dealId, 'COMPLETED')
-    return {
-      dealId,
-      status: 'COMPLETED',
-      sellerPayoutAmount: paidOut,
-      completedAt: new Date().toISOString(),
-    }
-  }
   const { data } = await http.post<ConfirmReceiptResponse>(DEALS_PATH.receiptConfirmation(dealId))
   return data
 }

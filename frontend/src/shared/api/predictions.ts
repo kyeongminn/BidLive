@@ -13,7 +13,6 @@ import { newRequestId } from '@/shared/api/idempotency'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { AUCTIONS_PATH } from '@/shared/api/bids'
 import { mockDailyLeaderboard } from '@/mocks/leaderboard'
-import { mockSubmitPrediction } from '@/mocks/liveActions'
 import type { CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 // ── 베팅 접수 (PRED-01) ──
@@ -96,10 +95,6 @@ export async function submitPrediction(
   clientRequestId: string = newRequestId(),
 ): Promise<SubmitPredictionResponse> {
   const body: SubmitPredictionRequest = { ...request, clientRequestId }
-
-  if (isMockApi()) {
-    return mockSubmitPrediction(auctionId, body.predictedPrice, body.stakeAmount)
-  }
 
   // 경로는 baseURL(`/api/v1`) 기준 상대경로다 — `/v1`을 또 붙이면 `/api/v1/v1/...`가 된다(394).
   const { data } = await http.post<SubmitPredictionResponse>(

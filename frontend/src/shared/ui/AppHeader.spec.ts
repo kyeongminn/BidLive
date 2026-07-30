@@ -6,6 +6,8 @@ import AppHeader from './AppHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore } from '@/stores/wallet'
 import * as walletsApi from '@/shared/api/wallets'
+import { http } from '@/shared/api/http'
+import { resetWalletServer, walletHttpStub } from '@/mocks/walletServer'
 import type { AuthMemberSummary } from '@/shared/api/auth'
 
 /** 내비게이션을 흉내 내는 상자 — 헤더가 경로 변화에 반응하는지 보려면 바꿀 수 있어야 한다 */
@@ -59,6 +61,10 @@ describe('AppHeader 지갑 칩', () => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
     currentPath.value = '/'
+    // 지갑 조회가 실 API가 됐다(S15P11A704-504). 스펙이 `getMyWallets` 호출 횟수를 세므로
+    // API 함수가 아니라 http를 스텁한다.
+    resetWalletServer()
+    vi.spyOn(http, 'get').mockImplementation(walletHttpStub as never)
   })
 
   it('비로그인이면 지갑을 부르지 않는다', async () => {

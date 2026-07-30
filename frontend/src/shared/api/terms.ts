@@ -13,11 +13,7 @@
 //     화면이 `code`로 문구를 붙인다 (`features/auth/TermsAgreement.vue`).
 
 import { http } from '@/shared/api/http'
-import { API_ERROR_CODE, ApiError } from '@/shared/api/errors'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
-import { activeTerms, type TermsType } from '@/mocks/terms'
 import type { Id, IsoDateTime } from '@/shared/api/types'
-import { toIsoDateTime } from '@/shared/api/types'
 
 export const TERMS_PATH = {
   terms: '/terms',
@@ -79,37 +75,6 @@ export interface AgreeToTermsResponse {
   agreedAt: IsoDateTime
 }
 
-// ── 목 어댑터 ──
-
-/**
- * 목 데이터(`mocks/terms.ts`)의 `terms_type` → 명세의 `code`.
- * `SERVICE_TERMS`·`PRIVACY_POLICY`·`MARKETING_CONSENT`만 명세에 실재하고,
- * 나머지 둘은 **목 전용으로 지어낸 코드**다 — 서버가 실제로 무엇을 주는지는 연동 때 확인한다.
- */
-const MOCK_TERMS_CODE_BY_TYPE: Record<TermsType, string> = {
-  SERVICE: TERMS_CODE.SERVICE_TERMS,
-  PRIVACY: TERMS_CODE.PRIVACY_POLICY,
-  MARKETING: TERMS_CODE.MARKETING_CONSENT,
-  POINT: 'POINT_TERMS',
-  LOCATION: 'LOCATION_CONSENT',
-}
-
-/**
- * 목 약관 목록. `agreed`는 항상 false다 — 목 어댑터에는 세션이 없어서 회원별 동의 이력을 알 수 없다.
- * "기존 회원" 시연(이미 필수 약관 동의 완료)은 `stores/auth.ts`의 목 로그인이 만든다.
- */
-function mockTermsItems(): TermsItem[] {
-  return activeTerms().map((terms) => ({
-    termId: terms.id,
-    code: MOCK_TERMS_CODE_BY_TYPE[terms.type],
-    title: terms.title,
-    content: terms.content,
-    version: terms.version,
-    required: terms.isRequired,
-    agreed: false,
-  }))
-}
-
 // ── 엔드포인트 ──
 
 /**
@@ -117,10 +82,6 @@ function mockTermsItems(): TermsItem[] {
  * 정렬·필터(시행 중인 최신 버전만)는 서버 책임이다 — 프론트는 받은 순서를 그대로 쓴다.
  */
 export async function getTerms(purpose: TermsPurpose = 'ONBOARDING'): Promise<TermsItem[]> {
-  if (isMockApi()) {
-    await mockDelay()
-    return mockTermsItems()
-  }
   const { data } = await http.get<TermsListResponse>(TERMS_PATH.terms, { params: { purpose } })
   return data.items
 }
@@ -133,20 +94,6 @@ export async function getTerms(purpose: TermsPurpose = 'ONBOARDING'): Promise<Te
 export async function agreeToTerms(
   agreements: TermsAgreementItem[],
 ): Promise<AgreeToTermsResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    const agreedIds = new Set(agreements.filter((a) => a.agreed).map((a) => a.termId))
-    const requiredMet = mockTermsItems()
-      .filter((item) => item.required)
-      .every((item) => agreedIds.has(item.termId))
-    if (!requiredMet) {
-      throw new ApiError('필수 약관에 모두 동의해야 계속할 수 있어요', {
-        status: 409,
-        code: API_ERROR_CODE.REQUIRED_TERMS_NOT_AGREED,
-      })
-    }
-    return { onboardingCompleted: true, agreedAt: toIsoDateTime(Date.now()) }
-  }
   const { data } = await http.post<AgreeToTermsResponse>(TERMS_PATH.agreements, {
     agreements,
   } satisfies AgreeToTermsRequest)

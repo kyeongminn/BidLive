@@ -12,7 +12,6 @@
 
 import { http, API_BASE_URL } from '@/shared/api/http'
 import { clearAccessToken, setAccessToken } from '@/shared/api/authToken'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import type { MemberRole, MemberStatus } from '@/shared/api/members'
 import type { Id } from '@/shared/api/types'
 
@@ -78,24 +77,6 @@ export function kakaoLoginStartUrl(): string {
  * Refresh Token은 HttpOnly 쿠키로 내려오므로 FE가 만질 수 없다.
  */
 export async function exchangeLoginCode(loginCode: string): Promise<ExchangeLoginCodeResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    const result: ExchangeLoginCodeResponse = {
-      tokenType: 'Bearer',
-      accessToken: `mock-access-token.${loginCode}`,
-      expiresIn: 1800,
-      member: {
-        memberId: 25,
-        nickname: null,
-        onboardingRequired: true,
-        status: 'ACTIVE',
-        role: 'USER',
-      },
-    }
-    setAccessToken(result.accessToken)
-    return result
-  }
-
   const body: ExchangeLoginCodeRequest = { loginCode }
   const { data } = await http.post<ExchangeLoginCodeResponse>(AUTH_PATH.exchange, body)
   setAccessToken(data.accessToken)
@@ -107,12 +88,6 @@ export async function exchangeLoginCode(loginCode: string): Promise<ExchangeLogi
  * 명세상 이미 폐기된 세션에도 204로 멱등 응답하므로, 실패해도 로컬 토큰은 반드시 지운다.
  */
 export async function logout(): Promise<void> {
-  if (isMockApi()) {
-    await mockDelay(150)
-    clearAccessToken()
-    return
-  }
-
   try {
     await http.post<void>(AUTH_PATH.logout)
   } finally {

@@ -2,6 +2,41 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { offsetFrom, useRoomStore } from './room'
 import * as roomsApi from '@/shared/api/rooms'
+import { http } from '@/shared/api/http'
+import { roomListResponse, roomDetailResponse } from '@/mocks/roomServer'
+
+/**
+ * **API 함수가 아니라 `http`를 스텁한다.** 아래 테스트들이 `getAuctionRooms` 호출 횟수를 직접
+ * 세고(`toHaveBeenCalledTimes` / `not.toHaveBeenCalled`), 어떤 테스트는 원본 구현을 붙잡아
+ * (`const real = roomsApi.getAuctionRooms`) 지연만 끼워 넣는다 — API 함수를 미리 스파이해 두면
+ * 그 카운트가 오염되고 원본도 사라진다.
+ */
+function stubRoomHttp() {
+  vi.spyOn(http, 'get').mockImplementation((async (url: string, config?: { params?: object }) => {
+    if (url === '/auction-rooms') return { data: roomListResponse(config?.params ?? {}) }
+    const detail = /^\/auction-rooms\/(\d+)$/.exec(url)
+    if (detail) return { data: roomDetailResponse(Number(detail[1])) }
+    throw new Error(`가짜 서버에 없는 경로: GET ${url}`)
+  }) as never)
+  vi.spyOn(http, 'post').mockImplementation((async (url: string) => {
+    if (url === '/auction-rooms') {
+      return {
+        data: {
+          auctionId: 101,
+          productId: 1,
+          sellerId: 25,
+          status: 'WAITING',
+          reservePrice: 50_000,
+          durationMinutes: 15,
+          startType: 'IMMEDIATE',
+          scheduledAt: null,
+          createdAt: '2026-07-29T00:00:00+09:00',
+        },
+      }
+    }
+    throw new Error(`가짜 서버에 없는 경로: POST ${url}`)
+  }) as never)
+}
 
 // 목록이 **전량 로딩에서 커서 페이지로** 바뀌었다 (S15P11A704-396).
 // 여기서 조용히 깨지는 것 셋을 잠근다:
@@ -15,6 +50,7 @@ describe('useRoomStore.loadRooms', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubRoomHttp()
   })
 
   it('조건을 서버 쿼리로 넘긴다 — 클라이언트에서 거르지 않는다', async () => {
@@ -264,6 +300,7 @@ describe('useRoomStore.loadRoomDetail', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubRoomHttp()
   })
 
   it('목록에 없는 방도 딥링크로 찾을 수 있다', async () => {
@@ -322,6 +359,7 @@ describe('useRoomStore.createRoom', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubRoomHttp()
   })
 
   it('계약 레이어를 거친다 — 예전엔 서버에 아무것도 안 나갔다', async () => {
@@ -451,6 +489,7 @@ describe('useRoomStore serverOffset', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubRoomHttp()
   })
 
   it('목록을 받으면 serverOffset이 채워진다', async () => {
@@ -469,6 +508,7 @@ describe('useRoomStore.loadRoomDetail — 서버 시각', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubRoomHttp()
   })
 
   it('목록을 거치지 않아도 상세가 serverOffset을 채운다', async () => {

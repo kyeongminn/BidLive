@@ -1,5 +1,5 @@
 // PNT 포인트 표기 유틸 — 금액은 항상 천 단위 구분 + tabular numbers(`tabular-nums`)로 렌더한다.
-import type { WalletType } from '@/mocks/wallet'
+import type { WalletType } from '@/shared/api/wallets'
 
 /** 지갑별 단위 표기 — 거래 포인트는 `P`, 베팅 포인트는 `BP` (디자인 단일 소스 기준) */
 export const POINT_UNIT: Record<WalletType, string> = {

@@ -9,7 +9,6 @@
 // 목 모드에서는 서버가 없으므로 로컬 object URL을 그대로 돌려준다. 미리보기는 되지만
 // 브라우저 세션을 벗어나면 깨지는 값이다 — 목 데이터 이상의 의미를 두지 않는다.
 import { http } from '@/shared/api/http'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import type { IsoDateTime } from '@/shared/api/types'
 
 const UPLOAD_PATH = '/product-images'
@@ -33,10 +32,6 @@ export interface UploadProductImageResponse {
  * `UNSUPPORTED_IMAGE_TYPE`(400) · `IMAGE_SIZE_EXCEEDED`(413)로 돌아온다.
  */
 export async function uploadProductImage(file: File): Promise<string> {
-  if (isMockApi()) {
-    await mockDelay(300)
-    return URL.createObjectURL(file)
-  }
   const form = new FormData()
   form.append('image', file)
   const { data } = await http.post<UploadProductImageResponse>(UPLOAD_PATH, form)

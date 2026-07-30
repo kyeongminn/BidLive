@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useCategoryStore } from './category'
 import * as roomsApi from '@/shared/api/rooms'
+import { http } from '@/shared/api/http'
+import { mockCategories } from '@/mocks/categories'
 
 // 카테고리는 화면 넷이 공유하는 마스터 데이터라, 깨져도 렌더는 멀쩡하고 라벨만 코드로 보인다.
 // 셋을 잠근다 — ① 화면마다 부르면 조회가 겹친다 ② 실패를 캐시하면 세션 내내 칩이 안 나온다
@@ -11,6 +13,9 @@ describe('useCategoryStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    // API 함수가 아니라 **http를 스텁한다** — `getAuctionCategories`의 정렬까지 실제로 돌려야
+    // "칩 순서가 흔들리지 않는다"를 검사할 수 있다. 그래서 일부러 **역순**으로 응답한다.
+    vi.spyOn(http, 'get').mockResolvedValue({ data: { items: [...mockCategories].reverse() } })
   })
 
   it('겹쳐 불러도 조회는 한 번만 나간다 — 화면 넷이 각자 onMounted에서 부른다', async () => {
