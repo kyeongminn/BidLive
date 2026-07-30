@@ -624,8 +624,11 @@ describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
 
     const cls = wrapper.get('[data-live-controls]').classes()
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false) // 알약 단독 상태 확인
-    // 전체화면(28px) + gap-3(12px) = 40px. gap을 바꾸면 이 값도 함께 바꿔야 한다(481 실측)
+    // 전체화면(28px) + gap-3(12px) = 40px — 두 분기의 알약이 같은 높이(하단 56px)에 앉게 하는 값이다.
+    // **gap과 pb를 함께 단정한다**(!206 리뷰 1): gap만 바꾸면 이 분기의 알약이 낮아져 상품명과 다시
+    // 겹치는데, pb만 보면 테스트가 통과해 버린다. 물린 값은 짝으로 잠근다(이 파일의 다른 계약들처럼).
     expect(cls).toContain('pb-10')
+    expect(cls).toContain('gap-3')
     expect(cls).toContain('lg:pb-0') // lg는 가로 한 줄 + 192px 예약이라 필요 없다
   })
 
