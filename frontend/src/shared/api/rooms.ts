@@ -264,8 +264,13 @@ export interface AuctionRoomDestinations {
   /**
    * 접속자 수 구독 (명세 2026-07-29 개정으로 추가). `StompViewerCountPublisher`가 이 destination으로
    * 활성 STOMP 세션 수를 발행한다 — 구독 자체가 시청자 등록이기도 하다(S15P11A704-249).
+   *
+   * **선택이다.** 471 이전 배포의 서버는 이 필드를 주지 않으므로, 받는 쪽은
+   * `destinations.room + '/viewers'` 폴백을 유지해야 한다 — 필수로 두면 그 폴백이
+   * 도달 불가 코드로 보여 지워지고, 그때 `undefined`가 구독 인자로 들어가
+   * 시청자 수 구독이 조용히 죽는다.
    */
-  viewers: string
+  viewers?: string
 }
 
 export interface JoinAuctionRoomResponse {
