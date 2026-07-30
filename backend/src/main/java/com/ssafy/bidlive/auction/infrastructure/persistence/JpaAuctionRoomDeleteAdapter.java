@@ -17,6 +17,7 @@ public class JpaAuctionRoomDeleteAdapter implements AuctionRoomDeletePersistence
 			ar.auction_room_id,
 			p.seller_member_id,
 			ar.status,
+			ar.visibility,
 			(ar.deleted_at IS NOT NULL),
 			EXISTS (
 				SELECT 1
@@ -54,8 +55,9 @@ public class JpaAuctionRoomDeleteAdapter implements AuctionRoomDeletePersistence
 			((Number) row[0]).longValue(),
 			((Number) row[1]).longValue(),
 			(String) row[2],
-			(Boolean) row[3],
-			(Boolean) row[4]
+			(String) row[3],
+			(Boolean) row[4],
+			(Boolean) row[5]
 		));
 	}
 

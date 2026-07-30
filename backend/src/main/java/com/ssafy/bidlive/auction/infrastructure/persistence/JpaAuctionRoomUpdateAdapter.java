@@ -22,6 +22,7 @@ public class JpaAuctionRoomUpdateAdapter implements AuctionRoomUpdatePersistence
 			ar.product_id,
 			p.seller_member_id,
 			ar.status,
+			ar.visibility,
 			(ar.deleted_at IS NOT NULL),
 			ar.reserve_price,
 			ar.duration_minutes,
@@ -69,11 +70,12 @@ public class JpaAuctionRoomUpdateAdapter implements AuctionRoomUpdatePersistence
 			((Number) row[1]).longValue(),
 			((Number) row[2]).longValue(),
 			(String) row[3],
-			(Boolean) row[4],
-			((Number) row[5]).longValue(),
-			((Number) row[6]).intValue(),
-			(String) row[7],
-			toInstant(row[8])
+			(String) row[4],
+			(Boolean) row[5],
+			((Number) row[6]).longValue(),
+			((Number) row[7]).intValue(),
+			(String) row[8],
+			toInstant(row[9])
 		));
 	}
 

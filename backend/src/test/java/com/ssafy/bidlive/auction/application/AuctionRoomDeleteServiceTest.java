@@ -81,6 +81,29 @@ class AuctionRoomDeleteServiceTest {
 		verify(persistence, never()).markDeleted(anyLong());
 	}
 
+	/**
+	 * 비공개 방을 남이 지우려 하면 403이 아니라 404다 (S15P11A704-482) — 403을 주면 상세·목록이
+	 * 감춘 "그 방이 존재한다"는 사실이 드러난다.
+	 */
+	@Test
+	void hidesPrivateRoomFromNonSellerWithNotFound() {
+		givenTarget(target("WAITING", "PRIVATE", false, false));
+
+		assertThatThrownBy(() -> service.deleteRoom(AUCTION_ID, 999L))
+			.satisfies(e -> assertThat(codeOf(e))
+				.isEqualTo(AuctionRoomDeleteErrorCode.AUCTION_NOT_FOUND));
+	}
+
+	/** 반면 판매자 본인은 자기 비공개 방을 지울 수 있다 — visibility는 삭제를 막는 조건이 아니다 */
+	@Test
+	void allowsSellerToDeleteOwnPrivateRoom() {
+		givenTarget(target("WAITING", "PRIVATE", false, false));
+
+		service.deleteRoom(AUCTION_ID, SELLER_ID);
+
+		verify(persistence).markDeleted(AUCTION_ID);
+	}
+
 	@Test
 	void rejectsStartedOrEndedRoom() {
 		for (String status : new String[] {"LIVE", "ENDED"}) {
@@ -132,10 +155,20 @@ class AuctionRoomDeleteServiceTest {
 		boolean deleted,
 		boolean hasParticipation
 	) {
+		return target(status, "PUBLIC", deleted, hasParticipation);
+	}
+
+	private static AuctionRoomDeletionTarget target(
+		String status,
+		String visibility,
+		boolean deleted,
+		boolean hasParticipation
+	) {
 		return new AuctionRoomDeletionTarget(
 			AUCTION_ID,
 			SELLER_ID,
 			status,
+			visibility,
 			deleted,
 			hasParticipation
 		);

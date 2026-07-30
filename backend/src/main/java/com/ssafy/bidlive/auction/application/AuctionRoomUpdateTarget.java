@@ -13,6 +13,7 @@ public record AuctionRoomUpdateTarget(
 	Long productId,
 	Long sellerId,
 	String status,
+	String visibility,
 	boolean deleted,
 	long reservePrice,
 	int durationMinutes,

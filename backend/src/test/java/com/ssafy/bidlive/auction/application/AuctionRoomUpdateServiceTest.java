@@ -167,6 +167,59 @@ class AuctionRoomUpdateServiceTest {
 		);
 	}
 
+	/**
+	 * 예약 시각이 이미 지난 대기방에서 **무관한 필드만** 바꿔도 400이 되던 문제 (MR !197 리뷰).
+	 * 방송 시작(472)이 아직 없어 예약 시각이 지나도 자동 시작하지 않으므로 흔한 상태이고,
+	 * 그 과거 값은 이미 DB에 있어 쓰기를 막아도 지켜지는 게 없다.
+	 */
+	@Test
+	void allowsEditingRoomWhoseStoredScheduleAlreadyPassed() {
+		givenTarget(target("WAITING", false, "SCHEDULED", PAST));
+
+		service.updateRoom(command(SELLER_ID, b -> b.reservePrice(70_000L)));
+
+		verify(persistence).updateAuctionRoom(
+			AUCTION_ID, 70_000L, 15, AuctionStartType.SCHEDULED, PAST
+		);
+	}
+
+	/** 반면 **새 시각을 지정**하면 미래여야 한다 — 유지와 지정은 다르게 다룬다 */
+	@Test
+	void stillRejectsNewScheduleInThePast() {
+		givenTarget(target("WAITING", false, "SCHEDULED", PAST));
+
+		assertThatThrownBy(() -> service.updateRoom(command(
+			SELLER_ID,
+			b -> b.scheduledAt(PAST)
+		)))
+			.satisfies(e -> assertThat(codeOf(e))
+				.isEqualTo(AuctionRoomUpdateErrorCode.INVALID_AUCTION_REQUEST));
+	}
+
+	/**
+	 * 비공개 방을 남이 수정하려 하면 403이 아니라 404다 (S15P11A704-482) — 403을 주면
+	 * 상세·목록이 감춘 "그 방이 존재한다"는 사실이 드러난다.
+	 */
+	@Test
+	void hidesPrivateRoomFromNonSellerWithNotFound() {
+		givenTarget(target("WAITING", "PRIVATE", false, "IMMEDIATE", null));
+
+		assertThatThrownBy(() -> service.updateRoom(command(999L, b -> b.title("새 제목"))))
+			.satisfies(e -> assertThat(codeOf(e))
+				.isEqualTo(AuctionRoomUpdateErrorCode.AUCTION_NOT_FOUND));
+	}
+
+	/** 판매자 본인은 자기 비공개 방을 고칠 수 있다 — visibility는 수정을 막는 조건이 아니다 */
+	@Test
+	void allowsSellerToUpdateOwnPrivateRoom() {
+		givenTarget(target("WAITING", "PRIVATE", false, "IMMEDIATE", null));
+
+		AuctionRoomUpdateResult result =
+			service.updateRoom(command(SELLER_ID, b -> b.title("새 제목")));
+
+		assertThat(result.auctionId()).isEqualTo(AUCTION_ID);
+	}
+
 	@Test
 	void rejectsUnknownStartType() {
 		assertThatThrownBy(() -> service.updateRoom(command(SELLER_ID, b -> b.startType("LATER"))))
@@ -247,8 +300,18 @@ class AuctionRoomUpdateServiceTest {
 		String startType,
 		Instant scheduledAt
 	) {
+		return target(status, "PUBLIC", deleted, startType, scheduledAt);
+	}
+
+	private static AuctionRoomUpdateTarget target(
+		String status,
+		String visibility,
+		boolean deleted,
+		String startType,
+		Instant scheduledAt
+	) {
 		return new AuctionRoomUpdateTarget(
-			AUCTION_ID, PRODUCT_ID, SELLER_ID, status, deleted,
+			AUCTION_ID, PRODUCT_ID, SELLER_ID, status, visibility, deleted,
 			50_000L, 15, startType, scheduledAt
 		);
 	}

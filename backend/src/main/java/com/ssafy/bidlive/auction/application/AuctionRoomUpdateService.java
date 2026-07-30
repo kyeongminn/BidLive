@@ -21,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuctionRoomUpdateService {
 
+	/** 상세 조회(`AuctionRoomDetailQueryService`)와 같은 값을 쓴다 */
+	private static final String PUBLIC_VISIBILITY = "PUBLIC";
+
 	private final AuctionRoomUpdatePersistence updatePersistence;
 	private final ProductUpdateService productUpdateService;
 	private final Clock clock;
@@ -63,7 +66,14 @@ public class AuctionRoomUpdateService {
 			.orElseThrow(() -> new AuctionRoomUpdateException(
 				AuctionRoomUpdateErrorCode.AUCTION_NOT_FOUND
 			));
-		if (!command.memberId().equals(target.sellerId())) {
+		boolean seller = command.memberId().equals(target.sellerId());
+		// 비공개 방을 남이 건드리면 403이 아니라 404다 (S15P11A704-482) — 상세·목록이 비공개 방을
+		// "없는 것"으로 다루는데 여기서만 403을 주면 그 방의 존재가 드러난다.
+		// 수정 자체를 막는 조건은 아니다: 판매자 본인은 자기 비공개 방을 고칠 수 있다.
+		if (!seller && !PUBLIC_VISIBILITY.equals(target.visibility())) {
+			throw new AuctionRoomUpdateException(AuctionRoomUpdateErrorCode.AUCTION_NOT_FOUND);
+		}
+		if (!seller) {
 			throw new AuctionRoomUpdateException(AuctionRoomUpdateErrorCode.NOT_AUCTION_SELLER);
 		}
 		if (!AuctionStatus.WAITING.name().equals(target.status())) {
@@ -161,10 +171,24 @@ public class AuctionRoomUpdateService {
 			return new ResolvedAuction(reservePrice, durationMinutes, startType, null);
 		}
 
-		Instant scheduledAt = command.scheduledAt() == null
-			? target.scheduledAt()
-			: command.scheduledAt();
-		if (scheduledAt == null || !scheduledAt.isAfter(clock.instant())) {
+		if (command.scheduledAt() == null) {
+			// 저장된 값을 그대로 유지하는 경로다. **미래성을 다시 따지지 않는다** —
+			// 예약 시각이 이미 지난 대기방(자동 시작이 없어 흔한 상태다)에서 하한가만 고치려는
+			// 요청이 이유도 보이지 않는 400으로 막히고, 그 과거 값은 이미 DB에 있어 쓰기를 막아도
+			// 지켜지는 게 없다. 미래여야 한다는 규칙은 **새 시각을 지정할 때** 적용한다.
+			Instant kept = target.scheduledAt();
+			if (kept == null) {
+				// `SCHEDULED`인데 시각이 없으면 DB 제약(`ck_auction_room_schedule`)을 못 지킨다.
+				// 즉시 시작에서 예약으로 바꾸면서 시각을 안 보낸 경우가 여기다.
+				throw new AuctionRoomUpdateException(
+					AuctionRoomUpdateErrorCode.INVALID_AUCTION_REQUEST
+				);
+			}
+			return new ResolvedAuction(reservePrice, durationMinutes, startType, kept);
+		}
+
+		Instant scheduledAt = command.scheduledAt();
+		if (!scheduledAt.isAfter(clock.instant())) {
 			throw new AuctionRoomUpdateException(
 				AuctionRoomUpdateErrorCode.INVALID_AUCTION_REQUEST
 			);
