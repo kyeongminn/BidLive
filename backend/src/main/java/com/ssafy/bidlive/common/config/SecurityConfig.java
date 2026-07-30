@@ -88,6 +88,10 @@ public class SecurityConfig {
 					"/api/v1/auction-rooms/*"
 				).authenticated()
 				.requestMatchers(
+					HttpMethod.PATCH,
+					"/api/v1/auction-rooms/*"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.GET,
 					"/api/v1/members/me/deals/todos"
 				).authenticated()

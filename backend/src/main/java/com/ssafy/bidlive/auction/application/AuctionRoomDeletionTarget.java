@@ -11,6 +11,7 @@ public record AuctionRoomDeletionTarget(
 	Long auctionId,
 	Long sellerId,
 	String status,
+	String visibility,
 	boolean deleted,
 	boolean hasParticipation
 ) {
