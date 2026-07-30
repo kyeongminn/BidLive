@@ -87,6 +87,10 @@ public class SecurityConfig {
 					HttpMethod.DELETE,
 					"/api/v1/auction-rooms/*"
 				).authenticated()
+				.requestMatchers(
+					HttpMethod.PATCH,
+					"/api/v1/auction-rooms/*"
+				).authenticated()
 				.anyRequest().permitAll()
 			)
 			.cors(Customizer.withDefaults())
