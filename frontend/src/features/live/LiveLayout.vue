@@ -45,9 +45,17 @@ const { display, urgent } = useCountdown(() => live.endsAt, {
     <div class="flex flex-col gap-3.5 p-3 lg:h-full lg:flex-row lg:p-[18px]">
       <!-- ── 스테이지 (시네마틱 다크) — #video 슬롯 + 헤더 오버레이 ── -->
       <div class="min-w-0 lg:min-h-0 lg:flex-1">
+        <!--
+          `group/stage`는 **슬롯 계약의 일부**다 (S15P11A704-464). 와이어프레임이 `.stage:hover`로
+          하단 정보 바와 우하단 전체화면 버튼을 함께 드러내므로, #video 슬롯(FE2)의 시청 컨트롤도
+          같은 hover를 봐야 한다 — 이름 없는 `group`을 쓰면 슬롯 안에 다른 `group`이 생기는 순간
+          FE2 쪽이 조용히 그것에 붙는다. 이름을 붙여 그 사고를 막는다.
+          아래 정보 바는 기존 `group`을 계속 쓴다(같은 엘리먼트이므로 동작은 동일).
+          ⚠️ 이 클래스를 지우면 FE2의 컨트롤이 영구히 숨는다 — LiveLayout.spec.ts가 그것을 잠근다.
+        -->
         <div
           ref="stageEl"
-          class="stage-frame group bg-stage relative aspect-video w-full overflow-hidden rounded-[20px] shadow-2xl lg:aspect-auto lg:h-full"
+          class="stage-frame group group/stage bg-stage relative aspect-video w-full overflow-hidden rounded-[20px] shadow-2xl lg:aspect-auto lg:h-full"
         >
           <!--
             FE2 스트림 컴포넌트가 이 영역을 100% 채운다.

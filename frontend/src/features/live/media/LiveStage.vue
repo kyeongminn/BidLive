@@ -317,12 +317,14 @@ onUnmounted(() => {
     <!-- 재연결 중(프레임 유지 시) 배지. 프레임이 없으면 아래 오버레이가 안내한다. -->
     <!-- 타이머 칩(LiveLayout top-4, z-[6], FE1 소유)과 겹치지 않게 그 아래로 내린다(리뷰 1) -->
     <!-- 빨강은 팔레트상 '라이브·입찰' 기능색이라 경고엔 안 쓴다 — 중립 경고 아이콘 사용(리뷰 6) -->
-    <!-- 중앙 정렬을 버리고 좌측으로 붙인 이유(S15P11A704-423): 시청 컨트롤이 같은 top-16 행으로 내려와
-         중앙 정렬이면 좁은 화면에서 컨트롤 아래로 파고든다. 배지는 재연결 중에만 뜨고 컨트롤은 그때도
-         살아 있어야 하므로(378 리뷰 1) 둘이 공존한다 — 가로를 나눠 갖는다. max-w는 컨트롤 폭 확보용. -->
+    <!-- 중앙 정렬로 되돌렸다(S15P11A704-464). 423이 좌측으로 붙인 이유는 시청 컨트롤이 같은 top-16 행에
+         있어 좁은 화면에서 배지가 컨트롤 아래로 파고들었기 때문이다 — 그 컨트롤이 우하단으로 내려가
+         상단 우측이 비었으므로 제약이 사라졌다. 가로 예약(max-w calc(100%-10rem))도 컨트롤 폭 확보용이었고,
+         이제 좌우 여백만 빼면 되므로 문구가 좁은 화면에서 덜 잘린다. 위 타이머 칩(top-4 중앙, FE1)과는
+         행이 달라 겹치지 않는다. -->
     <div
       v-if="status === 'reconnecting' && hasStream"
-      class="text-on-dark bg-ink/80 absolute top-16 left-4 flex max-w-[calc(100%-10rem)] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
+      class="text-on-dark bg-ink/80 absolute top-16 left-1/2 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] backdrop-blur-md"
       role="status"
     >
       <svg
@@ -372,83 +374,103 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <!-- 시청 컨트롤 (S15P11A704-423) — 음소거·전체화면을 우상단 한 묶음으로 모은다(저대역폭 토글은 463에서 제거).
-         하단(right-4 bottom-4)에 두면 프레임의 prodbar(inset-x-0 bottom-0 z-[6], FE1)가 덮는다 —
-         그쪽은 pointer-events를 풀지 않아 클릭까지 막히고, 모바일에선 prodbar가 상시 노출이라 상시 불가다.
+    <!-- 시청 컨트롤 (S15P11A704-423) — 우하단 hover 클러스터 (S15P11A704-464).
+         와이어프레임의 `.fsbtn`(right:16px bottom:16px, `.stage:hover`에서 translateY(-62px))이 이 자리를
+         정의한다. 423이 우상단(top-16)에 둔 것이 어긋난 상태였다 — 그때 하단을 피한 이유가 prodbar 겹침이었지만
+         와이어프레임은 피하지 않고 **밀어서** 해결한다. bottom-4 + -62px = 최종 78px로 prodbar 본문(하단
+         16~55px)보다 위, 그 그라데이션 상단(투명부)에만 겹친다. hover에서만 뜨므로 이동 애니메이션 없이
+         도착 지점에 바로 둔다 — 62px 값을 그대로 남겨 와이어프레임과 대조할 수 있게 한다.
 
-         top-4가 아니라 top-16인 이유: 타이머 칩(top-4 left-1/2 z-[6], FE1)이 중앙 정렬 + whitespace-nowrap이라
-         좁은 화면에서 폭이 줄지 않아 우측 컨트롤과 겹친다. 칩이 z-[6]이라 겹치면 컨트롤이 덮여, prodbar에서
-         고친 것과 같은 모양이 위쪽에서 재현된다(!136 리뷰 3). 위 재연결 배지가 같은 이유로 이미 top-16을 쓴다.
-         가로로 늘리지 않고 세로로 쌓는 것도 그 폭 경쟁을 만들지 않기 위해서다. -->
+         ⚠️ z만 와이어프레임과 다르다(z-[7] vs 디자인 z-index:6). 디자인은 fsbtn이 prodbar **뒤 형제**라
+         같은 z로도 이기지만, 우리 컨트롤은 #video 슬롯 안(prodbar보다 앞)이라 같은 z면 진다. 지면 클릭까지
+         prodbar에 먹힌다(그쪽은 pointer-events를 풀지 않는다) — 423이 하단을 피한 진짜 이유가 이것이다.
+         슬롯 래퍼와 이 컴포넌트 루트가 모두 z-auto라 스태킹 컨텍스트를 만들지 않으므로 z-[7]이 프레임까지
+         올라가 이긴다. (형제 VibeOverlay는 자기 루트가 z-[5]로 갇혀 그게 불가능해 위치로 피했다.)
+
+         노출 조건 — 와이어프레임은 fsbtn을 **상시 노출**로 둔다(hover에서 밀 뿐). 「hover에서만」은 의도적
+         이탈이다: 스테이지를 비워 영상에 집중시킨다(462 요청). 대신 둘을 함께 건다.
+          · **숨김 자체를 `(hover: hover)`로 가둔다** — 포인터가 hover를 못 만드는 환경(터치)에서는 처음부터
+            상시 노출이다. 뷰포트 폭(`lg:`)으로 가르면 안 된다: Tailwind v4는 `group-hover`를
+            `@media (hover:hover)`로 감싸 내보내므로, iPad 가로(1024px ≥ lg, hover 없음)에서 숨김만 걸리고
+            hover는 영원히 안 와 컨트롤이 영구히 사라진다. 프레임의 prodbar가 `lg:`를 쓰고 있어 같은 구멍이
+            있다 — 그건 FE1 파일이라 후속 티켓(467)으로 분리했다. 공용 변형(can-hover)은 그때 두 번째 사용처가
+            생기면 추출한다(AGENTS 컨벤션).
+          · 두 버튼에 포커스 링(focus-visible outline)을 준다 — 키보드가 이 컨트롤의 유일한 비-hover 경로가
+            됐는데, 드러나기만 하고 어디에 포커스가 있는지 안 보이면 쓸 수 없다. 프레임의 나가기 버튼과 같은
+            패턴이다.
+          · focus-within — 키보드는 hover를 못 만든다. 이게 없으면 접근성 회귀다(와이어프레임도 prodbar에
+            `.stage:focus-within`을 함께 건다). opacity-0은 포커스를 막지 않으므로 탭이 닿는 순간 드러난다.
+            숨김이 hover 환경 전용이라 이쪽은 미디어 조건 없이 둔다.
+         hover 소스는 프레임의 `group/stage`(LiveLayout, 464에서 이름을 붙였다) — 포인터가 prodbar 위로
+         들어가도 그것 역시 그룹 안이라 클러스터가 사라지지 않는다. 루트를 소스로 쓰면 prodbar가 형제라
+         그 위에서 hover가 끊겨 버튼에 닿기 직전에 사라진다. -->
     <div
       v-if="canControlAudio || showFullscreenButton"
       data-live-controls
-      class="absolute top-16 right-4 z-[5] flex flex-col items-end gap-2"
+      class="absolute right-4 bottom-4 z-[7] flex -translate-y-[62px] items-center gap-2 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
     >
-      <div class="flex items-center gap-2">
-        <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
+      <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
              눈에 걸리게 한다(S15P11A704-421의 의도 유지). 소리가 켜진 뒤엔 아이콘만 남겨 폭을 줄인다.
              레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
-        <button
-          v-if="canControlAudio"
-          type="button"
-          class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors motion-reduce:transition-none"
-          :aria-label="muted ? '소리 켜기' : '음소거'"
-          :title="muted ? '소리 켜기' : '음소거'"
-          @click="toggleMute"
+      <button
+        v-if="canControlAudio"
+        type="button"
+        class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+        :aria-label="muted ? '소리 켜기' : '음소거'"
+        :title="muted ? '소리 켜기' : '음소거'"
+        @click="toggleMute"
+      >
+        <svg
+          class="h-3.5 w-3.5 flex-none"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
         >
-          <svg
-            class="h-3.5 w-3.5 flex-none"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M11 5 6 9H2v6h4l5 4V5Z" />
-            <template v-if="muted">
-              <path d="M23 9l-6 6M17 9l6 6" />
-            </template>
-            <template v-else>
-              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
-            </template>
-          </svg>
-          <template v-if="muted">소리 켜기</template>
-        </button>
+          <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+          <template v-if="muted">
+            <path d="M23 9l-6 6M17 9l6 6" />
+          </template>
+          <template v-else>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+          </template>
+        </svg>
+        <template v-if="muted">소리 켜기</template>
+      </button>
 
-        <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
+      <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
              상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
-        <button
-          v-if="showFullscreenButton"
-          type="button"
-          class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors motion-reduce:transition-none"
-          :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
-          :title="isFullscreen ? '전체화면 종료' : '전체화면'"
-          @click="toggleFullscreen"
+      <button
+        v-if="showFullscreenButton"
+        type="button"
+        class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center justify-center rounded-full border border-white/20 p-1.5 backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+        :aria-label="isFullscreen ? '전체화면 종료' : '전체화면'"
+        :title="isFullscreen ? '전체화면 종료' : '전체화면'"
+        @click="toggleFullscreen"
+      >
+        <svg
+          class="h-3.5 w-3.5 flex-none"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
         >
-          <svg
-            class="h-3.5 w-3.5 flex-none"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <template v-if="isFullscreen">
-              <path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4" />
-              <path d="M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4" />
-            </template>
-            <template v-else>
-              <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3" />
-              <path d="M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
-            </template>
-          </svg>
-        </button>
-      </div>
+          <template v-if="isFullscreen">
+            <path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4" />
+            <path d="M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4" />
+          </template>
+          <template v-else>
+            <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3" />
+            <path d="M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
+          </template>
+        </svg>
+      </button>
     </div>
   </div>
 </template>
