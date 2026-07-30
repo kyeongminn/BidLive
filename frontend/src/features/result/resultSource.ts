@@ -7,7 +7,7 @@
 //       `shared/api/**`에는 이 MR에서 새 파일을 만들지 않기로 했다.)
 //   ② "결과 확정 전"을 화면이 구분할 수 있게 오류 코드를 판정한다.
 
-import { extractApiErrorCode } from '@/shared/lib/apiError'
+import { extractApiErrorCode, extractApiErrorStatus } from '@/shared/lib/apiError'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { getAuctionResult, type AuctionResultResponse } from '@/shared/api/results'
 import { getPredictionResults, type PredictionResultsResponse } from '@/shared/api/predictions'
@@ -43,6 +43,6 @@ export function isResultNotReady(error: unknown): boolean {
   if (code !== null) {
     return code.includes('NOT_AVAILABLE') || code.includes('NOT_READY') || code.includes('SETTLING')
   }
-  const status = (error as { response?: { status?: number } } | null)?.response?.status
+  const status = extractApiErrorStatus(error)
   return status === 409 || status === 425
 }
