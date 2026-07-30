@@ -129,6 +129,10 @@ public class SecurityConfig {
 					"/api/v1/deals/*/shipment-confirmation",
 					"/api/v1/deals/*/receipt-confirmation"
 				).authenticated()
+				.requestMatchers(
+					HttpMethod.POST,
+					"/api/v1/auctions/*/reports"
+				).authenticated()
 				.anyRequest().permitAll()
 			)
 			.cors(Customizer.withDefaults())
@@ -160,7 +164,9 @@ public class SecurityConfig {
 					// 거래 전이 3종(DEAL-05). 위 경매방과 같은 이유로 빠뜨리면 403이 401을 덮는다.
 					"/api/v1/deals/*/shipping-address",
 					"/api/v1/deals/*/shipment-confirmation",
-					"/api/v1/deals/*/receipt-confirmation"
+					"/api/v1/deals/*/receipt-confirmation",
+					// 경매 신고 접수(DEAL-04)도 같다.
+					"/api/v1/auctions/*/reports"
 				)
 			)
 			.exceptionHandling(exception -> exception

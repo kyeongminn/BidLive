@@ -37,6 +37,8 @@ import {
 } from '@/mocks/waitingRoom'
 import WaitingStage from './WaitingStage.vue'
 import WaitingLockedDock from './WaitingLockedDock.vue'
+import ReportModal from '@/features/report/ReportModal.vue'
+import { useAuctionReport } from '@/features/report/useAuctionReport'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
 import {
   dispatchAuctionTopic,
@@ -84,6 +86,22 @@ const durationMinutes = computed(() => detail.value?.durationMinutes ?? MOCK_DUR
 const productTitle = computed(() => detail.value?.product.title ?? detail.value?.title ?? '')
 const productImage = computed(() => detail.value?.product.imageUrl || null)
 const sellerName = computed(() => detail.value?.seller.nickname ?? '')
+
+/**
+ * DEAL-04 신고. 판매자에게는 버튼을 내지 않는다 — 서버가 403
+ * `OWN_AUCTION_REPORT_NOT_ALLOWED`로 막지만, 누를 수 있게 두고 거절하는 것보다 낫다.
+ * 판정 근거는 `isSeller`뿐이다(`seller.nickname`은 마스킹돼 비교할 수 없다).
+ */
+const {
+  open: reportOpen,
+  pending: reportPending,
+  error: reportError,
+  notice: reportNotice,
+  openModal: openReport,
+  closeModal: closeReport,
+  submit: submitReport,
+} = useAuctionReport(() => auctionId.value || null)
+const canReport = computed(() => detail.value !== null && !detail.value.isSeller)
 
 /** 서버 권한. 응답이 없으면 "아무것도 못 한다"가 안전한 기본값이다 */
 const permissions = computed(
@@ -432,6 +450,14 @@ function demoFail(code: string, status: number) {
             </p>
           </div>
           <button
+            v-if="canReport"
+            type="button"
+            class="border-line text-dim bg-surface hover:border-terra hover:text-terra flex-none rounded-[10px] border px-4 py-[9px] text-[13px] font-medium transition motion-reduce:transition-none"
+            @click="openReport()"
+          >
+            신고
+          </button>
+          <button
             type="button"
             class="border-line text-dim bg-surface hover:bg-cream flex-none rounded-[10px] border px-4 py-[9px] text-[13px] font-medium transition motion-reduce:transition-none"
             @click="goToList"
@@ -497,5 +523,24 @@ function demoFail(code: string, status: number) {
         판매자가 방송 시작
       </button>
     </div>
+
+    <ReportModal
+      v-if="reportOpen"
+      :product-title="productTitle"
+      :seller-nickname="sellerName || null"
+      :pending="reportPending"
+      :submit-error="reportError"
+      @close="closeReport"
+      @submit="submitReport"
+    />
+
+    <!-- 접수 안내. 처리 결과가 아니라 "접수됐다"까지만 말한다 (DEAL-04) -->
+    <p
+      v-if="reportNotice"
+      class="bg-ink text-on-dark fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2.5 text-[13px] font-medium shadow-lg"
+      role="status"
+    >
+      {{ reportNotice }}
+    </p>
   </div>
 </template>

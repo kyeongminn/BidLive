@@ -121,6 +121,8 @@ const { display, urgent } = useCountdown(() => live.endsAt, {
                 >명</template
               >
             </span>
+            <!-- 판매자 칩 오른쪽 — 와이어프레임이 `.rep`(신고)를 이 자리에 뒀다 -->
+            <slot name="header-action" />
           </div>
 
           <!-- 타이머 칩(상단 중앙) — BID-05 서버 권위, 값 없으면 '--:--' -->
