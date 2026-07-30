@@ -20,6 +20,7 @@
 | 인증 | 필요 |
 | 공개 범위 | User |
 | 담당자 | 신희원 |
+| 구현 | ✅ **구현됨** — `AuctionRoomJoinController` (`2026-07-30` 확인) |
 | 우선순위 | Medium |
 | 연결 구분 | BE↔Redis, Front↔BE |
 | 의존 대상 | Front, PostgreSQL, Redis, 경매 |

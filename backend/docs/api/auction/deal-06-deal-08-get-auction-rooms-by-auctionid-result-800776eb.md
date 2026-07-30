@@ -16,6 +16,7 @@
 | 인증 | 불필요 |
 | 공개 범위 | Public |
 | 담당자 | 신희원 |
+| 구현 | ❌ **미구현** — 프론트 결과 화면은 아직 목이다 (`shared/api/results.ts`) (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | Front↔BE |
 | 의존 대상 | Front, PostgreSQL, 경매 |
