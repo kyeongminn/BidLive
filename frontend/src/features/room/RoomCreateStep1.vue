@@ -52,8 +52,9 @@ function onFilesSelected(event: Event) {
     idSeq += 1
     return {
       id: `img-${idSeq}`,
-      // 업로드 엔드포인트가 없어 로컬 미리보기 URL을 쓴다 (외부 이미지 URL 사용 금지)
-      // TODO: shared/api/http.ts 경유 이미지 업로드 API로 교체 후 서버 image_url 사용
+      // **일부러 blob으로 둔다.** 업로드는 이 컴포넌트 밖의 `useProductImageUpload`가 맡아
+      // 서버 URL로 바꿔치기한다(S15P11A704-443) — Step1은 미리보기만 책임진다.
+      // 여기서 직접 올리면 개설·수정 두 화면이 각자 업로드 로직을 갖게 된다.
       imageUrl: URL.createObjectURL(file),
       sortOrder: 0,
       isThumbnail: false,

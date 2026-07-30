@@ -19,7 +19,7 @@ export function useKakaoAuth() {
   /**
    * 시연 스위치 — 첫 로그인 회원과 기존 회원을 둘 다 보여주기 위한 것.
    * 실제로는 서버가 `social_account.provider_user_id`로 판별하므로 클라이언트가 고르는 값이 아니다.
-   * TODO: 실 API 연동 시 이 값과 `DemoMemberSwitch`를 통째로 삭제한다.
+   * TODO(S15P11A704-506): 목 로그인이 토큰 없는 세션을 만들어 더 이상 쓸 수 없다 — 함께 삭제 예정.
    */
   const demoNewMember = ref(true)
 

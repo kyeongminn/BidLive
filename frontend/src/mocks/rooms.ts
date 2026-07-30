@@ -38,7 +38,8 @@ export interface Room {
 }
 
 // 목 데이터는 모듈 로드 시각 기준으로 마감 시각을 만든다 (고정 epoch를 박으면 나중에 열었을 때 전부 만료).
-// TODO: 실 API 전환 시 서버가 endsAt(절대 시각)을 내려주므로 이 계산은 삭제하고 응답 값을 그대로 쓴다 — 계약이 그대로 맞는다.
+// 실 연동 뒤에는 **테스트 픽스처 전용**이다(S15P11A704-504) — `mocks/roomServer.ts`가 상대 시각을
+// 명세의 절대 시각(`endAt`)으로 바꿔 응답을 만든다. 화면이 읽는 것은 그 응답이다.
 const now = Date.now()
 
 export const mockRooms: Room[] = [

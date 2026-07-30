@@ -264,7 +264,8 @@ export const useAuthStore = defineStore('auth', {
      * 실 경로는 위 `establishSession`이다 — 이쪽은 서버 없이 시연할 때만 쓴다.
      */
     async loginWithKakao(asNewMember = true) {
-      // TODO: shared/api/http.ts 경유 실API로 교체 (카카오 인가코드 → POST /auth/kakao)
+      // ⚠️ **이 경로는 이제 쓸 수 없다** — 토큰을 만들지 않아 이후 인증 API가 전부 401이다.
+      // 삭제할지 개발용 토큰 발급으로 바꿀지는 S15P11A704-506에서 정한다.
       this.authPending = true
       this.onboardingError = null
       if (this.terms.length === 0) await this.loadTerms()
