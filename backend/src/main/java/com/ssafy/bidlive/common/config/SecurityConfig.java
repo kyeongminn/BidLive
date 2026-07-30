@@ -101,7 +101,8 @@ public class SecurityConfig {
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.POST,
-					"/api/v1/auction-rooms/*/start"
+					"/api/v1/auction-rooms/*/start",
+					"/api/v1/auction-rooms/*/join"
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.GET,
@@ -132,8 +133,10 @@ public class SecurityConfig {
 					// 경매방 삭제(ROOM-04 DELETE)·수정(ROOM-04 PATCH). 빠뜨리면 CsrfFilter가
 					// 인증 판정 **전에** 403으로 끊어, 명세의 401 UNAUTHORIZED가 나가지 않는다.
 					"/api/v1/auction-rooms/*",
-					// 하위 경로는 위 한 단계 패턴이 덮지 않아 따로 등록해야 한다 (ROOM-05 방송 시작)
+					// 하위 경로는 위 한 단계 패턴이 덮지 않아 따로 등록해야 한다
+					// (ROOM-05 방송 시작 · ROOM-07 대기방 입장)
 					"/api/v1/auction-rooms/*/start",
+					"/api/v1/auction-rooms/*/join",
 					"/api/v1/auctions/*/bids",
 					"/api/v1/auctions/*/predictions",
 					"/api/v1/rooms/*/live/publisher",
