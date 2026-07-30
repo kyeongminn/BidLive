@@ -1,4 +1,4 @@
-# 카테고리별 경매방 목록 조회
+# 카테고리별 경매방 목록 조회 통합 안내
 
 > 🚫 **폐기 (2026-07-30). 구현하지 않는다.**
 >
@@ -14,130 +14,60 @@
 > 카테고리별 조회가 필요하면 `GET /api/v1/auction-rooms?categoryId=...`를 쓴다.
 > 원본 Notion 페이지는 이 레포에서 고칠 수 없어 `상태: 확정`으로 남아 있다.
 
-> Notion 최종 종합 명세에서 동기화한 로컬 구현 계약이다.  
+> 아래 내용은 기존 Notion 명세의 별도 엔드포인트를 ROOM-02 경매방 목록 조회로
+> 통합한 기록이다.
 > 원본: [카테고리별 경매방 목록 조회](https://app.notion.com/293776ebfd6883a2ad218118355b52a0)
 
-## 메타데이터
+## 통합 결정
 
 | 항목 | 값 |
 | --- | --- |
-| 기능 ID | `ROOM-03` |
-| 저장소 도메인 | `auction` |
-| Notion 도메인 | 경매 |
-| Method | `GET` |
-| Path / Destination | `/api/v1/auctions?categoryId=1&status=LIVE&size=20&cursor={cursor}` |
-| 상태 | 확정 |
-| 인증 | 불필요 |
-| 공개 범위 | 미지정 |
-| 담당자 | 신희원 |
-| 우선순위 | High |
-| 연결 구분 | Front↔BE |
-| 의존 대상 | Front, PostgreSQL |
-| 마지막 수정 | 2026-07-27 02:08:10Z |
+| 기존 기능 ID | `ROOM-03` |
+| 통합 대상 | `ROOM-02` 경매방 목록 조회 |
+| 사용 엔드포인트 | `GET /api/v1/auction-rooms` |
+| 기존 엔드포인트 | `GET /api/v1/auctions` |
+| 기존 엔드포인트 상태 | 제공하지 않음 |
+| 결정일 | 2026-07-30 |
 
-## 비고
+카테고리별 조회는 별도 `GET /api/v1/auctions`를 만들지 않는다. 경매방 목록 조회의
+선택 쿼리 파라미터인 `categoryId`를 사용한다.
 
-카테고리 기반으로 경매방 목록을 조회한다.
+최종 구현 계약은 [경매방 목록 조회](./room-02-get-auction-rooms-98a776eb.md)를 따른다.
 
-## API
-```plain text
-GET /api/v1/auctions?categoryId=1&status=LIVE&size=20&cursor={cursor}
+## 요청 예시
+
+카테고리를 선택한 경우:
+
+```text
+GET /api/v1/auction-rooms?status=LIVE&categoryId=1&size=20
 ```
-카테고리를 선택하지 않으면 전체 경매방을 조회
-```plain text
-GET /api/v1/auctions?status=LIVE&size=20&cursor={cursor}
+
+카테고리를 선택하지 않은 경우:
+
+```text
+GET /api/v1/auction-rooms?status=LIVE&size=20
 ```
-## Query Parameter
-<table>
-<tr>
-<td>파라미터</td>
-<td>필수</td>
-<td>설명</td>
-</tr>
-<tr>
-<td>`categoryId`</td>
-<td>선택</td>
-<td>조회할 카테고리 ID</td>
-</tr>
-<tr>
-<td>`status`</td>
-<td>필수</td>
-<td>경매 상태 필터</td>
-</tr>
-<tr>
-<td>`size`</td>
-<td>필수</td>
-<td>조회 개수, 기본 20</td>
-</tr>
-<tr>
-<td>`cursor`</td>
-<td>필수</td>
-<td>다음 페이지 조회용 커서</td>
-</tr>
-</table>
-## Response
-```plain text
-{
-  "items": [
-    {
-      "auctionId":100,
-      "title":"키크론 Q1 Pro 경매",
-      "thumbnailUrl":"https://cdn.example.com/auctions/100.jpg",
-      "category": {
-        "categoryId":1,
-        "code":"ELECTRONICS",
-        "name":"전자기기"
-      },
-      "reservePrice":50000,
-      "status":"LIVE",
-      "endAt":"2026-07-23T21:00:00+09:00",
-      "viewerCount":23,
-      "bidCount":7
-    }
-  ],
-  "nextCursor":"opaque-cursor",
-  "hasNext":true
-}
+
+다음 페이지를 조회하는 경우:
+
+```text
+GET /api/v1/auction-rooms?status=LIVE&categoryId=1&size=20&cursor={nextCursor}
 ```
-## 주요 규칙
-- `categoryId`가 없으면 전체 카테고리를 대상으로 조회한다.
-- `categoryId`가 있으면 해당 카테고리의 경매만 조회한다.
-- 비활성화된 경매나 삭제된 경매는 반환하지 않는다.
-- 진행 중인 비공개 경매의 입찰 금액과 순위는 반환하지 않는다.
-- 커서 기반 페이지네이션을 적용한다.
-## 오류 응답
-<table>
-<tr>
-<td>HTTP</td>
-<td>코드</td>
-<td>설명</td>
-</tr>
-<tr>
-<td>400</td>
-<td>`INVALID_CATEGORY_ID`</td>
-<td>카테고리 ID 형식이 잘못됨</td>
-</tr>
-<tr>
-<td>400</td>
-<td>`INVALID_PAGE_SIZE`</td>
-<td>조회 크기가 허용 범위를 벗어남</td>
-</tr>
-<tr>
-<td>400</td>
-<td>`INVALID_CURSOR`</td>
-<td>커서가 잘못되거나 만료됨</td>
-</tr>
-<tr>
-<td>404</td>
-<td>`CATEGORY_NOT_FOUND`</td>
-<td>존재하지 않는 카테고리</td>
-</tr>
-<tr>
-<td>503</td>
-<td>`AUCTION_LIST_UNAVAILABLE`</td>
-<td>경매방 목록 조회 실패</td>
-</tr>
-</table>
+
+## 통합 규칙
+
+- `categoryId`를 생략하면 전체 카테고리를 조회한다.
+- `categoryId`가 있으면 `items`와 `counts` 모두 해당 카테고리 조건을 적용한다.
+- 최초 요청에서는 `cursor`를 생략하고 다음 요청부터 응답의 `nextCursor`를 전달한다.
+- `size`는 선택이며 기본값은 8, 최댓값은 20이다.
+- 응답 항목은 `category` 객체 대신 표준 `categoryCode`를 반환한다.
+- 카테고리 ID·코드·이름 매핑은 `GET /api/v1/auctions/categories` 응답을 사용한다.
+- 응답 및 오류 형식은 ROOM-02 계약만을 기준으로 한다.
+
+## 프론트 연동
+
+프론트는 `GET /api/v1/auctions`를 호출하지 않는다. 기존
+`getAuctionRooms()`를 사용하고 카테고리 선택 시 `categoryId`만 추가한다.
 
 ## 출처
 
