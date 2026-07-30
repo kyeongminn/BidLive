@@ -60,6 +60,10 @@ public class SecurityConfig {
 					"/api/v1/members/me"
 				).authenticated()
 				.requestMatchers(
+					HttpMethod.GET,
+					"/api/v1/members/me/settlement-account"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.PATCH,
 					"/api/v1/members/me"
 				).authenticated()
