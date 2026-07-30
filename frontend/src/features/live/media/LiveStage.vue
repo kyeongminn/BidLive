@@ -51,9 +51,14 @@ const everHadStream = ref(false)
 // 언마운트 여부 — await 사이 화면을 나가면 이후 만들어진 세션을 정리 못 하는 누수를 막는다(리뷰 1)
 let disposed = false
 
-// 자동재생 정책 대응 (S15P11A704-421) — 오디오가 있는 원격 스트림은 사용자 제스처 없이 자동재생이 차단된다.
-// 초기엔 muted로 재생을 보장(검은 화면·무음 방지)하고, 사용자가 「소리 켜기」로 음소거를 푼다(제스처 컨텍스트).
-const muted = ref(true)
+// 자동재생 정책 대응 (S15P11A704-421 → 476에서 방향 전환).
+//
+// 421은 **음소거로 시작**해 재생을 보장하고 「소리 켜기」로 풀게 했다. 476에서 기본을 소리 켬으로 뒤집는다 —
+// 다만 정책을 무시할 수는 없다: 오디오가 있는 원격 스트림은 사용자 제스처 없이 자동재생이 차단되고,
+// 막히면 playing이 오지 않아 status가 connecting에 갇힌다(검은 화면 + 「영상에 연결 중」). 그래서
+// **소리 켠 상태로 먼저 시도하고 거부당하면 음소거로 낮춰 재시도**한다(tryPlay). 폴백된 경우엔 아이콘에
+// 사선이 켜져 상태가 정직하게 보이고, 그걸 누르는 클릭이 곧 제스처가 되어 소리가 켜진다.
+const muted = ref(false)
 
 // 컨트롤은 볼 게 있을 때만 노출한다 — 실 라이브(프레임 유지 재연결 포함) 또는 목 데모(플레이스홀더 전환).
 // 463까지 canToggle이던 이름이다 — 그 "토글"이 사라져 이름값을 못 하게 됐다(!178 리뷰 nit 2).
@@ -85,7 +90,29 @@ let lastAudiblePercent = 100
 // 무음이다 — 그때 스피커 아이콘이 「소리 나는 중」으로 보이면 화면이 거짓말을 한다(유튜브도 0이면 사선을 켠다).
 const silent = computed(() => muted.value || volumePercent.value === 0)
 
-// 음소거 토글 (S15P11A704-423) — 첫 클릭은 자동재생 정책상의 「소리 켜기」 제스처를 겸한다(S15P11A704-421).
+// 소리 켠 상태로 재생을 시도하고, 자동재생 정책에 막히면 음소거로 낮춰 재시도한다(S15P11A704-476).
+//
+// `autoplay` 속성만으로는 이 폴백을 만들 수 없다 — 브라우저가 조용히 거부하면 우리가 알 방법이 없고,
+// playing이 오지 않아 connecting에 갇힌다. 직접 play()를 불러 거부를 잡아야 한다.
+// 두 번째 시도까지 막히는 경우(정책이 음소거 재생마저 막는 드문 설정)는 사용자 제스처를 기다린다 —
+// 이때 화면은 「영상에 연결 중」으로 남고, 그게 사실이다.
+async function tryPlay(): Promise<void> {
+  const v = videoRef.value
+  if (!v) return
+  try {
+    await v.play()
+  } catch {
+    muted.value = true
+    v.muted = true
+    try {
+      await v.play()
+    } catch (error) {
+      console.warn('[live/media] 음소거 재생도 거부됨 — 사용자 제스처를 기다린다:', error)
+    }
+  }
+}
+
+// 음소거 토글 (S15P11A704-423) — 소리가 꺼져 있으면 이 클릭이 자동재생 정책상의 제스처를 겸한다(476 폴백 뒤).
 // 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다.
 function toggleMute(): void {
   if (silent.value) {
@@ -227,7 +254,9 @@ async function connect(): Promise<void> {
   session = null
   hasStream.value = false
   everHadStream.value = false // 새 세션(첫 입장·방 전환·수동 재시도)은 아직 받은 적 없음으로 시작
-  muted.value = true // 새 연결은 자동재생 정책이 다시 적용되므로 음소거로 시작(S15P11A704-421)
+  // 새 연결(첫 입장·방 전환·수동 재시도)은 기본값인 소리 켬으로 되돌린다 — 정책은 tryPlay가 상대한다(476).
+  // 421 때는 여기서 muted=true로 되돌렸는데, 그러면 476의 기본이 방 전환 한 번으로 뒤집힌다.
+  muted.value = false
   status.value = 'connecting'
   try {
     const { token } = await issueSubscriberToken(props.roomId)
@@ -242,6 +271,7 @@ async function connect(): Promise<void> {
       // 구독 핸들은 여기서만 쓴다 — 영상 트랙을 켜고 끄던 저대역폭 토글이 사라져(463) 보관할 이유가 없어졌다.
       const subscriber = session!.subscribe((event as StreamEvent).stream, undefined)
       if (videoRef.value) subscriber.addVideoElement(videoRef.value)
+      void tryPlay()
       hasStream.value = true
       everHadStream.value = true
       // status='live'는 <video>의 playing 이벤트가 세운다(S15P11A704-421) — 스트림 수신과 실제 재생 시작은
@@ -347,7 +377,7 @@ onUnmounted(() => {
     <!-- 실 스트림 — 재연결 중이라도 남길 프레임이 있을 때만 유지한다(없으면 오버레이로, 리뷰 5). -->
     <!-- 스트림이 붙으면(hasStream) connecting 동안에도 화면에 두고(위 오버레이가 덮음) 실제 재생을 기다린다 —
          playing 이벤트가 보이는 <video>에서 확실히 발화해 LIVE로 전환하게 한다(S15P11A704-421).
-         muted 초기값은 자동재생 정책 통과용이고, 「소리 켜기」로 푼다. -->
+         muted는 기본 false다 — 소리 켠 상태로 시도하고 정책에 막히면 tryPlay가 음소거로 낮춘다(476). -->
     <video
       v-show="
         hasStream && (status === 'live' || status === 'connecting' || status === 'reconnecting')
@@ -436,11 +466,12 @@ onUnmounted(() => {
 
          **배치가 폭에 따라 갈린다.** 요청은 「오디오를 전체화면 왼쪽에」이고 그게 lg 이상에서의 모습이다.
           · lg 이상 — 가로 한 줄(오디오 · 전체화면), 둘 다 하단 16~46px. prodbar 본문(16~52px)과 같은 줄이라
-            프레임에 **240px(`lg:pr-60`)를 예약**해 둔다. 클러스터 최대 폭이 214px(음소거 라벨 + 슬라이더
-            펼침) + 오프셋 16px이라 그만큼 필요하다. 1280px 화면에서 제목 영역이 626px 남아 문제없다.
-          · lg 미만 — **세로 스택**을 유지한다(전체화면 16~44px, 오디오 52~82px). 가로로 놓으면 같은 240px를
-            예약해야 하는데 360px 화면의 스테이지는 336px뿐이라 제목에 20px만 남는다. 그래서 여기서는
-            오디오를 prodbar 본문 위로 올리고, 프레임 예약은 전체화면 몫(`pr-14`)만 둔다.
+            프레임에 **192px(`lg:pr-48`)를 예약**해 둔다. 클러스터 최대 폭이 156px(아이콘 + 슬라이더 펼침)
+            + 오프셋 16px이라 그만큼 필요하다. 1280px 화면에서 제목 영역이 674px 남아 문제없다.
+            (476이 라벨 약 52px을 없애 214px에서 줄었고, 예약도 240 → 192로 함께 줄였다.)
+          · lg 미만 — **세로 스택**을 유지한다(전체화면 16~44px, 오디오 52~82px). 가로로 놓으면 같은 예약이
+            필요한데 360px 화면의 스테이지는 336px뿐이라 제목에 124px(썸네일·gap 빼면 68px)만 남는다.
+            그래서 여기서는 오디오를 prodbar 본문 위로 올리고, 프레임 예약은 전체화면 몫(`pr-14`)만 둔다.
          세로 스택 덕분에 464가 만든 겹침 둘도 좁은 화면에서 사라졌다(S15P11A704-468): Vibe 칩(96~126px)과
          컨트롤 최상단(82px)이 떨어지고, 재연결 배지(위에서 64~94px)와도 떨어진다(197px 스테이지에서 115~181px).
 
@@ -479,13 +510,15 @@ onUnmounted(() => {
         v-if="canControlAudio"
         class="group/volume text-on-dark bg-ink/70 flex items-center rounded-full border border-white/20 backdrop-blur-md"
       >
-        <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
-             눈에 걸리게 한다(S15P11A704-421의 의도 유지). 소리가 켜진 뒤엔 아이콘만 남겨 폭을 줄인다.
+        <!-- 음소거 토글 — **아이콘만 둔다**(S15P11A704-476). 421은 음소거로 시작하는 게 기본이라
+             「소리 켜기」를 글자로 노출해 고장으로 오해하지 않게 했는데, 기본이 소리 켬으로 바뀌어
+             그 근거가 사라졌다. 사선 아이콘만으로 구분한다(유튜브와 같다).
+             aria-label·title은 유지한다 — 아이콘만 남으면 스크린리더·툴팁에는 그것이 유일한 이름이다.
              레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1).
              muted가 아니라 silent로 가른다 — 슬라이더를 0까지 내린 것도 무음이다(465). -->
         <button
           type="button"
-          class="hover:bg-ink/85 flex flex-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+          class="hover:bg-ink/85 flex flex-none items-center rounded-full px-3 py-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
           :aria-label="silent ? '소리 켜기' : '음소거'"
           :title="silent ? '소리 켜기' : '음소거'"
           @click="toggleMute"
@@ -508,7 +541,6 @@ onUnmounted(() => {
               <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
             </template>
           </svg>
-          <template v-if="silent">소리 켜기</template>
         </button>
 
         <!-- 슬라이더는 **감싼 span의 폭**을 접는다 — input 자체에 w-0을 주면 thumb이 밖으로 새어 보인다.

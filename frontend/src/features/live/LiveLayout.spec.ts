@@ -115,7 +115,7 @@ describe('LiveLayout #video 슬롯의 fullscreen-target', () => {
     const cls = [...prodbar.classList]
     expect(cls).toContain('bottom-0') // 정보 바를 제대로 잡았는지 확인
     expect(cls).toContain('pr-14') // 좁은 화면: 세로 스택이라 전체화면(28px) 몫만
-    expect(cls).toContain('lg:pr-60') // lg: 가로 한 줄이라 클러스터 214px + 오프셋 16px
+    expect(cls).toContain('lg:pr-48') // lg: 가로 한 줄이라 클러스터 156px + 오프셋 16px
     // px-5와 섞으면 어느 쪽이 이기는지 정렬 순서에 달린다 — 갈라 쓴 상태를 고정한다
     expect(cls).toContain('pl-5')
     expect(cls).not.toContain('px-5')

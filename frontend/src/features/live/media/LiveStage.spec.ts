@@ -70,6 +70,18 @@ const liveControl = (w: ReturnType<typeof mount>) => w.find('[aria-label="전체
 const play = (w: ReturnType<typeof mount>) =>
   w.find('video').element.dispatchEvent(new Event('playing'))
 
+// jsdom엔 HTMLMediaElement.play()가 없어서 **부르면 던진다.** 스텁이 없으면 476의 tryPlay가 항상 catch로
+// 빠져 모든 테스트가 「자동재생 정책에 막힌」 경로만 타게 된다 — 기본이 소리 켬이라는 것을 관측할 수 없다.
+// 그래서 기본은 성공으로 두고, 거부는 개별 테스트에서 mockRejectedValueOnce로 만든다.
+const mediaPlay = vi.fn<() => Promise<void>>()
+
+/** 자동재생 거부는 브라우저가 NotAllowedError로 준다 — 이름까지 같게 만든다. */
+function notAllowed(): Error {
+  const error = new Error('play() blocked by autoplay policy')
+  error.name = 'NotAllowedError'
+  return error
+}
+
 // jsdom엔 Fullscreen API가 없어 document.fullscreenEnabled가 undefined다 — 컴포넌트는 그걸 feature-detect로
 // 읽어 버튼을 감추므로(!136 리뷰 1), 기본값을 "지원하는 브라우저"로 두고 미지원은 개별 테스트에서 뒤집는다.
 // setup에서 한 번만 읽는 값이라 mount 전에 세워야 한다.
@@ -82,6 +94,12 @@ beforeEach(() => {
   h.isMock.value = true
   currentQuery.value = {}
   setFullscreenEnabled(true)
+  mediaPlay.mockResolvedValue(undefined)
+  Object.defineProperty(HTMLMediaElement.prototype, 'play', {
+    configurable: true,
+    writable: true,
+    value: mediaPlay,
+  })
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -107,7 +125,7 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     expect(liveControl(wrapper).exists()).toBe(true)
   })
 
-  it('초기엔 음소거로 자동재생을 보장하고 「소리 켜기」로 음소거를 푼다', async () => {
+  it('기본은 소리 켠 상태다 — 라벨 없이 아이콘만 (S15P11A704-476)', async () => {
     h.isMock.value = false
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
@@ -116,11 +134,43 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     await flushPromises()
 
     const video = wrapper.find('video').element as HTMLVideoElement
-    expect(video.muted).toBe(true) // 자동재생 정책 통과용 초기 음소거
+    expect(video.muted).toBe(false) // 421의 「음소거로 시작」을 뒤집었다
+    expect(mediaPlay).toHaveBeenCalledOnce() // 소리 켠 채 한 번에 성공
+    // 421은 「소리 켜기」를 글자로 노출했다 — 기본이 소리 켬이 되어 그 근거가 사라졌다
+    expect(wrapper.get('button[aria-label="음소거"]').text()).toBe('')
+  })
+
+  it('자동재생이 거부되면 음소거로 낮춰 재시도한다 — connecting에 갇히지 않는다 (476)', async () => {
+    // 이 폴백이 없으면 정책이 막는 브라우저에서 playing이 오지 않아 검은 화면 + 「영상에 연결 중」이 남는다.
+    mediaPlay.mockRejectedValueOnce(notAllowed())
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    await flushPromises()
+
+    const video = wrapper.find('video').element as HTMLVideoElement
+    expect(mediaPlay).toHaveBeenCalledTimes(2) // 소리 켬 → 거부 → 음소거로 재시도
+    expect(video.muted).toBe(true)
+    // 폴백된 사실이 화면에 보여야 한다 — 사선 아이콘(라벨은 「소리 켜기」)
+    expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(true)
+  })
+
+  it('폴백 뒤 「소리 켜기」로 음소거를 푼다 — 그 클릭이 제스처가 된다', async () => {
+    mediaPlay.mockRejectedValueOnce(notAllowed())
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element as HTMLVideoElement
+    expect(video.muted).toBe(true) // 정책에 막혀 폴백된 상태
 
     await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
     expect(video.muted).toBe(false) // 사용자 제스처로 오디오 켜짐
-    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false) // 켜면 버튼 사라짐
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false) // 라벨이 「음소거」로 바뀐다
   })
 
   it('이미 송출 중인 방 입장(connect resolve 전 streamCreated)에서 no-publisher로 덮이지 않는다 (리뷰 1)', async () => {
@@ -165,16 +215,16 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     await flushPromises()
 
     const video = wrapper.find('video').element as HTMLVideoElement
-    expect(video.muted).toBe(true) // 자동재생 정책 통과용 초기 음소거(S15P11A704-421)
-
-    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
-    expect(video.muted).toBe(false)
-    // 421에선 버튼이 사라져 다시 줄일 방법이 시스템 볼륨뿐이었다 — 이제 반대 방향이 남는다
-    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true)
+    expect(video.muted).toBe(false) // 476: 기본은 소리 켬
 
     await wrapper.get('[aria-label="음소거"]').trigger('click')
     expect(video.muted).toBe(true)
+    // 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다 — 양방향이 남는다
     expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+
+    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
+    expect(video.muted).toBe(false)
+    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true)
   })
 
   it('전체화면 버튼이 스테이지 루트에 requestFullscreen을 요청한다', async () => {
@@ -230,8 +280,8 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     await flushPromises()
 
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
-    // 나머지 컨트롤은 그대로 살아 있어야 한다 — 클러스터 전체가 사라지면 음소거도 못 푼다
-    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+    // 나머지 컨트롤은 그대로 살아 있어야 한다 — 클러스터 전체가 사라지면 음소거를 못 한다
+    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true)
   })
 
   it('내가 전체화면이 아니면 exitFullscreen을 부르지 않는다 — 남의 전체화면을 끄지 않는다', async () => {
@@ -269,7 +319,7 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
 
-    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true) // 기본이 소리 켬이라 라벨은 「음소거」
     expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true) // 플레이스홀더 확대는 가능
   })
@@ -327,9 +377,10 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     expect(video.volume).toBeCloseTo(0.4)
   })
 
-  it('움직이면 음소거가 풀린다 — 465의 확정 결정(유튜브와 동일)', async () => {
-    const { video, slider } = await live()
-    expect(video.muted).toBe(true) // 421 자동재생 대응으로 muted 시작
+  it('음소거된 상태에서 움직이면 음소거가 풀린다 — 465의 확정 결정(유튜브와 동일)', async () => {
+    const { video, slider, speaker } = await live()
+    await speaker().trigger('click') // 사용자가 음소거한 상태를 만든다(기본은 소리 켬 — 476)
+    expect(video.muted).toBe(true)
 
     await drag(slider(), 60)
 
@@ -363,7 +414,8 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
   })
 
   it('0으로 내린 것은 음소거 의사다 — 그때는 muted를 풀지 않는다', async () => {
-    const { video, slider } = await live()
+    const { video, slider, speaker } = await live()
+    await speaker().trigger('click') // 먼저 음소거
     expect(video.muted).toBe(true)
 
     await drag(slider(), 0)
@@ -375,7 +427,7 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     // 스피커만 hover 소스로 두면 포인터가 슬라이더로 넘어가는 순간 접혀 조절이 불가능하다.
     // 그래서 펼침 조건은 **둘을 함께 감싼 그룹**의 hover여야 한다.
     const { wrapper } = await live()
-    const speaker = wrapper.get('button[aria-label="소리 켜기"]').element
+    const speaker = wrapper.get('button[aria-label="음소거"]').element
     const box = wrapper.get('[aria-label="음량"]').element.parentElement as HTMLElement // 폭을 접는 span
     const group = box.parentElement as HTMLElement
 
@@ -414,7 +466,7 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
       await flushPromises()
 
       expect(wrapper.find('[aria-label="음량"]').exists()).toBe(false)
-      expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(false)
+      expect(wrapper.find('button[aria-label="음소거"]').exists()).toBe(false)
     })
 
     it('실 모드에선 목 스위치가 아무 힘도 없다 — 스트림 전에는 안 뜬다', async () => {
@@ -485,7 +537,7 @@ describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
 
     // 키보드가 이 컨트롤의 유일한 비-hover 경로다(hover에서만 뜨므로). 링이 없으면 탭으로 드러내 놓고도
     // 어느 버튼을 누르는지 알 수 없다 — 눈에 안 보이는 종류의 접근성 회귀다.
-    for (const sel of ['[aria-label="소리 켜기"]', '[aria-label="전체화면"]']) {
+    for (const sel of ['[aria-label="음소거"]', '[aria-label="전체화면"]']) {
       expect(wrapper.get(sel).classes()).toContain('focus-visible:outline')
     }
   })
