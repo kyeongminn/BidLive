@@ -310,6 +310,29 @@ describe('LiveStage 정책 폴백 안내 (S15P11A704-479)', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+
+    // ⚠️ 여기까지만 보면 **513을 고친 뒤 판별력이 사라진다**(!232 재리뷰). connect()가 볼륨을 100으로
+    // 되돌리면 silent가 false가 되어, mutedByPolicy가 남아 있어도 v-if의 silent 가드가 안내를 가린다.
+    // 그래서 무음 상태를 다시 만들어 **플래그 자체가 내려갔는지**를 확인한다.
+    await wrapper.get('button[data-mute]').trigger('click')
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+  })
+
+  it('방을 옮기면 음량도 기본값으로 돌아온다 (S15P11A704-513)', async () => {
+    // 477의 mute()가 muted와 슬라이더를 같이 내리므로, 되돌릴 때도 같이 올려야 「소리 켬」이 실제로
+    // 복원된다. muted만 풀면 볼륨 0이 남아 새 방에서 슬라이더를 직접 올려야 소리가 난다.
+    const { wrapper, video } = await blocked() // 폴백으로 muted=true, 볼륨 0
+    expect(video.volume).toBe(0)
+
+    await wrapper.setProps({ roomId: 2 })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    expect(video.muted).toBe(false)
+    expect(video.volume).toBeCloseTo(1)
+    expect((wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value).toBe('100')
   })
 
   it('재연결 중에는 접는다 — 그때 무음의 이유는 정책이 아니라 회선이다', async () => {
