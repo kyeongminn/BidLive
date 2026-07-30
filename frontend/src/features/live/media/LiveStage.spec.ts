@@ -156,7 +156,7 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     // 폴백된 사실이 화면에 보여야 한다 — 사선 아이콘 + 복구 방법을 적은 라벨(477)
     const mute = wrapper.get('button[data-mute]')
     expect(mute.attributes('aria-label')).toContain('슬라이더로 소리를 켜세요')
-    expect(mute.attributes('disabled')).toBeDefined() // 눌러도 안 켜지므로 죽은 버튼을 남기지 않는다
+    expect(mute.attributes('aria-disabled')).toBe('true') // 눌러도 안 켜진다는 사실을 알린다
   })
 
   it('폴백 뒤 슬라이더를 움직이면 소리가 켜진다 — 그 조작이 제스처가 된다 (477)', async () => {
@@ -225,12 +225,12 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
 
     await wrapper.get('button[data-mute]').trigger('click')
     expect(video.muted).toBe(true)
-    // 눌러서 다시 켜지지 않는다 — 그래서 disabled로 두고 라벨에 복구 방법을 적는다(477)
-    expect(wrapper.get('button[data-mute]').attributes('disabled')).toBeDefined()
+    // 눌러서 다시 켜지지 않는다 — aria-disabled로 알리고 라벨에 복구 방법을 적는다(477·480)
+    expect(wrapper.get('button[data-mute]').attributes('aria-disabled')).toBe('true')
 
     await wrapper.get('[aria-label="음량"]').setValue('50')
     expect(video.muted).toBe(false)
-    expect(wrapper.get('button[data-mute]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('button[data-mute]').attributes('aria-disabled')).toBe('false')
   })
 
   it('전체화면 버튼이 스테이지 루트에 requestFullscreen을 요청한다', async () => {
@@ -414,8 +414,8 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     await drag(slider(), 70)
     await drag(slider(), 0)
 
-    // 무음이므로 스피커는 disabled다 — 예전엔 이 클릭이 직전 음량으로 복구했는데 그 경로를 없앴다
-    expect(speaker().attributes('disabled')).toBeDefined()
+    // 무음이므로 스피커는 눌리지 않는다 — 예전엔 이 클릭이 직전 음량으로 복구했는데 그 경로를 없앴다
+    expect(speaker().attributes('aria-disabled')).toBe('true')
 
     await drag(slider(), 30)
 
@@ -461,6 +461,37 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
   // 465가 muted와 volumePercent를 따로 둔 결과, 스피커로 음소거하면 「음량 70인데 무음」이라는
   // 모순된 화면이 남았다. 눈에는 바로 보이지만 단정이 없으면 리팩터에서 조용히 되돌아간다.
   describe('음소거하면 슬라이더도 0으로 (S15P11A704-477)', () => {
+    it('무음 상태의 스피커는 눌러도 아무 일이 없다 — 막는 것이 브라우저가 아니라 핸들러다 (480)', async () => {
+      // disabled를 쓰면 브라우저가 클릭을 막아 주지만, 그 대가로 탭 순서에서 빠져 복구 안내 라벨을
+      // 읽을 경로가 사라진다(툴팁도 안 뜬다). aria-disabled로 바꿨으므로 클릭은 우리가 막는다.
+      //
+      // **슬라이더로 0까지 내려서 무음이 된 상태**로 확인한다 — 그 경로에서만 가드의 유무가 드러난다.
+      // 스피커로 음소거한 뒤 또 누르는 경로는 mute()가 멱등이라 가드를 지워도 차이가 없다(뮤테이션으로 확인).
+      const { video, slider, speaker, sliderValue } = await live()
+      await drag(slider(), 0)
+      expect(video.muted).toBe(false) // muted 플래그는 안 켜진 무음 상태
+      expect(speaker().attributes('aria-disabled')).toBe('true')
+
+      await speaker().trigger('click')
+
+      expect(video.muted).toBe(false) // 눌러도 상태가 바뀌지 않는다
+      expect(sliderValue()).toBe('0')
+    })
+
+    it('무음 상태에서도 버튼이 포커스를 받고 안내가 읽힌다 (480)', async () => {
+      // 이게 disabled를 버린 이유다 — 아이콘만 있는 버튼이라 aria-label이 유일한 설명인데,
+      // 정작 그 설명이 필요한 상태에서만 닿을 수 없었다.
+      const { speaker } = await live()
+      await speaker().trigger('click')
+
+      const el = speaker().element as HTMLButtonElement
+      expect(el.disabled).toBe(false) // 탭 순서에 남는다
+      expect(speaker().attributes('aria-label')).toContain('슬라이더로 소리를 켜세요')
+      expect(speaker().attributes('title')).toContain('슬라이더로 소리를 켜세요') // 툴팁도 뜬다
+      // 눌리지 않는데 hover 강조가 남으면 그것도 거짓말이다
+      expect(speaker().classes()).toContain('aria-disabled:hover:bg-transparent')
+    })
+
     it('스피커로 음소거하면 바가 0으로 내려간다', async () => {
       const { video, slider, speaker, sliderValue } = await live()
       await drag(slider(), 70)
@@ -485,7 +516,7 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
       expect(video.muted).toBe(false)
       expect(video.volume).toBeCloseTo(0.55)
       expect(speaker().attributes('aria-label')).toBe('음소거') // 사선 없는 스피커로 복귀
-      expect(speaker().attributes('disabled')).toBeUndefined()
+      expect(speaker().attributes('aria-disabled')).toBe('false')
     })
 
     it('자동재생 폴백으로 음소거된 경우도 바가 0이다 (476과의 조합)', async () => {
@@ -498,7 +529,7 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
       await flushPromises()
 
       expect((wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value).toBe('0')
-      expect(wrapper.get('button[data-mute]').attributes('disabled')).toBeDefined()
+      expect(wrapper.get('button[data-mute]').attributes('aria-disabled')).toBe('true')
     })
   })
 
@@ -513,7 +544,7 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     expect((wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value).toBe('0')
     const mute = wrapper.get('button[data-mute]')
     expect(mute.attributes('aria-label')).toContain('음소거됨')
-    expect(mute.attributes('disabled')).toBeDefined()
+    expect(mute.attributes('aria-disabled')).toBe('true')
   })
 
   it('목 모드에도 슬라이더가 뜬다 — 소리는 안 나지만 배치·조작을 확인해야 한다 (475)', async () => {
