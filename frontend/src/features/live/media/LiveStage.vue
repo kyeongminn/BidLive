@@ -92,6 +92,15 @@ const volumePercent = ref(startsSilent ? 0 : 100)
 // 무음이다 — 그때 스피커 아이콘이 「소리 나는 중」으로 보이면 화면이 거짓말을 한다(유튜브도 0이면 사선을 켠다).
 const silent = computed(() => muted.value || volumePercent.value === 0)
 
+// 스피커 클릭 — 무음이면 아무 일도 하지 않는다(S15P11A704-480).
+// `disabled` 대신 `aria-disabled`를 쓰기 때문에 브라우저가 클릭을 막아 주지 않는다. 그래서 여기서 막는다.
+// mute()에 가드를 넣지 않는 이유: tryPlay 폴백은 volume이 이미 0이어도(방 전환 후 등) muted를 세워야 한다 —
+// 자동재생 정책이 보는 값이 muted다. 가드를 안쪽에 두면 그 경로가 조용히 죽는다.
+function onMuteClick(): void {
+  if (silent.value) return
+  mute()
+}
+
 // 음소거로 들어가는 유일한 문 (S15P11A704-477) — **슬라이더도 0으로 함께 내린다.**
 // 465는 muted와 volumePercent를 따로 뒀는데, 그러면 스피커로 음소거했을 때 「음량 70인데 무음」이라는
 // 모순된 화면이 남는다.
@@ -534,17 +543,22 @@ onUnmounted(() => {
              레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1).
              muted가 아니라 silent로 가른다 — 슬라이더를 0까지 내린 것도 무음이다(465).
 
-             **음소거 전용이다**(477) — 눌러서 다시 켜지지 않으므로 무음일 때는 disabled로 둔다.
-             그 상태의 라벨에 복구 방법을 적는다: 아이콘만 있는 버튼이라 라벨이 유일한 설명이다.
+             **음소거 전용이다**(477) — 눌러서 다시 켜지지 않는다. 그 사실을 `aria-disabled`로 알리고
+             클릭은 핸들러에서 막는다.
+             ⚠️ `disabled`를 쓰면 안 된다(S15P11A704-480): 탭 순서에서 빠져 **복구 방법을 적은 라벨을 읽을
+             경로가 사라지고**, 브라우저가 disabled 컨트롤에 마우스 이벤트를 안 보내 툴팁도 안 뜬다.
+             아이콘만 있는 버튼이라(476) 그 라벨이 유일한 설명인데, 정작 필요한 상태에서만 닿을 수 없게 된다.
+             `aria-disabled`면 포커스 가능한 정상 버튼이라 라벨·툴팁·hover가 모두 살아 있고, 눌러도 아무 일이
+             없다는 사실은 그대로다. hover 강조만 끈다 — 눌리지 않는데 강조가 남으면 그것도 거짓말이다.
              `data-mute`는 테스트가 라벨 문구와 무관하게 버튼을 찾기 위한 훅이다 — 라벨은 상태에 따라 바뀐다. -->
         <button
           type="button"
           data-mute
-          class="enabled:hover:bg-ink/85 flex flex-none items-center rounded-full px-3 py-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
-          :disabled="silent"
+          class="hover:bg-ink/85 flex flex-none items-center rounded-full px-3 py-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white aria-disabled:cursor-default aria-disabled:hover:bg-transparent motion-reduce:transition-none"
+          :aria-disabled="silent"
           :aria-label="silent ? '음소거됨 — 슬라이더로 소리를 켜세요' : '음소거'"
           :title="silent ? '음소거됨 — 슬라이더로 소리를 켜세요' : '음소거'"
-          @click="mute"
+          @click="onMuteClick"
         >
           <svg
             class="h-3.5 w-3.5 flex-none"
