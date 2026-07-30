@@ -71,12 +71,12 @@ function applyTradeChange(
 }
 
 /** PNT-01 이중 지갑 조회 */
-export function walletsResponse(): MyWalletsResponse {
+function walletsResponse(): MyWalletsResponse {
   return { tradeWallet: balanceOf('TRADE'), bettingWallet: balanceOf('BETTING') }
 }
 
 /** PNT-02 원장 조회 — `createdAt DESC, ledgerId DESC` (명세 조회 순서) */
-export function ledgersResponse(query: PointLedgerQuery = {}): CursorPage<PointLedgerEntry> {
+function ledgersResponse(query: PointLedgerQuery = {}): CursorPage<PointLedgerEntry> {
   const all = [...ledgerState]
     .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
     .map<PointLedgerEntry>(({ id, createdAt, ...rest }) => ({
@@ -93,7 +93,7 @@ export function ledgersResponse(query: PointLedgerQuery = {}): CursorPage<PointL
 }
 
 /** PNT-01 거래 포인트 충전 */
-export function chargeResponse(amount: number): TradeChargeResponse {
+function chargeResponse(amount: number): TradeChargeResponse {
   const balance = applyTradeChange(amount, 'CHARGE', '포인트 충전 · 테스트 결제')
   return {
     walletType: 'TRADE',
@@ -107,7 +107,7 @@ export function chargeResponse(amount: number): TradeChargeResponse {
 }
 
 /** PNT-01 거래 포인트 환불(= 화면상 "출금"). 보류분은 대상이 아니다 — 서버도 같은 제약 */
-export function refundResponse(amount: number): TradeRefundResponse {
+function refundResponse(amount: number): TradeRefundResponse {
   const available = balanceOf('TRADE').availableAmount
   const balance = applyTradeChange(
     -Math.min(amount, available),

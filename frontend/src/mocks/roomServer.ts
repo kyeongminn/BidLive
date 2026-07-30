@@ -19,8 +19,6 @@ import type {
   AuctionRoomPage,
   AuctionRoomSummary,
   AuctionStatus,
-  UpcomingAuctionRoom,
-  UpcomingAuctionRoomsResponse,
 } from '@/shared/api/rooms'
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
@@ -130,23 +128,5 @@ export function roomDetailResponse(auctionId: Id): AuctionRoomDetail {
     seller: { nickname: '판**', rating: 4.8 },
     canEnter: true,
     serverTime: toIsoDateTime(Date.now()),
-  }
-}
-
-/** ROOM-08 곧 시작 (최대 `limit`개) */
-export function upcomingRoomsResponse(limit = 5): UpcomingAuctionRoomsResponse {
-  const waiting = summaries().filter((room) => room.status === 'WAITING')
-  const items = waiting.slice(0, limit).map<UpcomingAuctionRoom>((room) => ({
-    auctionId: room.auctionId,
-    productTitle: room.title,
-    imageUrl: room.thumbnailUrl,
-    scheduledAt: room.scheduledAt ?? toIsoDateTime(Date.now()),
-    waitingCount: room.predictionParticipantCount,
-    status: 'WAITING',
-  }))
-  return {
-    items,
-    totalCount: waiting.length,
-    hiddenCount: Math.max(0, waiting.length - items.length),
   }
 }

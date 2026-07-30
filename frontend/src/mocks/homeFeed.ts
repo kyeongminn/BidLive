@@ -53,7 +53,7 @@ export function mockHeroSlides(rooms: readonly AuctionRoomSummary[]): HeroSlide[
  *
  * **정렬하지 않는다.** 「경매방 목록 조회」(ROOM-02, 확정)가 "`LIVE`는 `endAt` 오름차순"으로
  * 정렬 정책을 서버 몫으로 못 박았고, `MainView`가 `status=LIVE`로 받으므로 이미 그 순서다
- * (목도 같은 정책을 재현한다 — `shared/api/rooms.ts`의 `mockSortByStatusPolicy`).
+ * (테스트용 가짜 서버도 같은 정책을 재현한다 — `mocks/roomServer.ts`의 `sortByStatusPolicy`).
  * 여기서 다시 세우면 커서 페이지 경계에서 서버 순서와 어긋난다 (S15P11A704-396).
  */
 export function mockEndingSoon(
