@@ -4,8 +4,9 @@
 // 이 모듈이 하는 일은 둘뿐이다.
 //   ① 목 모드일 때 `mocks/resultFixtures.ts`의 시나리오를 대신 돌려준다 — 역할 4분기(-67)·
 //      유찰 사유 3분기(-69)를 실제 경매를 끝내지 않고 확인하기 위한 데모 경로다.
-//      **여기가 결과 화면의 유일한 목이다** — `shared/api/results.ts`의 목 분기는 걷어냈다
-//      (S15P11A704-518). 실 모드(`VITE_API_MOCK=false`)에서는 이 분기를 타지 않는다.
+//      ⚠️ **이 단락을 "목 정리"로 오해해 지우지 않는다** — `shared/api/results.ts`에는 폴백이
+//      없어서(S15P11A704-518에서 목 분기를 걷어냈다) 지우는 순간 **목 모드가 실 서버를 때리고**
+//      데모 시나리오가 통째로 사라진다. `resultSource.spec.ts`가 그 사실을 잠가 두었다.
 //   ② "결과 확정 전"을 화면이 구분할 수 있게 오류 코드를 판정한다.
 
 import { extractApiErrorCode, extractApiErrorStatus } from '@/shared/lib/apiError'
