@@ -68,6 +68,10 @@ public class SecurityConfig {
 					"/api/v1/members/me/settlement-account"
 				).authenticated()
 				.requestMatchers(
+					HttpMethod.POST,
+					"/api/v1/members/me/wallets/trade/charge"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.PATCH,
 					"/api/v1/members/me"
 				).authenticated()
@@ -128,6 +132,7 @@ public class SecurityConfig {
 					"/api/v1/members/me/terms-agreements",
 					"/api/v1/members/me",
 					"/api/v1/members/me/settlement-account",
+					"/api/v1/members/me/wallets/trade/charge",
 					"/api/v1/product-images",
 					"/api/v1/auction-rooms",
 					// 경매방 삭제(ROOM-04 DELETE)·수정(ROOM-04 PATCH). 빠뜨리면 CsrfFilter가
