@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // ROOM-01 방 개설 2단계 폼 (FE1) — 1단계 상품 정보 → 2단계 경매 조건
 // 스키마 근거는 docs/04-백엔드-스키마-메모.md §3.4. 검증은 DB CHECK 제약을 그대로 옮긴 것이다.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useCategoryStore } from '@/stores/category'
 import {
@@ -13,6 +13,7 @@ import {
 } from '@/stores/room'
 import RoomCreateStep1 from './RoomCreateStep1.vue'
 import RoomCreateStep2 from './RoomCreateStep2.vue'
+import { useProductImageUpload } from './useProductImageUpload'
 
 const route = useRoute()
 const router = useRouter()
@@ -45,6 +46,20 @@ const categoryCode = ref('')
 const conditionStatus = ref<ConditionStatus | ''>('')
 const images = ref<ProductImageDraft[]>([])
 
+// ── 대표 이미지 업로드 (S15P11A704-443) ──
+// Step1은 고른 파일을 `blob:` URL로 넣는다. 명세 ROOM-01의 `product.imageUrl`은
+// **미리 업로드한 서버 URL**이어야 하므로(서버가 소유자까지 검증한다) 여기서 바꿔치기한다.
+// 수정 화면과 같은 훅이다 — 함정 셋이 눈에 안 보여서 복사하면 한쪽만 고쳐진다.
+let leftView = false
+onUnmounted(() => {
+  leftView = true
+})
+const {
+  uploading: imageUploading,
+  error: imageError,
+  hasPending: hasPendingImage,
+} = useProductImageUpload(images, () => leftView)
+
 // ── 2단계: 경매 조건 (auction_room) ──
 const reservePrice = ref<number | null>(null)
 const durationMinutes = ref<number | null>(10)
@@ -61,7 +76,7 @@ const scheduledAt = computed<Date | null>(() => {
 })
 
 const step1Errors = computed(() => {
-  const errors: Partial<Record<'title' | 'description' | 'categoryCode', string>> = {}
+  const errors: Partial<Record<'title' | 'description' | 'categoryCode' | 'images', string>> = {}
   const trimmedTitle = title.value.trim()
   if (trimmedTitle.length === 0) errors.title = '제목을 입력해 주세요.'
   else if (trimmedTitle.length > TITLE_MAX)
@@ -69,6 +84,12 @@ const step1Errors = computed(() => {
   // product.description은 NOT NULL — 공백만 입력하는 것도 막는다
   if (description.value.trim().length === 0) errors.description = '상품 설명을 입력해 주세요.'
   if (categoryCode.value === '') errors.categoryCode = '카테고리를 선택해 주세요.'
+  // ROOM-01의 `product.imageUrl`은 **옵셔널이 아니다** — 빈 값도 거절된다.
+  // 예전에는 한 장도 없으면 `''`가 그대로 나갔고, 목 모드에서는 그 값을 아무도 안 봐서 조용했다.
+  if (images.value.length === 0) errors.images = '상품 사진을 한 장 이상 올려 주세요.'
+  else if (imageUploading.value) errors.images = '사진을 올리는 중이에요. 잠시만 기다려 주세요.'
+  else if (hasPendingImage.value)
+    errors.images = imageError.value || '사진을 올리지 못했어요. 사진을 다시 골라 주세요.'
   return errors
 })
 
@@ -250,6 +271,10 @@ async function submit() {
         :categories="categoryStore.categories"
         :errors="shownStep1Errors"
       />
+      <p v-if="step === 1 && imageUploading" class="text-dim mt-2 text-[11.5px]">사진 올리는 중…</p>
+      <p v-else-if="step === 1 && imageError" class="text-red mt-2 text-[11.5px]" role="alert">
+        {{ imageError }}
+      </p>
 
       <RoomCreateStep2
         v-if="step === 2"

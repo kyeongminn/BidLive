@@ -107,10 +107,9 @@ let requestSeq = 0
  * 대표 이미지 한 장을 고른다. 명세의 `product.imageUrl`은 **단일 값**이라
  * 여러 장을 올려도 하나만 나간다 — 대표로 지정한 것, 없으면 첫 장.
  *
- * ⚠️ Step1은 파일을 고르면 `blob:` URL을 넣는다. 서버는 "미리 업로드한 URL"만 받으므로
- * 그대로 보내면 거절된다. 개설 화면에는 그 업로드 단계가 아직 없다(수정 화면에만 있다).
- * 한 장도 안 올린 경우의 `''`도 같은 뿌리다 — `imageUrl`은 옵셔널이 아니라 빈 값도 거절된다.
- * 둘 다 443에서 처리한다 (업로드 단계 + "최소 1장" 검증).
+ * Step1이 넣는 `blob:` URL은 화면이 `useProductImageUpload`로 서버 URL로 바꿔치기하고,
+ * "최소 1장"도 화면 검증이 막는다(S15P11A704-443) — 그래서 여기 도달하는 값은 서버 URL이다.
+ * 그래도 폴백 `''`는 남긴다: 검증을 우회한 경로가 생기면 **서버가 400으로 거절해 드러나야 한다.**
  */
 function thumbnailUrlOf(images: ProductImageDraft[]): string {
   return images.find((image) => image.isThumbnail)?.imageUrl ?? images[0]?.imageUrl ?? ''

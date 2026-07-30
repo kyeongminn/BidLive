@@ -4,7 +4,7 @@
 // 개설은 1→2단계 마법사지만 수정은 **단일 폼**이다 — PATCH가 부분 수정이라 한 필드만 고치는 게 기본이고,
 // EMPTY_UPDATE_REQUEST를 피하려면 변경분 유무를 한 화면에서 보여줘야 한다 (spec 참조).
 // RoomCreateStep1·Step2는 defineModel 기반 순수 폼 섹션이라 **수정 없이** 재사용한다.
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getAuctionRoom,
@@ -13,11 +13,11 @@ import {
   type UpdateAuctionRoomRequest,
 } from '@/shared/api/rooms'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
-import { uploadProductImage } from '@/shared/api/uploads'
 import { useCategoryStore } from '@/stores/category'
 import type { ConditionStatus, ProductImageDraft, StartType } from '@/stores/room'
 import RoomCreateStep1 from './RoomCreateStep1.vue'
 import RoomCreateStep2 from './RoomCreateStep2.vue'
+import { useProductImageUpload } from './useProductImageUpload'
 
 const route = useRoute()
 const router = useRouter()
@@ -194,8 +194,7 @@ const patch = computed<UpdateAuctionRoomRequest | null>(() => {
   // 업로드가 안 끝났거나 실패한 대표 이미지는 blob: URL로 남는다 — 그대로 보내면 서버가
   // URL 형식을 검증할 때 사진 실패가 제목·가격 등 다른 필드 저장까지 통째로 막는다(PATCH가 단일 요청).
   // blob:이면 페이로드에서 제외해 서버 값을 그대로 둔다.
-  // (목 모드에서는 업로드 성공 결과도 blob:이라 imageUrl이 항상 빠진다 — 의도된 동작이다.
-  //  목에서 blob URL을 서버로 보내는 건 어차피 의미가 없다.)
+  // 다만 그러면 **사진만 조용히 안 바뀐다** — 그래서 `save()`가 `hasPendingImage`로 저장 자체를 막는다.
   if (
     thumbnailUrl.value &&
     thumbnailUrl.value !== base.imageUrl &&
@@ -228,63 +227,13 @@ const dirty = computed(() => patch.value !== null)
 let cancelled = false
 
 // ── 대표 이미지 업로드 배선 ──
-// RoomCreateStep1은 파일을 고르면 images에 blob URL 항목을 넣는다. 그 blob 항목을 감지해
-// 업로드로 바꿔치기한다 — Step1을 고치지 않고 경계를 밖에 두는 방식이다(spec).
-const imageUploading = ref(false)
-const imageError = ref('')
-
-/**
- * 이미 처리한 이미지 항목 id.
- *
- * ⚠️ 이게 없으면 **목 모드에서 무한 루프가 난다.** 목의 `uploadProductImage`는 또 다른 blob URL을
- * 돌려주므로 "blob이면 업로드한다"만으로는 종료 조건이 성립하지 않는다 —
- * 업로드 → images 변경 → watch 재발화 → 다시 blob → 업로드… 가 끝없이 돈다.
- * id 기준으로 한 번만 처리한다.
- */
-const syncedImageIds = new Set<string>()
-
-/**
- * Step1이 만든 blob 항목을 업로드 URL로 바꾼다.
- * Step1은 `URL.createObjectURL(file)`을 쓰므로 blob: 스킴으로 구별할 수 있다.
- */
-async function syncPendingImages() {
-  if (imageUploading.value) return
-  const pending = images.value.filter(
-    (img) => img.imageUrl.startsWith('blob:') && !syncedImageIds.has(img.id),
-  )
-  if (pending.length === 0) return
-
-  imageUploading.value = true
-  imageError.value = ''
-  try {
-    for (const item of pending) {
-      // 처리 시도 자체를 기록한다 — 실패해도 다시 집지 않는다(재시도는 사용자가 다시 고르는 것)
-      syncedImageIds.add(item.id)
-      const response = await fetch(item.imageUrl)
-      const blob = await response.blob()
-      const file = new File([blob], 'product-image', { type: blob.type })
-      const uploaded = await uploadProductImage(file)
-      if (cancelled) return
-      const target = images.value.find((img) => img.id === item.id)
-      if (target) {
-        const previous = target.imageUrl
-        target.imageUrl = uploaded
-        // 덮어쓴 순간 이전 blob은 아무도 참조하지 않는데, Step1의 언마운트 정리는 배열의
-        // **현재** 값만 훑으므로 이걸 못 잡는다 — 여기서 놓아주지 않으면 교체할 때마다 샌다.
-        // DOM이 새 src로 갱신된 뒤에 revoke해야 교체 순간 깨진 이미지가 스치지 않는다.
-        if (previous !== uploaded && previous.startsWith('blob:')) {
-          void nextTick(() => URL.revokeObjectURL(previous))
-        }
-      }
-    }
-  } catch (caught) {
-    if (!cancelled) imageError.value = `사진을 올리지 못했어요 — ${toApiError(caught).message}`
-  } finally {
-    if (!cancelled) imageUploading.value = false
-  }
-}
-
-watch(images, () => void syncPendingImages(), { deep: true })
+// Step1이 넣은 blob 항목을 업로드 URL로 바꾼다. 개설 화면과 **같은 훅을 공유한다** —
+// 함정 셋(재시도 폭주·blob 누수·이탈 후 응답)이 눈에 안 보여서 복사하면 한쪽만 고쳐진다(443).
+const {
+  uploading: imageUploading,
+  error: imageError,
+  hasPending: hasPendingImage,
+} = useProductImageUpload(images, () => cancelled)
 
 onMounted(async () => {
   // 상세와 나란히 받는다 — 셀렉트 목록은 상세 응답과 무관하다
@@ -321,9 +270,14 @@ const saveError = ref('')
 async function save() {
   attempted.value = true
   saveError.value = ''
-  // I-4: 업로드 중인 blob: URL은 patch에서 제외되므로(옳은 방어) 이 상태로 저장하면
-  // "사진 저장 성공"처럼 보이는 에러 없는 실패가 된다. 업로드가 끝날 때까지 저장 자체를 막는다.
+  // I-4: 업로드가 안 끝났거나 **실패한** blob: URL은 patch에서 제외되므로(옳은 방어),
+  // 이 상태로 저장하면 "사진 저장 성공"처럼 보이는 에러 없는 실패가 된다.
+  // 진행 중일 때만 막으면 실패한 경우가 그대로 새므로 `hasPendingImage`까지 본다(443).
   if (!valid.value || !dirty.value || saving.value || imageUploading.value) return
+  if (hasPendingImage.value) {
+    saveError.value = '사진을 올리지 못했어요. 사진을 다시 골라 주세요.'
+    return
+  }
 
   const body = patch.value
   if (body === null) return

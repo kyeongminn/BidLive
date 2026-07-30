@@ -17,7 +17,7 @@ const images = defineModel<ProductImageDraft[]>('images', { required: true })
 
 defineProps<{
   categories: AuctionCategory[]
-  errors: Partial<Record<'title' | 'description' | 'categoryCode', string>>
+  errors: Partial<Record<'title' | 'description' | 'categoryCode' | 'images', string>>
 }>()
 
 const TITLE_MAX = 100
@@ -127,6 +127,10 @@ onBeforeUnmount(() => {
           class="hidden"
           @change="onFilesSelected"
         />
+
+        <p v-if="errors.images" class="text-red mt-2 text-[12px]" role="alert">
+          {{ errors.images }}
+        </p>
 
         <ul v-if="images.length > 0" class="mt-3 flex flex-col gap-2">
           <li
