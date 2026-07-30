@@ -1,6 +1,8 @@
 package com.ssafy.bidlive.auction.domain;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Base64;
 
 /**
@@ -19,6 +21,15 @@ public record AuctionRoomListCursor(AuctionStatus status, String sortValue, long
 	/** ISO-8601 시각과 상태 enum 이름에는 없는 문자여서 구분자로 안전하다. */
 	private static final char DELIMITER = '|';
 
+	/**
+	 * 정렬 기준 시각이 없는 방을 뒤로 밀 때 쓰는 값. PostgreSQL이 `TIMESTAMPTZ`로 그대로 해석하며,
+	 * 조회 쿼리의 `COALESCE`와 이 커서가 **같은 문자열을 써야** 정렬과 커서 비교가 어긋나지 않는다.
+	 */
+	public static final String LAST_SENTINEL = "infinity";
+
+	/** 내림차순 정렬에서 값이 없는 방을 뒤로 밀 때 쓰는 값 ({@link #LAST_SENTINEL}의 역방향). */
+	public static final String LAST_SENTINEL_DESC = "-infinity";
+
 	public AuctionRoomListCursor {
 		if (auctionId <= 0) {
 			throw new IllegalArgumentException("auctionId");
@@ -26,6 +37,29 @@ public record AuctionRoomListCursor(AuctionStatus status, String sortValue, long
 		if ((status == null) != (sortValue == null)) {
 			// 상태 필터가 있으면 정렬 키가 반드시 있고, 없으면 ID만 쓴다
 			throw new IllegalArgumentException("sortValue");
+		}
+		verifySortValue(sortValue);
+	}
+
+	/**
+	 * 정렬 키가 실제로 시각인지 여기서 끊는다. 안 끊으면 아무 문자열이 그대로 조회 쿼리의
+	 * `CAST(... AS TIMESTAMPTZ)`까지 내려가 PostgreSQL에서 터지고, 잘못된 요청인데 **400이 아니라
+	 * 500이 나간다.**
+	 *
+	 * <p>`DateTimeParseException`은 `IllegalArgumentException` 계열이 **아니라서**
+	 * (`DateTimeException` → `RuntimeException`) 그대로 던지면 호출자의 커서 오류 처리에 걸리지
+	 * 않는다. 그래서 바꿔 던진다.
+	 */
+	private static void verifySortValue(String sortValue) {
+		if (sortValue == null
+			|| LAST_SENTINEL.equals(sortValue)
+			|| LAST_SENTINEL_DESC.equals(sortValue)) {
+			return;
+		}
+		try {
+			Instant.parse(sortValue);
+		} catch (DateTimeParseException exception) {
+			throw new IllegalArgumentException("sortValue", exception);
 		}
 	}
 

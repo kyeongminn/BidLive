@@ -56,6 +56,25 @@ class AuctionRoomListCursorTest {
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 
+	/**
+	 * 안 끊으면 아무 문자열이 조회 쿼리의 `CAST(... AS TIMESTAMPTZ)`까지 내려가 PostgreSQL에서
+	 * 터진다 — 잘못된 요청인데 400이 아니라 500이 나간다.
+	 */
+	@Test
+	void rejectsSortValueThatIsNotATimestamp() {
+		assertThatThrownBy(() -> AuctionRoomListCursor.decode(encoded("LIVE|아무거나|1")))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> AuctionRoomListCursor.decode(encoded("LIVE|2026-07-21|1")))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	/** 구분자가 3개 이상이면 가운데가 `a|b`로 묶여 정렬 키에 들어온다 */
+	@Test
+	void rejectsPayloadWithExtraDelimiters() {
+		assertThatThrownBy(() -> AuctionRoomListCursor.decode(encoded("LIVE|a|b|1")))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
 	@Test
 	void rejectsNonNumericAuctionId() {
 		assertThatThrownBy(() -> AuctionRoomListCursor.decode(encoded("LIVE|infinity|abc")))

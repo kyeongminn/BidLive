@@ -51,6 +51,22 @@ class AuctionRoomListQueryServiceTest {
 				.isEqualTo(AuctionRoomListErrorCode.INVALID_AUCTION_STATUS));
 	}
 
+	/**
+	 * 정렬 키가 시각이 아니면 400이어야 한다. 커서 쪽에서 안 끊으면 조회 쿼리의 `TIMESTAMPTZ`
+	 * 캐스팅까지 내려가 500이 나간다 — 잘못된 요청을 서버 장애로 보고하는 셈이다.
+	 */
+	@Test
+	void rejectsCursorWhoseSortValueIsNotATimestamp() {
+		String cursor = java.util.Base64.getUrlEncoder()
+			.withoutPadding()
+			.encodeToString("LIVE|아무거나|1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+		assertThatThrownBy(() -> service.getRooms("LIVE", null, null, cursor, null))
+			.isInstanceOf(AuctionRoomListException.class)
+			.satisfies(exception -> assertThat(errorCodeOf(exception))
+				.isEqualTo(AuctionRoomListErrorCode.INVALID_CURSOR));
+	}
+
 	@Test
 	void rejectsMalformedCursor() {
 		assertThatThrownBy(() -> service.getRooms(null, null, null, "not*base64*", null))

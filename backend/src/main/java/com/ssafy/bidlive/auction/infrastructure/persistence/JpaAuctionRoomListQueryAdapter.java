@@ -249,10 +249,17 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 				// 명세가 상태 필터 없는 목록의 정렬을 정하지 않았다 — 커서가 흔들리지 않는 ID 역순으로 둔다
 				return new SortPlan(null, null, false, null);
 			}
+			// 센티넬은 커서와 같은 문자열을 써야 한다 — 갈리면 정렬과 커서 비교가 어긋난다
 			return switch (status) {
-				case LIVE -> new SortPlan(status, "ar.ends_at", true, "infinity");
-				case WAITING -> new SortPlan(status, "ar.scheduled_at", true, "infinity");
-				case ENDED -> new SortPlan(status, "ar.ended_at", false, "-infinity");
+				case LIVE -> new SortPlan(
+					status, "ar.ends_at", true, AuctionRoomListCursor.LAST_SENTINEL
+				);
+				case WAITING -> new SortPlan(
+					status, "ar.scheduled_at", true, AuctionRoomListCursor.LAST_SENTINEL
+				);
+				case ENDED -> new SortPlan(
+					status, "ar.ended_at", false, AuctionRoomListCursor.LAST_SENTINEL_DESC
+				);
 			};
 		}
 
