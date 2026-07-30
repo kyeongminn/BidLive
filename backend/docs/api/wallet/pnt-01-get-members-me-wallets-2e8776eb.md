@@ -89,6 +89,9 @@ Authorization: Bearer {accessToken}
 </table>
 ## 계산·검증 규칙
 - `availableAmount = balance - heldAmount`로 계산한다.
+- DB의 `available_balance`는 `availableAmount`, `held_balance`는
+  `heldAmount`로 반환하며, `balance = available_balance + held_balance`로
+  계산한다.
 - 잔액과 홀드 금액은 음수가 될 수 없다.
 - 거래 포인트와 베팅 포인트는 서로 전환할 수 없다.
 - 회원 생성 시 두 지갑이 모두 생성되어 있어야 한다.
