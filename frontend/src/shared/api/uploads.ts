@@ -6,8 +6,6 @@
 // 명세 상태는 `검토 중`이지만(저장소·보존 정책 미확정) 경로·요청·응답 형식은 확정된 것으로 보고 배선한다.
 // 대표 이미지 **1개**만 받는다 — DB의 `product_image`는 다중이지만 명세가 단일이 정본이다.
 //
-// 목 모드에서는 서버가 없으므로 로컬 object URL을 그대로 돌려준다. 미리보기는 되지만
-// 브라우저 세션을 벗어나면 깨지는 값이다 — 목 데이터 이상의 의미를 두지 않는다.
 import { http } from '@/shared/api/http'
 import type { IsoDateTime } from '@/shared/api/types'
 
