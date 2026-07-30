@@ -342,6 +342,23 @@ class JpaAuctionRoomListQueryAdapterIntegrationTest {
 			.thumbnailUrl()).isEqualTo("https://cdn.example.com/9001-first.png");
 	}
 
+	/**
+	 * 논리 삭제(ROOM-04)된 방이 목록에 남으면 판매자가 지웠는데도 화면에 계속 보인다.
+	 * 목록과 집계 양쪽에서 빠져야 한다 — 한쪽만 빠지면 탭 숫자와 카드 개수가 어긋난다.
+	 */
+	@Test
+	void excludesSoftDeletedRoomsFromListAndCounts() {
+		execute("UPDATE auction_room SET deleted_at = NOW() WHERE auction_room_id = 9001");
+		entityManager.flush();
+
+		List<AuctionRoomRow> rows = adapter.findRooms(criteria(AuctionStatus.LIVE, null, 8)).rows();
+
+		assertThat(rows).extracting(AuctionRoomRow::auctionId)
+			.containsExactly(9002L);
+		assertThat(adapter.countByStatus(criteria(AuctionStatus.LIVE, null, 8)).live())
+			.isEqualTo(1L);
+	}
+
 	@Test
 	void reportsCategoryExistence() {
 		assertThat(adapter.existsCategory(9001L)).isTrue();

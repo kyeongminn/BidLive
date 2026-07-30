@@ -1,5 +1,19 @@
 # 카테고리별 경매방 목록 조회
 
+> 🚫 **폐기 (2026-07-30). 구현하지 않는다.**
+>
+> **「경매방 목록 조회」(ROOM-02, `GET /api/v1/auction-rooms`)가 이 계약을 완전히 포함한다.**
+> 쿼리 파라미터가 `categoryId`·`status`·`size`·`cursor`로 같고 "카테고리를 선택하지 않으면 전체 조회"도
+> 같다. 다른 것은 **경로뿐**(`/auctions` vs `/auction-rooms`)이고, ROOM-02 쪽에는 여기 없는
+> `keyword`·`counts`·`serverTime`·`soldPrice`·`endedAt`이 더 있다.
+>
+> 같은 일을 하는 엔드포인트를 둘 두면 정렬·집계·커서 정책을 두 곳에서 맞춰야 하고, 한쪽만 고치는
+> 순간 조용히 갈린다. 프론트도 `shared/api/rooms.ts`에서 `/auction-rooms`만 호출한다.
+>
+> ROOM-02는 구현 완료(S15P11A704-457, MR !181). **이 문서를 근거로 새 엔드포인트를 만들지 말 것** —
+> 카테고리별 조회가 필요하면 `GET /api/v1/auction-rooms?categoryId=...`를 쓴다.
+> 원본 Notion 페이지는 이 레포에서 고칠 수 없어 `상태: 확정`으로 남아 있다.
+
 > Notion 최종 종합 명세에서 동기화한 로컬 구현 계약이다.  
 > 원본: [카테고리별 경매방 목록 조회](https://app.notion.com/293776ebfd6883a2ad218118355b52a0)
 
