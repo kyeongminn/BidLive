@@ -29,6 +29,12 @@ public class AuctionReportService {
 	/** 신고할 수 있는 경매 상태. 종료된 방은 신고 대상이 아니다(거래 분쟁은 다른 창구다). */
 	private static final Set<String> REPORTABLE_STATUSES = Set.of("WAITING", "LIVE");
 
+	/**
+	 * 공개된 방만 신고 대상이다. `auction_room.visibility`를 문자열로 비교하는 이유는 status와 같다 —
+	 * 값 하나 때문에 500을 내지 않는다. 알 수 없는 값은 비공개로 보수적으로 취급한다.
+	 */
+	private static final String PUBLIC_VISIBILITY = "PUBLIC";
+
 	private final AuctionReportPersistence reportPersistence;
 	private final Clock clock;
 
@@ -58,6 +64,13 @@ public class AuctionReportService {
 				AuctionReportErrorCode.AUCTION_NOT_FOUND
 			));
 
+		// 비공개 방은 판매자 외에 존재 자체를 숨긴다 — 상세(ROOM-03)·입장(ROOM-07)·수정·삭제·시작과
+		// 같은 규칙이다. 여기서 201을 주면 그 응답만으로 "그 id의 방이 있고 진행 중이다"가 드러난다.
+		// 신고자는 정의상 판매자가 아니고, 입장 자체가 404로 막히므로 볼 수 없는 방을 신고할 일도 없다.
+		if (!reporterId.equals(target.sellerId())
+			&& !PUBLIC_VISIBILITY.equals(target.visibility())) {
+			throw new AuctionReportException(AuctionReportErrorCode.AUCTION_NOT_FOUND);
+		}
 		if (reporterId.equals(target.sellerId())) {
 			throw new AuctionReportException(
 				AuctionReportErrorCode.OWN_AUCTION_REPORT_NOT_ALLOWED
@@ -73,6 +86,11 @@ public class AuctionReportService {
 		}
 
 		Instant receivedAt = clock.instant();
-		return reportPersistence.save(auctionId, reporterId, command, receivedAt);
+		// 위 EXISTS는 빠른 경로일 뿐이다. 그 검사와 INSERT 사이에 끼어든 동시 요청은 유니크 인덱스가
+		// 잡고, 그때 저장은 빈 값을 돌려준다(V16). 보장은 DB가 진다.
+		return reportPersistence.save(auctionId, reporterId, command, receivedAt)
+			.orElseThrow(() -> new AuctionReportException(
+				AuctionReportErrorCode.DUPLICATE_AUCTION_REPORT
+			));
 	}
 }

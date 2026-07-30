@@ -35,7 +35,7 @@ class AuctionReportServiceTest {
 		persistence = mock(AuctionReportPersistence.class);
 		service = new AuctionReportService(persistence, Clock.fixed(NOW, ZoneOffset.UTC));
 		when(persistence.save(anyLong(), anyLong(), any(), any()))
-			.thenReturn(new AuctionReportResult(123L, "RECEIVED", NOW));
+			.thenReturn(Optional.of(new AuctionReportResult(123L, "RECEIVED", NOW)));
 	}
 
 	@Test
@@ -141,9 +141,61 @@ class AuctionReportServiceTest {
 		verify(persistence, never()).save(anyLong(), anyLong(), any(), any());
 	}
 
+	/**
+	 * 앱 EXISTS를 통과한 동시 요청은 유니크 인덱스(V16)가 잡는다. 저장이 빈 값을 주면 중복이다 —
+	 * `@Transactional`만으로는 막히지 않는 구간이라 DB 보장을 그대로 오류로 옮긴다.
+	 */
+	@Test
+	void mapsUniqueIndexRejectionToDuplicate() {
+		givenTarget("LIVE", false);
+		when(persistence.save(anyLong(), anyLong(), any(), any())).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.report(AUCTION_ID, REPORTER_ID, command()))
+			.satisfies(e -> assertThat(codeOf(e))
+				.isEqualTo(AuctionReportErrorCode.DUPLICATE_AUCTION_REPORT));
+	}
+
+	/**
+	 * 비공개 방은 판매자 외에 존재를 숨긴다 — 상세·입장·수정·삭제·시작과 같은 규칙이다.
+	 * 201을 주면 응답만으로 "그 id의 방이 있고 진행 중이다"가 드러난다.
+	 */
+	@Test
+	void hidesPrivateAuctionFromNonSellerAsNotFound() {
+		givenTarget("LIVE", "PRIVATE", false);
+
+		assertThatThrownBy(() -> service.report(AUCTION_ID, REPORTER_ID, command()))
+			.satisfies(e -> assertThat(codeOf(e))
+				.isEqualTo(AuctionReportErrorCode.AUCTION_NOT_FOUND));
+		verify(persistence, never()).save(anyLong(), anyLong(), any(), any());
+	}
+
+	/** 알 수 없는 visibility 값도 비공개로 취급한다 — 값 하나 때문에 노출되지 않는다. */
+	@Test
+	void treatsUnknownVisibilityAsPrivate() {
+		givenTarget("LIVE", "SOMETHING_ELSE", false);
+
+		assertThatThrownBy(() -> service.report(AUCTION_ID, REPORTER_ID, command()))
+			.satisfies(e -> assertThat(codeOf(e))
+				.isEqualTo(AuctionReportErrorCode.AUCTION_NOT_FOUND));
+	}
+
+	/** 비공개 방을 판매자가 신고하면 숨김보다 본인 경매 판정이 앞선다 — 그쪽이 더 정확한 사유다. */
+	@Test
+	void tellsSellerOwnAuctionEvenWhenPrivate() {
+		givenTarget("LIVE", "PRIVATE", false);
+
+		assertThatThrownBy(() -> service.report(AUCTION_ID, SELLER_ID, command()))
+			.satisfies(e -> assertThat(codeOf(e))
+				.isEqualTo(AuctionReportErrorCode.OWN_AUCTION_REPORT_NOT_ALLOWED));
+	}
+
 	private void givenTarget(String status, boolean deleted) {
+		givenTarget(status, "PUBLIC", deleted);
+	}
+
+	private void givenTarget(String status, String visibility, boolean deleted) {
 		when(persistence.findReportTarget(AUCTION_ID)).thenReturn(Optional.of(
-			new AuctionReportTarget(AUCTION_ID, SELLER_ID, status, deleted)
+			new AuctionReportTarget(AUCTION_ID, SELLER_ID, status, visibility, deleted)
 		));
 	}
 

@@ -59,6 +59,9 @@ class JpaAuctionReportAdapterIntegrationTest {
 				(9601, 9601, 50000, 15, 'IMMEDIATE', 'LIVE', NULL),
 				(9602, 9602, 50000, 15, 'IMMEDIATE', 'WAITING', '2026-07-21T00:00:00Z')
 			""");
+		execute("""
+			UPDATE auction_room SET visibility = 'PRIVATE' WHERE auction_room_id = 9602
+			""");
 		entityManager.flush();
 	}
 
@@ -69,6 +72,7 @@ class JpaAuctionReportAdapterIntegrationTest {
 		assertThat(target.auctionId()).isEqualTo(LIVE_AUCTION_ID);
 		assertThat(target.sellerId()).isEqualTo(SELLER_ID);
 		assertThat(target.status()).isEqualTo("LIVE");
+		assertThat(target.visibility()).isEqualTo("PUBLIC");
 		assertThat(target.deleted()).isFalse();
 	}
 
@@ -78,13 +82,19 @@ class JpaAuctionReportAdapterIntegrationTest {
 	}
 
 	@Test
+	void readsPrivateVisibility() {
+		assertThat(adapter.findReportTarget(DELETED_AUCTION_ID).orElseThrow().visibility())
+			.isEqualTo("PRIVATE");
+	}
+
+	@Test
 	void returnsEmptyForMissingAuction() {
 		assertThat(adapter.findReportTarget(999_999L)).isEmpty();
 	}
 
 	@Test
 	void savesReportAsAuctionRoomTargetWithReceivedStatus() {
-		AuctionReportResult result = adapter.save(
+		AuctionReportResult result = save(
 			LIVE_AUCTION_ID,
 			REPORTER_ID,
 			new AuctionReportCommand(
@@ -126,7 +136,7 @@ class JpaAuctionReportAdapterIntegrationTest {
 	/** 설명 없는 사유는 컬럼에 NULL로 들어간다 — 빈 문자열을 남기지 않는다. */
 	@Test
 	void savesNullDescriptionWhenAbsent() {
-		AuctionReportResult result = adapter.save(
+		AuctionReportResult result = save(
 			LIVE_AUCTION_ID,
 			REPORTER_ID,
 			new AuctionReportCommand(AuctionReportReason.FALSE_LISTING, null),
@@ -146,7 +156,7 @@ class JpaAuctionReportAdapterIntegrationTest {
 	void detectsDuplicateReportFromSameMemberOnly() {
 		assertThat(adapter.existsReport(LIVE_AUCTION_ID, REPORTER_ID)).isFalse();
 
-		adapter.save(
+		save(
 			LIVE_AUCTION_ID,
 			REPORTER_ID,
 			new AuctionReportCommand(AuctionReportReason.FALSE_LISTING, null),
@@ -157,6 +167,57 @@ class JpaAuctionReportAdapterIntegrationTest {
 		// 다른 회원과 다른 경매는 영향받지 않는다
 		assertThat(adapter.existsReport(LIVE_AUCTION_ID, SELLER_ID)).isFalse();
 		assertThat(adapter.existsReport(DELETED_AUCTION_ID, REPORTER_ID)).isFalse();
+	}
+
+	/**
+	 * 같은 회원이 같은 경매를 두 번 신고하면 두 번째는 저장되지 않는다. 앱 EXISTS를 우회해
+	 * 어댑터를 직접 두 번 호출하는 것이 요점이다 — 막는 주체가 유니크 인덱스(V16)임을 확인한다.
+	 */
+	@Test
+	void rejectsSecondReportFromSameMemberOnSameAuction() {
+		assertThat(adapter.save(
+			LIVE_AUCTION_ID,
+			REPORTER_ID,
+			new AuctionReportCommand(AuctionReportReason.FALSE_LISTING, null),
+			RECEIVED_AT
+		)).isPresent();
+
+		assertThat(adapter.save(
+			LIVE_AUCTION_ID,
+			REPORTER_ID,
+			new AuctionReportCommand(AuctionReportReason.PROHIBITED_ITEM, null),
+			RECEIVED_AT
+		)).isEmpty();
+
+		Number count = (Number) entityManager.createNativeQuery("""
+			SELECT COUNT(*) FROM report WHERE auction_room_id = :auctionId
+			""")
+			.setParameter("auctionId", LIVE_AUCTION_ID)
+			.getSingleResult();
+		assertThat(count.longValue()).isEqualTo(1L);
+	}
+
+	/** 인덱스는 (경매, 신고자) 쌍에만 걸린다 — 다른 방·다른 회원은 막히지 않는다. */
+	@Test
+	void allowsOtherReporterAndOtherAuction() {
+		save(LIVE_AUCTION_ID, REPORTER_ID,
+			new AuctionReportCommand(AuctionReportReason.FALSE_LISTING, null), RECEIVED_AT);
+
+		assertThat(adapter.save(LIVE_AUCTION_ID, SELLER_ID,
+			new AuctionReportCommand(AuctionReportReason.FALSE_LISTING, null), RECEIVED_AT))
+			.isPresent();
+		assertThat(adapter.save(DELETED_AUCTION_ID, REPORTER_ID,
+			new AuctionReportCommand(AuctionReportReason.FALSE_LISTING, null), RECEIVED_AT))
+			.isPresent();
+	}
+
+	private AuctionReportResult save(
+		long auctionId,
+		long reporterMemberId,
+		AuctionReportCommand command,
+		Instant receivedAt
+	) {
+		return adapter.save(auctionId, reporterMemberId, command, receivedAt).orElseThrow();
 	}
 
 	private void execute(String sql) {

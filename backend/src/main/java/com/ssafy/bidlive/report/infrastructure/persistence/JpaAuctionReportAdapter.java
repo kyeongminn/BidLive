@@ -28,6 +28,7 @@ public class JpaAuctionReportAdapter implements AuctionReportPersistence {
 			ar.auction_room_id,
 			p.seller_member_id,
 			ar.status,
+			ar.visibility,
 			(ar.deleted_at IS NOT NULL)
 		FROM auction_room ar
 		JOIN product p ON p.product_id = ar.product_id
@@ -62,6 +63,9 @@ public class JpaAuctionReportAdapter implements AuctionReportPersistence {
 			:status,
 			:receivedAt
 		)
+		ON CONFLICT (auction_room_id, reporter_member_id)
+			WHERE auction_room_id IS NOT NULL
+			DO NOTHING
 		RETURNING report_id, created_at
 		""";
 
@@ -84,7 +88,8 @@ public class JpaAuctionReportAdapter implements AuctionReportPersistence {
 			((Number) row[0]).longValue(),
 			((Number) row[1]).longValue(),
 			(String) row[2],
-			(Boolean) row[3]
+			(String) row[3],
+			(Boolean) row[4]
 		));
 	}
 
@@ -97,13 +102,13 @@ public class JpaAuctionReportAdapter implements AuctionReportPersistence {
 	}
 
 	@Override
-	public AuctionReportResult save(
+	public Optional<AuctionReportResult> save(
 		long auctionId,
 		long reporterMemberId,
 		AuctionReportCommand command,
 		Instant receivedAt
 	) {
-		Object[] row = (Object[]) entityManager.createNativeQuery(INSERT_REPORT)
+		List<?> rows = entityManager.createNativeQuery(INSERT_REPORT)
 			.setParameter("reporterId", reporterMemberId)
 			.setParameter("targetType", TARGET_TYPE_AUCTION_ROOM)
 			.setParameter("auctionId", auctionId)
@@ -113,13 +118,18 @@ public class JpaAuctionReportAdapter implements AuctionReportPersistence {
 			.setParameter("description", command.description() == null ? "" : command.description())
 			.setParameter("status", STATUS_RECEIVED)
 			.setParameter("receivedAt", receivedAt)
-			.getSingleResult();
+			.getResultList();
+		if (rows.isEmpty()) {
+			// 유니크 인덱스가 잡았다 — 앱 EXISTS를 통과한 동시 요청이 여기서 걸린다
+			return Optional.empty();
+		}
 
-		return new AuctionReportResult(
+		Object[] row = (Object[]) rows.getFirst();
+		return Optional.of(new AuctionReportResult(
 			((Number) row[0]).longValue(),
 			STATUS_RECEIVED,
 			toInstant(row[1])
-		);
+		));
 	}
 
 	/** 드라이버·Hibernate 조합에 따라 `TIMESTAMPTZ`가 여러 타입으로 올 수 있어 한곳에서 흡수한다. */

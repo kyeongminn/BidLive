@@ -11,6 +11,7 @@ public record AuctionReportTarget(
 	long auctionId,
 	Long sellerId,
 	String status,
+	String visibility,
 	boolean deleted
 ) {
 }
