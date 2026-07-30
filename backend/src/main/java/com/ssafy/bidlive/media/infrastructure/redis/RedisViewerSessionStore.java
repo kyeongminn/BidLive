@@ -42,4 +42,12 @@ public class RedisViewerSessionStore implements ViewerSessionStore {
 			stompSessionId
 		);
 	}
+
+	@Override
+	public long count(long auctionId) {
+		Long count = redisTemplate.opsForZSet().zCard(
+			MediaRedisKey.viewerSessions(auctionId)
+		);
+		return count == null ? 0L : count;
+	}
 }

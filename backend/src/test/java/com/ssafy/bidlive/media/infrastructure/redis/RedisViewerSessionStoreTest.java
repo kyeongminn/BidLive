@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.media.infrastructure.redis;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -52,5 +53,23 @@ class RedisViewerSessionStoreTest {
 			"bidlive:media:{42}:viewer-sessions",
 			"stomp-session-1"
 		);
+	}
+
+	@Test
+	void countsSessionsInAuctionSet() {
+		when(zSetOperations.zCard(
+			"bidlive:media:{42}:viewer-sessions"
+		)).thenReturn(18L);
+
+		assertThat(store.count(42L)).isEqualTo(18L);
+	}
+
+	@Test
+	void treatsMissingAuctionSetAsEmpty() {
+		when(zSetOperations.zCard(
+			"bidlive:media:{42}:viewer-sessions"
+		)).thenReturn(null);
+
+		assertThat(store.count(42L)).isZero();
 	}
 }

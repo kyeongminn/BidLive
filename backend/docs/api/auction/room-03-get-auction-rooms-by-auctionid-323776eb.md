@@ -1,12 +1,5 @@
 # 경매방 상세 조회
 
-> ⚠️ **이 사본은 2026-07-27 기준이라 최신이 아니다 (확인 2026-07-30).**
-> 원본이 2026-07-29에 개정되어 응답 최상위에 **`serverTime`**(응답 생성 시점의 서버 시각,
-> UTC 오프셋 포함 ISO 8601)이 추가됐다. 프론트는 기기 시각이 아니라 이 값으로 카운트다운을
-> 계산한다. 구현 착수 시 아래 본문이 아니라 개정 원본을 먼저 대조할 것 —
-> ROOM-02도 같은 이유로 5개 필드가 빠진 사본을 들고 있었다.
-> 원본 페이지 ID가 새로 만들어졌다: `8f0e6b785ae383f28619011d4a903f8d`.
-
 > Notion 최종 종합 명세에서 동기화한 로컬 구현 계약이다.  
 > 원본: [경매방 상세 조회](https://app.notion.com/323776ebfd6883aa9f2101c95331bc48)
 
@@ -16,47 +9,42 @@
 | --- | --- |
 | 기능 ID | `ROOM-03` |
 | 저장소 도메인 | `auction` |
-| Notion 도메인 | 경매 |
 | Method | `GET` |
-| Path / Destination | `/api/v1/auction-rooms/{auctionId}` |
+| Path | `/api/v1/auction-rooms/{auctionId}` |
 | 상태 | 확정 |
-| 인증 | 불필요 |
+| 인증 | 선택 |
 | 공개 범위 | Public |
 | 담당자 | 신희원 |
-| 우선순위 | High |
-| 연결 구분 | Front↔BE |
-| 의존 대상 | Front, PostgreSQL, 경매 |
-| 마지막 수정 | 2026-07-27 02:08:10Z |
-
-## 요약
-
-상품 정보, 경매 조건, 판매자 정보와 현재 방 상태를 조회한다.
 
 ## 개요
+
 경매방 입장 전 상품·판매자·경매 조건과 현재 방 상태를 조회한다.
+
+프론트가 사용자 기기 시각이 아닌 서버 시각을 기준으로 대기 및 마감 카운트다운을
+계산할 수 있도록 응답 생성 시점의 `serverTime`을 함께 반환한다.
+
 ## Request
-```javascript
+
+```http
 GET /api/v1/auction-rooms/{auctionId}
+Authorization: Bearer {accessToken}
 ```
+
+`Authorization` 헤더는 선택이다.
+
 ### Path Variable
-<table>
-<tr>
-<td>이름</td>
-<td>타입</td>
-<td>필수</td>
-<td>설명</td>
-</tr>
-<tr>
-<td>`auctionId`</td>
-<td>Long</td>
-<td>필수</td>
-<td>조회할 경매방 ID</td>
-</tr>
-</table>
+
+| 이름 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `auctionId` | Long | 필수 | 조회할 경매방 ID |
+
 ## Response
+
 ### 200 OK
+
 ```json
 {
+  "serverTime": "2026-07-21T19:59:30+09:00",
   "auctionId": 100,
   "title": "키크론 Q1 Pro 경매",
   "status": "WAITING",
@@ -64,6 +52,8 @@ GET /api/v1/auction-rooms/{auctionId}
   "scheduledAt": "2026-07-21T20:00:00+09:00",
   "durationMinutes": 20,
   "viewerCount": 18,
+  "isSeller": true,
+  "notificationCount": 12,
   "product": {
     "productId": 501,
     "title": "키크론 Q1 Pro",
@@ -72,52 +62,70 @@ GET /api/v1/auction-rooms/{auctionId}
   },
   "seller": {
     "nickname": "판**",
-    "rating": 4.8
+    "rating": null
   },
   "canEnter": true
 }
 ```
+
+### 추가 응답 필드
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `serverTime` | DateTime | 응답 생성 시점의 서버 시각. UTC 오프셋을 포함한 ISO 8601 문자열 |
+| `isSeller` | Boolean | 현재 인증 회원이 이 경매방의 판매자인지 여부. 비로그인 또는 다른 회원은 `false` |
+| `notificationCount` | Integer / null | 중복 제거된 활성 알림 신청자 수. 판매자 또는 관리자에게만 반환하고 그 외에는 `null` |
+| `seller.rating` | Double / null | 판매자 평점. 평점 산정 데이터가 제공되기 전까지 `null` |
+
 ## 검증 규칙
+
 - 존재하고 공개 가능한 경매방만 조회한다.
-- 삭제되거나 비공개 처리된 방은 반환하지 않는다.
-- 경매 상태와 접근 정책에 따라 `canEnter`를 계산한다.
+- 삭제된 경매방은 `AUCTION_DELETED`, 비공개 또는 검열 차단 상품은
+  `AUCTION_NOT_FOUND`로 처리한다.
+- Access Token은 선택이며, 유효한 토큰이 있으면 회원 ID와 판매자 ID를 비교해
+  `isSeller`를 계산한다.
+- 비로그인 사용자 또는 다른 회원에게는 `isSeller=false`를 반환한다.
+- `notificationCount`는 중복을 제거한 활성 알림 신청자 수이며 판매자 또는
+  관리자에게만 반환한다.
+- `viewerCount`는 경매 공개 STOMP 토픽을 구독 중인 세션 수를 반환한다.
+- Redis에서 접속자 수를 읽을 수 없으면 상세 조회 자체를 실패시키지 않고
+  `viewerCount=0`으로 반환한다.
+- `WAITING`, `LIVE` 상태는 `canEnter=true`, `ENDED`는 `canEnter=false`다.
 - 진행 중에도 개별 입찰 금액·순위·입찰자 식별 정보는 반환하지 않는다.
+- `serverTime`은 상세 조회 처리가 완료된 뒤 응답을 생성하는 시점의 서버 시각이다.
+- `serverTime`은 UTC 오프셋을 포함한 ISO 8601 문자열로 반환한다.
+- 프론트는 경매방에 포함된 예정·종료 시각과 `serverTime`을 비교해 카운트다운을
+  계산한다.
+- 사용자 기기의 로컬 시각은 카운트다운의 기준으로 사용하지 않는다.
+
 ## 오류 응답
-<table>
-<tr>
-<td>HTTP</td>
-<td>코드</td>
-<td>설명</td>
-</tr>
-<tr>
-<td>400</td>
-<td>`INVALID_AUCTION_ID`</td>
-<td>경매 ID 형식 오류</td>
-</tr>
-<tr>
-<td>404</td>
-<td>`AUCTION_NOT_FOUND`</td>
-<td>경매방이 존재하지 않음</td>
-</tr>
-<tr>
-<td>410</td>
-<td>`AUCTION_DELETED`</td>
-<td>삭제된 경매방</td>
-</tr>
-</table>
+
+| HTTP | 코드 | 설명 |
+| --- | --- | --- |
+| 400 | `INVALID_AUCTION_ID` | 경매 ID 형식 오류 |
+| 404 | `AUCTION_NOT_FOUND` | 경매방이 존재하지 않거나 공개할 수 없음 |
+| 410 | `AUCTION_DELETED` | 삭제된 경매방 |
+
 ## 처리 흐름
-```plain text
+
+```text
 auctionId 검증
+→ 선택적 Access Token 검증 및 현재 memberId 확인
 → AuctionRoom과 Product 조회
 → 판매자 공개 정보 조회
+→ isSeller와 notificationCount 계산
+→ Redis 활성 접속 세션 수 조회
 → 현재 방 상태와 입장 가능 여부 계산
-→ 공개 가능한 상세 정보 반환
+→ 응답 생성 시점의 serverTime 계산
+→ serverTime을 포함한 공개 상세 정보 반환
 ```
+
 ## 공개 원칙
-비공개 비크리 방식에 따라 경매 종료 전에는 다른 사용자의 입찰 금액, 최고가, 2등가, 순위와 식별 정보를 노출하지 않는다.
+
+비공개 비크리 방식에 따라 경매 종료 전에는 다른 사용자의 입찰 금액, 최고가,
+2등가, 순위와 식별 정보를 노출하지 않는다.
 
 ## 출처
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [경매방 상세 조회 원본](https://app.notion.com/323776ebfd6883aa9f2101c95331bc48)
-

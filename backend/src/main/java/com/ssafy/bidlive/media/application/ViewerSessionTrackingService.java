@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentMap;
 import com.ssafy.bidlive.media.application.port.out.ViewerSessionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** STOMP 세션별 경매 구독 관계를 추적하고 Redis 활동 시각을 갱신합니다. */
@@ -28,6 +29,7 @@ public class ViewerSessionTrackingService {
 	private final ConcurrentMap<String, SessionSubscriptions> sessions =
 		new ConcurrentHashMap<>();
 
+	@Autowired
 	public ViewerSessionTrackingService(ViewerSessionStore sessionStore) {
 		this(sessionStore, Clock.systemUTC());
 	}
