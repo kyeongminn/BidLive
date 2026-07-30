@@ -99,8 +99,12 @@ export interface AuctionRoomPage extends CursorPage<AuctionRoomSummary> {
    * 응답 생성 시점의 **서버** 시각 (명세 2026-07-29 개정으로 추가).
    * 목록 카드의 카운트다운을 단말 시계가 아니라 이 값 기준으로 계산한다 — AGENTS.md 규칙 5.
    * 홈·목록에는 TIME_SYNC 소켓 채널이 없어서 **여기가 유일한 서버 시각 출처**다.
+   *
+   * ⚠️ `counts`와 같은 이유로 **선택**이다. 명세는 항상 준다고 하지만 배포 시점이 엇갈리면
+   * 없는 응답이 올 수 있고, 그때 실패 모드가 `counts`보다 나쁘다 — 모든 카드의 남은 시간이
+   * `--:--`가 된다. 타입을 필수로 두면 `offsetFrom`의 undefined 처리가 죽은 코드처럼 보인다.
    */
-  serverTime: IsoDateTime
+  serverTime?: IsoDateTime
   counts?: AuctionRoomCounts
 }
 

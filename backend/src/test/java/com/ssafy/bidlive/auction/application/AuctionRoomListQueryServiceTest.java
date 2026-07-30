@@ -59,14 +59,35 @@ class AuctionRoomListQueryServiceTest {
 				.isEqualTo(AuctionRoomListErrorCode.INVALID_CURSOR));
 	}
 
+	/**
+	 * 정렬 기준이 상태마다 다르므로 커서를 다른 탭에 쓰면 `LIVE`의 `ends_at` 값이 `ENDED`의
+	 * `ended_at` 내림차순 비교에 들어가 **방이 조용히 누락된다.** 400으로 끊는 게 유일한 안전장치다.
+	 */
 	@Test
 	void rejectsCursorIssuedUnderADifferentStatusFilter() {
-		String liveCursor = new AuctionRoomListCursor("2026-07-21T11:15:00Z", 100L).encode();
+		String liveCursor =
+			new AuctionRoomListCursor(AuctionStatus.LIVE, "2026-07-21T11:15:00Z", 100L).encode();
 
+		assertThatThrownBy(() -> service.getRooms("ENDED", null, null, liveCursor, null))
+			.isInstanceOf(AuctionRoomListException.class)
+			.satisfies(exception -> assertThat(errorCodeOf(exception))
+				.isEqualTo(AuctionRoomListErrorCode.INVALID_CURSOR));
+		assertThatThrownBy(() -> service.getRooms("WAITING", null, null, liveCursor, null))
+			.isInstanceOf(AuctionRoomListException.class)
+			.satisfies(exception -> assertThat(errorCodeOf(exception))
+				.isEqualTo(AuctionRoomListErrorCode.INVALID_CURSOR));
 		assertThatThrownBy(() -> service.getRooms(null, null, null, liveCursor, null))
 			.isInstanceOf(AuctionRoomListException.class)
 			.satisfies(exception -> assertThat(errorCodeOf(exception))
 				.isEqualTo(AuctionRoomListErrorCode.INVALID_CURSOR));
+	}
+
+	@Test
+	void acceptsCursorIssuedUnderTheSameStatusFilter() {
+		String liveCursor =
+			new AuctionRoomListCursor(AuctionStatus.LIVE, "2026-07-21T11:15:00Z", 100L).encode();
+
+		assertThat(service.getRooms("LIVE", null, null, liveCursor, null).items()).isEmpty();
 	}
 
 	@Test

@@ -35,6 +35,15 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 	/** `auction_room.status`에는 DB 제약이 없어 공개 목록에 쓰는 3개 상태만 받는다. */
 	private static final String PUBLIC_STATUSES = "ar.status IN ('WAITING', 'LIVE', 'ENDED')";
 
+	/**
+	 * 검열로 차단된 상품은 공개 목록에서 제외한다.
+	 *
+	 * <p>`PASSED`만 통과시키지 **않는다** — 등록 직후 상태가 `PENDING`이라 그렇게 하면 검수 전
+	 * 방이 목록에서 통째로 사라진다. `FLAGGED`는 AI 미확정이라 오탐인 정상 방을 지우지 않는다.
+	 * 차단이 확정된 `BLOCKED`만 뺀다.
+	 */
+	private static final String NOT_BLOCKED_PRODUCT = "p.moderation_status <> 'BLOCKED'";
+
 	private static final String SELECT_ROOMS = """
 		SELECT
 			ar.auction_room_id,
@@ -43,6 +52,7 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 				SELECT thumbnail.image_url
 				FROM product_image thumbnail
 				WHERE thumbnail.product_id = p.product_id
+					AND thumbnail.moderation_status <> 'BLOCKED'
 				ORDER BY thumbnail.is_thumbnail DESC, thumbnail.sort_order ASC
 				LIMIT 1
 			),
@@ -103,6 +113,7 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 		Map<String, Object> parameters = new LinkedHashMap<>();
 		List<String> conditions = new ArrayList<>();
 		conditions.add(PUBLIC_STATUSES);
+		conditions.add(NOT_BLOCKED_PRODUCT);
 		addScopeConditions(criteria, conditions, parameters);
 		if (criteria.status() != null) {
 			conditions.add("ar.status = :status");
@@ -140,6 +151,7 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 		Map<String, Object> parameters = new LinkedHashMap<>();
 		List<String> conditions = new ArrayList<>();
 		conditions.add(PUBLIC_STATUSES);
+		conditions.add(NOT_BLOCKED_PRODUCT);
 		addScopeConditions(criteria, conditions, parameters);
 
 		Query query = entityManager.createNativeQuery(COUNT_BY_STATUS + where(conditions));
@@ -225,19 +237,22 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 	 * 상태별 정렬 정책이다 — `LIVE`는 마감 임박순, `WAITING`은 시작 예정순, `ENDED`는 종료 최신순.
 	 * 정렬 기준 시각이 없는 방은 `infinity` 센티넬로 항상 뒤로 밀어 커서 비교에서도 순서가 유지된다.
 	 */
-	private record SortPlan(String sortColumn, boolean ascending, String nullSentinel) {
-
-		private static final SortPlan BY_ID_DESC = new SortPlan(null, false, null);
+	private record SortPlan(
+		AuctionStatus status,
+		String sortColumn,
+		boolean ascending,
+		String nullSentinel
+	) {
 
 		static SortPlan of(AuctionStatus status) {
 			if (status == null) {
 				// 명세가 상태 필터 없는 목록의 정렬을 정하지 않았다 — 커서가 흔들리지 않는 ID 역순으로 둔다
-				return BY_ID_DESC;
+				return new SortPlan(null, null, false, null);
 			}
 			return switch (status) {
-				case LIVE -> new SortPlan("ar.ends_at", true, "infinity");
-				case WAITING -> new SortPlan("ar.scheduled_at", true, "infinity");
-				case ENDED -> new SortPlan("ar.ended_at", false, "-infinity");
+				case LIVE -> new SortPlan(status, "ar.ends_at", true, "infinity");
+				case WAITING -> new SortPlan(status, "ar.scheduled_at", true, "infinity");
+				case ENDED -> new SortPlan(status, "ar.ended_at", false, "-infinity");
 			};
 		}
 
@@ -261,10 +276,11 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 
 		AuctionRoomListCursor cursorOf(AuctionRoomRow row) {
 			if (sortColumn == null) {
-				return new AuctionRoomListCursor(null, row.auctionId());
+				return new AuctionRoomListCursor(null, null, row.auctionId());
 			}
 			Instant sortedAt = sortedAt(row);
 			return new AuctionRoomListCursor(
+				status,
 				sortedAt == null ? nullSentinel : sortedAt.toString(),
 				row.auctionId()
 			);

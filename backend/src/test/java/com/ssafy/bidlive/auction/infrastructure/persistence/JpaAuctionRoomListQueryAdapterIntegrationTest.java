@@ -264,6 +264,60 @@ class JpaAuctionRoomListQueryAdapterIntegrationTest {
 		assertThat(slice.rows()).isEmpty();
 	}
 
+	/**
+	 * 검열로 차단된 상품이 공개 목록에 뜨면 시연장에서 부적절 이미지가 그대로 보인다.
+	 * `PENDING`(등록 직후)·`FLAGGED`(AI 미확정)는 남기고 `BLOCKED`만 뺀다.
+	 */
+	@Test
+	void excludesBlockedProductsFromListAndCounts() {
+		execute("""
+			INSERT INTO product (
+				product_id, seller_member_id, category_id, title, description, moderation_status
+			)
+			VALUES
+				(9007, 9001, 9001, '테스트경매 차단됨', '설명', 'BLOCKED'),
+				(9008, 9001, 9001, '테스트경매 검토중', '설명', 'FLAGGED')
+			""");
+		execute("""
+			INSERT INTO auction_room (
+				auction_room_id, product_id, reserve_price, duration_minutes,
+				start_type, scheduled_at, started_at, ends_at, ended_at, status
+			)
+			VALUES
+				(9007, 9007, 50000, 15, 'IMMEDIATE', NULL,
+					'2026-07-21T10:55:00Z', '2026-07-21T11:20:00Z', NULL, 'LIVE'),
+				(9008, 9008, 50000, 15, 'IMMEDIATE', NULL,
+					'2026-07-21T10:55:00Z', '2026-07-21T11:25:00Z', NULL, 'LIVE')
+			""");
+		entityManager.flush();
+
+		List<AuctionRoomRow> rows = adapter.findRooms(criteria(AuctionStatus.LIVE, null, 8)).rows();
+
+		assertThat(rows).extracting(AuctionRoomRow::auctionId)
+			.contains(9008L)
+			.doesNotContain(9007L);
+		// 목록에서 뺐으면 탭 숫자도 같이 빠져야 한다 — 안 맞으면 카드 개수와 어긋난다
+		assertThat(adapter.countByStatus(criteria(AuctionStatus.LIVE, null, 8)).live())
+			.isEqualTo(3L);
+	}
+
+	@Test
+	void excludesBlockedImageFromThumbnailSelection() {
+		// 대표 이미지가 차단되면 그 장을 고르지 말고 남은 장으로 내려가야 한다
+		execute("""
+			UPDATE product_image SET moderation_status = 'BLOCKED' WHERE product_image_id = 9002
+			""");
+		entityManager.flush();
+
+		List<AuctionRoomRow> rows = adapter.findRooms(criteria(AuctionStatus.LIVE, null, 8)).rows();
+
+		assertThat(rows.stream()
+			.filter(row -> row.auctionId() == 9001L)
+			.findFirst()
+			.orElseThrow()
+			.thumbnailUrl()).isEqualTo("https://cdn.example.com/9001-first.png");
+	}
+
 	@Test
 	void reportsCategoryExistence() {
 		assertThat(adapter.existsCategory(9001L)).isTrue();

@@ -96,7 +96,8 @@ public class AuctionRoomListQueryService {
 
 	/**
 	 * 커서는 정렬 기준이 상태별로 다르므로 발급 당시의 상태 필터와 같은 조건에서만 쓸 수 있다.
-	 * 탭을 바꾸면서 이전 커서를 그대로 보내면 정렬 키가 맞지 않아 페이지가 조용히 어긋난다.
+	 * 탭을 바꾸면서 이전 커서를 그대로 보내면 정렬 키가 맞지 않아 페이지가 조용히 어긋난다 —
+	 * `LIVE`의 `ends_at` 값이 `ENDED`의 `ended_at` 내림차순 비교에 쓰이면 방이 그냥 누락된다.
 	 */
 	private static void verifyCursorMatchesStatus(
 		AuctionStatus status,
@@ -105,7 +106,7 @@ public class AuctionRoomListQueryService {
 		if (cursor == null) {
 			return;
 		}
-		if ((status == null) != (cursor.sortValue() == null)) {
+		if (cursor.status() != status) {
 			throw new AuctionRoomListException(AuctionRoomListErrorCode.INVALID_CURSOR);
 		}
 	}

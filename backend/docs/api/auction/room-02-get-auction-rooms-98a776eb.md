@@ -168,9 +168,16 @@ GET /api/v1/auction-rooms?status=LIVE&categoryId=12&keyword=키보드&cursor={cu
 
 ## 구현 메모 (2026-07-30, S15P11A704-457)
 
-- 커서는 `(정렬 값, auctionId)` 쌍을 base64url로 감싼 불투명 문자열이다. 정렬 기준 시각이 없는 방은
+- 커서는 `(status, 정렬 값, auctionId)`를 base64url로 감싼 불투명 문자열이다. 정렬 기준 시각이 없는 방은
   `infinity`·`-infinity` 센티넬을 담아 항상 뒤로 밀린다. **정렬 기준이 상태별로 다르므로 커서는 발급
   당시와 같은 `status` 조건에서만 유효하고**, 어긋나면 `INVALID_CURSOR`다.
+  `status`를 커서에 담는 이유가 이것이다 — 담지 않으면 `LIVE`에서 받은 커서를 `ENDED`로 보냈을 때
+  `ends_at` 값이 `ended_at` 내림차순 비교에 쓰여 **방이 조용히 누락된다**(MR !181 리뷰에서 발견).
+- **검열 차단 상품은 목록과 집계에서 제외한다** (`product.moderation_status <> 'BLOCKED'`).
+  `PASSED`만 통과시키지 않는 이유는 등록 직후가 `PENDING`이라 그러면 검수 전 방이 통째로 사라지기
+  때문이고, `FLAGGED`는 AI 미확정이라 오탐인 정상 방을 지우지 않는다. 썸네일 선택에서도 차단된
+  이미지(`product_image.moderation_status`)는 건너뛴다. `frontend/docs/04` §6.5가 미해결로 남겨 둔
+  질문의 답이다.
 - `title`은 `auction_room`에 제목 컬럼이 없어 `product.title`을 반환한다. 명세 예시는 방 제목
   (`키크론 Q1 Pro 경매`)과 상품명(`키크론 Q1 Pro`)을 다르게 적었지만 스키마에는 하나뿐이다.
 - `keyword`는 상품명(`product.title`) ILIKE 검색이며 `%`·`_`는 리터럴로 이스케이프한다.
