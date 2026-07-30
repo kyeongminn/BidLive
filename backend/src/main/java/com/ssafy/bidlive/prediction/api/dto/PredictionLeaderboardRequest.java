@@ -16,4 +16,11 @@ public record PredictionLeaderboardRequest(
 	Integer size,
 	String cursor
 ) {
+	private static final int DEFAULT_SIZE = 10;
+
+	public PredictionLeaderboardRequest {
+		if (size == null) {
+			size = DEFAULT_SIZE;
+		}
+	}
 }

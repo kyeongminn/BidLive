@@ -48,7 +48,7 @@ Authorization: Bearer {accessToken}
 <tr>
 <td>`size`</td>
 <td>선택</td>
-<td>기본 20, 최대 100</td>
+<td>기본 10, 최대 100</td>
 </tr>
 <tr>
 <td>`cursor`</td>
@@ -131,4 +131,3 @@ Authorization: Bearer {accessToken}
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [일일 낙찰가 예측 리더보드 조회 원본](https://app.notion.com/0fc776ebfd68824a851a014f870dfe96)
-

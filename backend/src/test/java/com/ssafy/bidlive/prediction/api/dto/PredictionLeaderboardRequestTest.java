@@ -49,11 +49,13 @@ class PredictionLeaderboardRequestTest {
 	}
 
 	@Test
-	void acceptsOmittedOptionalConditions() {
+	void appliesDefaultPageSizeWhenOptionalConditionsAreOmitted() {
 		PredictionLeaderboardRequest request =
 			new PredictionLeaderboardRequest(null, null, null);
 
 		assertThat(validator.validate(request)).isEmpty();
+		assertThat(request.size()).isEqualTo(10);
+		assertThat(request.cursor()).isNull();
 	}
 
 	@Test
