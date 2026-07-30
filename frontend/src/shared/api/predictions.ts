@@ -107,21 +107,11 @@ export async function submitPrediction(
 /**
  * PRED-02 오차 밴드별 결과 분포. **경매 종료 + 예측 정산 완료 후에만** 열린다.
  * 진행 중 호출은 409 `PREDICTION_RESULT_NOT_AVAILABLE`이며, 라이브 화면에서 부르면 안 된다.
+ *
+ * 목 분기는 없다 (S15P11A704-520) — 서버에 `PredictionResultController`가 붙었다.
+ * 목 모드의 데모 밴드는 `features/result/resultSource.ts` 한 곳에만 있다.
  */
 export async function getPredictionResults(auctionId: Id): Promise<PredictionResultsResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    return {
-      auctionId,
-      settlementStatus: 'COMPLETED',
-      bands: [
-        { band: 'WITHIN_1', participantCount: 2, multiplier: 5, totalPayoutAmount: 2_500 },
-        { band: 'WITHIN_3', participantCount: 5, multiplier: 3, totalPayoutAmount: 4_200 },
-        { band: 'WITHIN_5', participantCount: 3, multiplier: 1, totalPayoutAmount: 900 },
-        { band: 'MISS', participantCount: 8, multiplier: 0, totalPayoutAmount: 0 },
-      ],
-    }
-  }
   const { data } = await http.get<PredictionResultsResponse>(
     `${AUCTIONS_PATH}/${auctionId}/prediction-results`,
   )
