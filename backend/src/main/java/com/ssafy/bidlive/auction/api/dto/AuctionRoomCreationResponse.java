@@ -3,14 +3,14 @@ package com.ssafy.bidlive.auction.api.dto;
 import java.time.OffsetDateTime;
 
 import com.ssafy.bidlive.auction.application.AuctionRoomCreationResult;
-import com.ssafy.bidlive.auction.domain.AuctionRoomStatus;
 import com.ssafy.bidlive.auction.domain.AuctionStartType;
+import com.ssafy.bidlive.auction.domain.AuctionStatus;
 
 public record AuctionRoomCreationResponse(
 	Long auctionId,
 	Long productId,
 	Long sellerId,
-	AuctionRoomStatus status,
+	AuctionStatus status,
 	long reservePrice,
 	int durationMinutes,
 	AuctionStartType startType,

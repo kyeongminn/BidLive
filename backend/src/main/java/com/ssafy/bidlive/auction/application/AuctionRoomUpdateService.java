@@ -3,6 +3,7 @@ package com.ssafy.bidlive.auction.application;
 import java.time.Clock;
 import java.time.Instant;
 
+import com.ssafy.bidlive.auction.domain.AuctionRoomVisibility;
 import com.ssafy.bidlive.auction.domain.AuctionRoomUpdateErrorCode;
 import com.ssafy.bidlive.auction.domain.AuctionStartType;
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
@@ -20,9 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class AuctionRoomUpdateService {
-
-	/** 상세 조회(`AuctionRoomDetailQueryService`)와 같은 값을 쓴다 */
-	private static final String PUBLIC_VISIBILITY = "PUBLIC";
 
 	private final AuctionRoomUpdatePersistence updatePersistence;
 	private final ProductUpdateService productUpdateService;
@@ -70,7 +68,7 @@ public class AuctionRoomUpdateService {
 		// 비공개 방을 남이 건드리면 403이 아니라 404다 (S15P11A704-482) — 상세·목록이 비공개 방을
 		// "없는 것"으로 다루는데 여기서만 403을 주면 그 방의 존재가 드러난다.
 		// 수정 자체를 막는 조건은 아니다: 판매자 본인은 자기 비공개 방을 고칠 수 있다.
-		if (!seller && !PUBLIC_VISIBILITY.equals(target.visibility())) {
+		if (!seller && !AuctionRoomVisibility.isPublic(target.visibility())) {
 			throw new AuctionRoomUpdateException(AuctionRoomUpdateErrorCode.AUCTION_NOT_FOUND);
 		}
 		if (!seller) {

@@ -14,8 +14,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
-import com.ssafy.bidlive.auction.domain.AuctionRoomStatus;
 import com.ssafy.bidlive.auction.domain.AuctionStartType;
+import com.ssafy.bidlive.auction.domain.AuctionStatus;
 import com.ssafy.bidlive.member.application.MemberPersistence;
 import com.ssafy.bidlive.member.domain.Member;
 import com.ssafy.bidlive.product.application.ProductRegistrationCommand;
@@ -68,7 +68,7 @@ class AuctionRoomCreationServiceTest {
 			15,
 			AuctionStartType.SCHEDULED,
 			java.time.OffsetDateTime.parse("2026-07-29T19:00:00+09:00"),
-			AuctionRoomStatus.WAITING,
+			AuctionStatus.WAITING,
 			java.time.OffsetDateTime.parse("2026-07-29T09:00:00Z")
 		)).thenReturn(100L);
 
@@ -76,7 +76,7 @@ class AuctionRoomCreationServiceTest {
 
 		assertThat(result.auctionId()).isEqualTo(100L);
 		assertThat(result.productId()).isEqualTo(501L);
-		assertThat(result.status()).isEqualTo(AuctionRoomStatus.WAITING);
+		assertThat(result.status()).isEqualTo(AuctionStatus.WAITING);
 		assertThat(result.startType()).isEqualTo(AuctionStartType.SCHEDULED);
 	}
 

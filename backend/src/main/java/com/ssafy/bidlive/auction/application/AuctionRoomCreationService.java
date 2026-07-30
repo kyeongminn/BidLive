@@ -10,8 +10,8 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 
-import com.ssafy.bidlive.auction.domain.AuctionRoomStatus;
 import com.ssafy.bidlive.auction.domain.AuctionStartType;
+import com.ssafy.bidlive.auction.domain.AuctionStatus;
 import com.ssafy.bidlive.member.application.MemberPersistence;
 import com.ssafy.bidlive.member.domain.MemberStatus;
 import com.ssafy.bidlive.product.application.ProductRegistrationCommand;
@@ -77,7 +77,7 @@ public class AuctionRoomCreationService {
 		}
 
 		OffsetDateTime createdAt = OffsetDateTime.now(clock);
-		AuctionRoomStatus status = AuctionRoomStatus.WAITING;
+		AuctionStatus status = AuctionStatus.WAITING;
 		Long auctionId = persistence.save(
 			product.productId(),
 			auction.reservePrice(),
