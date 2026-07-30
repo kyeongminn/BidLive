@@ -5,6 +5,10 @@
 //   { "code": "BID_BELOW_RESERVE_PRICE", "message": "..." }
 //   { "error": { "code": "BID_BELOW_RESERVE_PRICE", ... } }
 // 확정되면 이 함수 하나만 고치면 된다 (호출부는 코드 문자열만 본다).
+//
+// **axios를 직접 import하지 않는다** — AGENTS.md 규칙 8이 HTTP 호출을 `shared/api/http.ts`로
+// 제한하고, 여기서는 던져진 값의 모양만 좁히면 충분하다. `isAxiosError` 대신 계약 레이어의
+// `isApiError`를 쓰는 것도 같은 이유다(그쪽이 axios 의존을 이미 흡수하고 있다).
 
 import { API_ERROR_CODE, isApiError } from '@/shared/api/errors'
 
