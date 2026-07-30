@@ -45,6 +45,11 @@ public class JpaPointLedgerQueryPersistenceAdapter
 					WHEN trade.deal_id IS NOT NULL THEN 'DEAL'
 					WHEN trade.point_charge_id IS NOT NULL
 						OR trade.transaction_type = 'CHARGE'
+						OR (
+							trade.transaction_type = 'REFUND'
+							AND trade.deal_id IS NULL
+							AND participant.auction_room_id IS NULL
+						)
 						THEN 'PAYMENT'
 					WHEN trade.transaction_type IN ('HOLD', 'RELEASE')
 						THEN 'BID'
