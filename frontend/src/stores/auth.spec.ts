@@ -6,6 +6,7 @@ import * as authApi from '@/shared/api/auth'
 import * as httpApi from '@/shared/api/http'
 import * as membersApi from '@/shared/api/members'
 import * as termsApi from '@/shared/api/terms'
+import { resetWalletServer, walletHttpStub } from '@/mocks/walletServer'
 import * as mockApi from '@/shared/api/mock'
 import { getAccessToken, reportAuthFailure, setAccessToken } from '@/shared/api/authToken'
 import { API_ERROR_CODE, ApiError } from '@/shared/api/errors'
@@ -51,10 +52,13 @@ function terms(): termsApi.TermsItem[] {
   ]
 }
 
-/** 세션을 세우는 경로가 전부 거치는 두 호출. 스텁이 없으면 실 서버로 나간다 */
+/** 세션을 세우는 경로가 전부 거치는 호출들. 스텁이 없으면 실 서버로 나간다 */
 function stubSessionApis() {
   vi.spyOn(termsApi, 'getTerms').mockResolvedValue(terms())
   vi.spyOn(authApi, 'logout').mockResolvedValue(undefined)
+  // `establishSession`이 지갑 범위를 비우고 화면이 다시 받는다 — 지갑도 이제 실 API다(504)
+  resetWalletServer()
+  vi.spyOn(httpApi.http, 'get').mockImplementation(walletHttpStub as never)
 }
 
 function member(over: Partial<AuthMemberSummary> = {}): AuthMemberSummary {

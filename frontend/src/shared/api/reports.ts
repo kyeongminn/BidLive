@@ -10,7 +10,6 @@
 // 명세가 「신고 대상 거래 ID」를 「신고 대상 경매 ID」로 바꿨다.
 
 import { http } from '@/shared/api/http'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
 export const REPORTS_PATH = {
@@ -49,10 +48,6 @@ export async function reportAuction(
   auctionId: Id,
   body: AuctionReportRequest,
 ): Promise<AuctionReportResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    return { reportId: 1, status: 'RECEIVED', receivedAt: new Date().toISOString() }
-  }
   const { data } = await http.post<AuctionReportResponse>(
     REPORTS_PATH.auctionReports(auctionId),
     body,

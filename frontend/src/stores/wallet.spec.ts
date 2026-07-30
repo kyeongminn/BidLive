@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useWalletStore } from './wallet'
 import * as walletApi from '@/shared/api/wallets'
+import { http } from '@/shared/api/http'
+import { resetWalletServer, walletHttpStub } from '@/mocks/walletServer'
 
 // 지갑은 **돈이 보이는 화면**이라 틀려도 렌더는 멀쩡하다. 특히 셋이 조용히 깨진다:
 //   ① 충전·출금 후 잔액을 서버 응답이 아니라 낙관 계산으로 두면 서버와 어긋난다
@@ -12,17 +14,12 @@ describe('useWalletStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
-    // PNT-01 충전만 실 API로 붙었다(S15P11A704-504). 조회·원장은 아직 목이라
-    // 여기만 스텁한다 — 안 하면 스토어 판정이 아니라 네트워크 오류를 검사하게 된다.
-    vi.spyOn(walletApi, 'chargeTradePoint').mockResolvedValue({
-      walletType: 'TRADE',
-      chargedAmount: 10_000,
-      balance: 110_000,
-      heldAmount: 0,
-      availableAmount: 110_000,
-      ledgerId: 1,
-      chargedAt: '2026-07-30T00:00:00+09:00',
-    })
+    // 지갑 조회(494)·원장(495)·환불(497)이 실 API가 됐다(S15P11A704-504).
+    // **API 함수가 아니라 http를 스텁한다** — 아래 테스트들이 `getMyWallets`·`getPointLedgers`
+    // 호출 횟수를 직접 세기 때문에, 미리 스파이해 두면 그 카운트가 오염된다.
+    resetWalletServer()
+    vi.spyOn(http, 'get').mockImplementation(walletHttpStub as never)
+    vi.spyOn(http, 'post').mockImplementation(walletHttpStub as never)
   })
 
   describe('loadWallet', () => {
