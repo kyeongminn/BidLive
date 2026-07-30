@@ -67,7 +67,15 @@ public class SecurityConfig {
 					HttpMethod.POST,
 					"/api/v1/product-images"
 				).authenticated()
+				.requestMatchers(
+					HttpMethod.POST,
+					"/api/v1/auction-rooms"
+				).authenticated()
 				.requestMatchers(HttpMethod.POST, "/api/v1/auctions/*/bids").authenticated()
+				.requestMatchers(
+					HttpMethod.POST,
+					"/api/v1/auctions/*/predictions"
+				).authenticated()
 				.requestMatchers(
 					HttpMethod.POST,
 					"/api/v1/rooms/*/live/publisher",
@@ -90,10 +98,12 @@ public class SecurityConfig {
 					"/api/v1/members/me/terms-agreements",
 					"/api/v1/members/me",
 					"/api/v1/product-images",
-					"/api/v1/auctions/*/bids",
+					"/api/v1/auction-rooms",
 					// 경매방 삭제(ROOM-04 DELETE)·수정(ROOM-04 PATCH). 빠뜨리면 CsrfFilter가
 					// 인증 판정 **전에** 403으로 끊어, 명세의 401 UNAUTHORIZED가 나가지 않는다.
 					"/api/v1/auction-rooms/*",
+					"/api/v1/auctions/*/bids",
+					"/api/v1/auctions/*/predictions",
 					"/api/v1/rooms/*/live/publisher",
 					"/api/v1/rooms/*/live/subscriber",
 					"/api/v1/rooms/*/live/end",

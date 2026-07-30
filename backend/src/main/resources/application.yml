@@ -90,6 +90,8 @@ aws:
     region: "${AWS_S3_REGION:ap-northeast-2}"
     # S3 호환 저장소를 쓸 때만 지정한다. 비어 있으면 AWS 기본 엔드포인트를 사용한다.
     endpoint: "${AWS_S3_ENDPOINT:}"
+    # 컨테이너 내부 endpoint와 브라우저가 접근할 공개 주소가 다를 때 지정한다.
+    public-base-url: "${AWS_S3_PUBLIC_BASE_URL:}"
 
 app:
   oauth2:

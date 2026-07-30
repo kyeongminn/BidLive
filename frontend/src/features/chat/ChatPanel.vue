@@ -7,7 +7,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
-import { isMockApi } from '@/shared/api/mock'
+import { useMockDemoFlag } from '@/shared/lib/useMockDemoFlag'
 import { dispatchChatTopic } from '@/features/live/socket/handlers'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
 import LockNote from '@/shared/ui/LockNote.vue'
@@ -427,11 +427,8 @@ function onEnterKey(e: KeyboardEvent) {
 // WaitingRoomView는 `phase === 'waiting'`에서만, LiveView의 `?reveal=`은 이미 쿼리 옵트인이다.
 // 검증할 때만 쿼리를 붙이면 "시연 전에 가려야 한다"를 기억할 필요가 없어진다 — 잊었을 때의 비용이
 // 한쪽으로만 쏠려 있다.
-const showDemo = computed(() => {
-  if (!isMockApi()) return false
-  const flag = route.query.chatdemo
-  return flag !== undefined && flag !== '0' // `?chatdemo` · `?chatdemo=1` 모두 허용
-})
+// 쿼리 파싱은 LiveStage의 ?audiodemo와 같아 shared/lib으로 뽑았다(!184 리뷰 1).
+const showDemo = useMockDemoFlag('chatdemo')
 
 function demoModerationWarning() {
   // 긴 문구로 세운다 — 428의 다중 라인 렌더와 닫기 버튼도 같이 확인된다.

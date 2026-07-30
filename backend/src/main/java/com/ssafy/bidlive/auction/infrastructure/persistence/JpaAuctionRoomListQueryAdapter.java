@@ -34,6 +34,8 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 
 	/** `auction_room.status`에는 DB 제약이 없어 공개 목록에 쓰는 3개 상태만 받는다. */
 	private static final String PUBLIC_STATUSES = "ar.status IN ('WAITING', 'LIVE', 'ENDED')";
+	private static final String PUBLIC_ROOM =
+		"ar.visibility = 'PUBLIC' AND ar.deleted_at IS NULL";
 
 	/**
 	 * 검열로 차단된 상품은 공개 목록에서 제외한다.
@@ -43,9 +45,6 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 	 * 차단이 확정된 `BLOCKED`만 뺀다.
 	 */
 	private static final String NOT_BLOCKED_PRODUCT = "p.moderation_status <> 'BLOCKED'";
-
-	/** 논리 삭제된 방(ROOM-04)은 공개 목록과 집계에서 모두 빠진다. */
-	private static final String NOT_DELETED = "ar.deleted_at IS NULL";
 
 	private static final String SELECT_ROOMS = """
 		SELECT
@@ -116,7 +115,7 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 		Map<String, Object> parameters = new LinkedHashMap<>();
 		List<String> conditions = new ArrayList<>();
 		conditions.add(PUBLIC_STATUSES);
-		conditions.add(NOT_DELETED);
+		conditions.add(PUBLIC_ROOM);
 		conditions.add(NOT_BLOCKED_PRODUCT);
 		addScopeConditions(criteria, conditions, parameters);
 		if (criteria.status() != null) {
@@ -155,7 +154,7 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 		Map<String, Object> parameters = new LinkedHashMap<>();
 		List<String> conditions = new ArrayList<>();
 		conditions.add(PUBLIC_STATUSES);
-		conditions.add(NOT_DELETED);
+		conditions.add(PUBLIC_ROOM);
 		conditions.add(NOT_BLOCKED_PRODUCT);
 		addScopeConditions(criteria, conditions, parameters);
 

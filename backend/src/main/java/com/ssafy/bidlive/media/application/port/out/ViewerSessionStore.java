@@ -8,4 +8,6 @@ public interface ViewerSessionStore {
 	void record(long auctionId, String stompSessionId, Instant lastSeenAt);
 
 	void remove(long auctionId, String stompSessionId);
+
+	long count(long auctionId);
 }

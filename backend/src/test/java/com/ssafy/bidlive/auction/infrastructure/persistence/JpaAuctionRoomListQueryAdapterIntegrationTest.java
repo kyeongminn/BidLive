@@ -302,6 +302,30 @@ class JpaAuctionRoomListQueryAdapterIntegrationTest {
 	}
 
 	@Test
+	void excludesPrivateAndDeletedRoomsFromListAndCounts() {
+		execute("""
+			UPDATE auction_room
+			SET visibility = 'PRIVATE'
+			WHERE auction_room_id = 9001
+			""");
+		execute("""
+			UPDATE auction_room
+			SET deleted_at = '2026-07-21T11:00:00Z'
+			WHERE auction_room_id = 9002
+			""");
+		entityManager.flush();
+
+		List<AuctionRoomRow> rows =
+			adapter.findRooms(criteria(AuctionStatus.LIVE, null, 8)).rows();
+		AuctionRoomStatusCounts counts =
+			adapter.countByStatus(criteria(AuctionStatus.LIVE, null, 8));
+
+		assertThat(rows).isEmpty();
+		assertThat(counts.live()).isZero();
+		assertThat(counts.waiting()).isEqualTo(2L);
+	}
+
+	@Test
 	void excludesBlockedImageFromThumbnailSelection() {
 		// 대표 이미지가 차단되면 그 장을 고르지 말고 남은 장으로 내려가야 한다
 		execute("""
