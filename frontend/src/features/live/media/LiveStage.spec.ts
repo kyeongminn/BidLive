@@ -137,7 +137,8 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     expect(video.muted).toBe(false) // 421의 「음소거로 시작」을 뒤집었다
     expect(mediaPlay).toHaveBeenCalledOnce() // 소리 켠 채 한 번에 성공
     // 421은 「소리 켜기」를 글자로 노출했다 — 기본이 소리 켬이 되어 그 근거가 사라졌다
-    expect(wrapper.get('button[aria-label="음소거"]').text()).toBe('')
+    expect(wrapper.get('button[data-mute]').text()).toBe('')
+    expect(wrapper.get('button[data-mute]').attributes('aria-label')).toBe('음소거')
   })
 
   it('자동재생이 거부되면 음소거로 낮춰 재시도한다 — connecting에 갇히지 않는다 (476)', async () => {
@@ -152,11 +153,13 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     const video = wrapper.find('video').element as HTMLVideoElement
     expect(mediaPlay).toHaveBeenCalledTimes(2) // 소리 켬 → 거부 → 음소거로 재시도
     expect(video.muted).toBe(true)
-    // 폴백된 사실이 화면에 보여야 한다 — 사선 아이콘(라벨은 「소리 켜기」)
-    expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(true)
+    // 폴백된 사실이 화면에 보여야 한다 — 사선 아이콘 + 복구 방법을 적은 라벨(477)
+    const mute = wrapper.get('button[data-mute]')
+    expect(mute.attributes('aria-label')).toContain('슬라이더로 소리를 켜세요')
+    expect(mute.attributes('disabled')).toBeDefined() // 눌러도 안 켜지므로 죽은 버튼을 남기지 않는다
   })
 
-  it('폴백 뒤 「소리 켜기」로 음소거를 푼다 — 그 클릭이 제스처가 된다', async () => {
+  it('폴백 뒤 슬라이더를 움직이면 소리가 켜진다 — 그 조작이 제스처가 된다 (477)', async () => {
     mediaPlay.mockRejectedValueOnce(notAllowed())
     h.isMock.value = false
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
@@ -168,9 +171,12 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
     const video = wrapper.find('video').element as HTMLVideoElement
     expect(video.muted).toBe(true) // 정책에 막혀 폴백된 상태
 
-    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
+    // 스피커는 음소거 전용이라 되돌리는 문이 슬라이더뿐이다(477)
+    await wrapper.get('[aria-label="음량"]').setValue('40')
+
     expect(video.muted).toBe(false) // 사용자 제스처로 오디오 켜짐
-    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false) // 라벨이 「음소거」로 바뀐다
+    expect(video.volume).toBeCloseTo(0.4)
+    expect(wrapper.get('button[data-mute]').attributes('aria-label')).toBe('음소거') // 스피커 모양으로 복귀
   })
 
   it('이미 송출 중인 방 입장(connect resolve 전 streamCreated)에서 no-publisher로 덮이지 않는다 (리뷰 1)', async () => {
@@ -206,7 +212,7 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
 })
 
 describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423)', () => {
-  it('음소거를 켜고 다시 끌 수 있다 — 421은 한 방향이라 되돌릴 수 없었다', async () => {
+  it('스피커는 음소거 전용이고, 되돌리는 것은 슬라이더다 (S15P11A704-477)', async () => {
     h.isMock.value = false
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
@@ -217,14 +223,14 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     const video = wrapper.find('video').element as HTMLVideoElement
     expect(video.muted).toBe(false) // 476: 기본은 소리 켬
 
-    await wrapper.get('[aria-label="음소거"]').trigger('click')
+    await wrapper.get('button[data-mute]').trigger('click')
     expect(video.muted).toBe(true)
-    // 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다 — 양방향이 남는다
-    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+    // 눌러서 다시 켜지지 않는다 — 그래서 disabled로 두고 라벨에 복구 방법을 적는다(477)
+    expect(wrapper.get('button[data-mute]').attributes('disabled')).toBeDefined()
 
-    await wrapper.get('[aria-label="소리 켜기"]').trigger('click')
+    await wrapper.get('[aria-label="음량"]').setValue('50')
     expect(video.muted).toBe(false)
-    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true)
+    expect(wrapper.get('button[data-mute]').attributes('disabled')).toBeUndefined()
   })
 
   it('전체화면 버튼이 스테이지 루트에 requestFullscreen을 요청한다', async () => {
@@ -281,7 +287,7 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
 
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false)
     // 나머지 컨트롤은 그대로 살아 있어야 한다 — 클러스터 전체가 사라지면 음소거를 못 한다
-    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true)
+    expect(wrapper.find('button[data-mute]').exists()).toBe(true)
   })
 
   it('내가 전체화면이 아니면 exitFullscreen을 부르지 않는다 — 남의 전체화면을 끄지 않는다', async () => {
@@ -319,7 +325,7 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
 
-    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(true) // 기본이 소리 켬이라 라벨은 「음소거」
+    expect(wrapper.find('button[data-mute]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true) // 플레이스홀더 확대는 가능
   })
@@ -354,7 +360,9 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
       wrapper,
       video: wrapper.find('video').element as HTMLVideoElement,
       slider: () => wrapper.get('[aria-label="음량"]'),
-      speaker: () => wrapper.get('button[aria-label="소리 켜기"], button[aria-label="음소거"]'),
+      /** 슬라이더가 지금 가리키는 값 — 화면에 보이는 바 위치다. */
+      sliderValue: () => (wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value,
+      speaker: () => wrapper.get('button[data-mute]'),
     }
   }
 
@@ -391,26 +399,28 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
 
   it('0까지 내리면 무음 표시가 된다 — muted는 false여도 소리는 안 난다', async () => {
     const { wrapper, video, slider } = await live()
-    await drag(slider(), 70) // 먼저 음소거를 풀어 둔다
-    expect(wrapper.find('button[aria-label="음소거"]').exists()).toBe(true)
+    await drag(slider(), 70)
+    expect(wrapper.get('button[data-mute]').attributes('aria-label')).toBe('음소거')
 
     await drag(slider(), 0)
 
     // 여기서 아이콘이 「소리 나는 중」으로 남으면 화면이 거짓말을 한다
-    expect(video.muted).toBe(false)
-    expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(true)
+    expect(video.muted).toBe(false) // muted 플래그는 안 켰다 — 무음 판정은 volume 0이 한다
+    expect(wrapper.get('button[data-mute]').attributes('aria-label')).toContain('음소거됨')
   })
 
-  it('0으로 내린 뒤 스피커를 누르면 직전 음량으로 돌아온다', async () => {
+  it('0으로 내린 뒤 다시 올리면 소리가 돌아온다 — 스피커는 되돌리지 않는다 (477)', async () => {
     const { video, slider, speaker } = await live()
     await drag(slider(), 70)
     await drag(slider(), 0)
 
-    await speaker().trigger('click')
+    // 무음이므로 스피커는 disabled다 — 예전엔 이 클릭이 직전 음량으로 복구했는데 그 경로를 없앴다
+    expect(speaker().attributes('disabled')).toBeDefined()
 
-    // muted만 풀면 volume이 0이라 여전히 무음이다 — 버튼이 먹은 것처럼 보인다
+    await drag(slider(), 30)
+
     expect(video.muted).toBe(false)
-    expect(video.volume).toBeCloseTo(0.7)
+    expect(video.volume).toBeCloseTo(0.3)
   })
 
   it('0으로 내린 것은 음소거 의사다 — 그때는 muted를 풀지 않는다', async () => {
@@ -427,7 +437,7 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     // 스피커만 hover 소스로 두면 포인터가 슬라이더로 넘어가는 순간 접혀 조절이 불가능하다.
     // 그래서 펼침 조건은 **둘을 함께 감싼 그룹**의 hover여야 한다.
     const { wrapper } = await live()
-    const speaker = wrapper.get('button[aria-label="음소거"]').element
+    const speaker = wrapper.get('button[data-mute]').element
     const box = wrapper.get('[aria-label="음량"]').element.parentElement as HTMLElement // 폭을 접는 span
     const group = box.parentElement as HTMLElement
 
@@ -445,6 +455,51 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     expect(hiding.every((c) => c.startsWith('[@media(hover:hover)]:'))).toBe(true)
     // 키보드로 탭이 닿는 순간 펼쳐져야 한다 — 이건 미디어 조건 없이
     expect(cls).toContain('focus-within:w-20')
+  })
+
+  // 음소거와 슬라이더 위치 동기화 (S15P11A704-477).
+  // 465가 muted와 volumePercent를 따로 둔 결과, 스피커로 음소거하면 「음량 70인데 무음」이라는
+  // 모순된 화면이 남았다. 눈에는 바로 보이지만 단정이 없으면 리팩터에서 조용히 되돌아간다.
+  describe('음소거하면 슬라이더도 0으로 (S15P11A704-477)', () => {
+    it('스피커로 음소거하면 바가 0으로 내려간다', async () => {
+      const { video, slider, speaker, sliderValue } = await live()
+      await drag(slider(), 70)
+      expect(sliderValue()).toBe('70')
+
+      await speaker().trigger('click')
+
+      expect(sliderValue()).toBe('0') // 화면의 바
+      expect(video.volume).toBe(0) // 실제 요소
+      expect(video.muted).toBe(true) // 정책이 보는 값은 따로 유지된다
+    })
+
+    it('바를 움직이면 자동으로 스피커 모양으로 돌아온다 — 누르는 버튼은 없다', async () => {
+      const { video, slider, speaker, sliderValue } = await live()
+      await drag(slider(), 70)
+      await speaker().trigger('click') // 음소거 — 바가 0으로
+      expect(sliderValue()).toBe('0')
+      expect(speaker().attributes('aria-label')).toContain('음소거됨')
+
+      await drag(slider(), 55) // 되돌리는 문은 이것뿐이다
+
+      expect(video.muted).toBe(false)
+      expect(video.volume).toBeCloseTo(0.55)
+      expect(speaker().attributes('aria-label')).toBe('음소거') // 사선 없는 스피커로 복귀
+      expect(speaker().attributes('disabled')).toBeUndefined()
+    })
+
+    it('자동재생 폴백으로 음소거된 경우도 바가 0이다 (476과의 조합)', async () => {
+      // 폴백은 정책이 막아 음소거로 시작한 상태다 — 그때도 바가 100에 남아 있으면 같은 모순이 된다.
+      mediaPlay.mockRejectedValueOnce(notAllowed())
+      h.isMock.value = false
+      const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+      await flushPromises()
+      h.emit('streamCreated', { stream: {} })
+      await flushPromises()
+
+      expect((wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value).toBe('0')
+      expect(wrapper.get('button[data-mute]').attributes('disabled')).toBeDefined()
+    })
   })
 
   it('목 모드에도 슬라이더가 뜬다 — 소리는 안 나지만 배치·조작을 확인해야 한다 (475)', async () => {
@@ -466,7 +521,7 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
       await flushPromises()
 
       expect(wrapper.find('[aria-label="음량"]').exists()).toBe(false)
-      expect(wrapper.find('button[aria-label="음소거"]').exists()).toBe(false)
+      expect(wrapper.find('button[data-mute]').exists()).toBe(false)
     })
 
     it('실 모드에선 목 스위치가 아무 힘도 없다 — 스트림 전에는 안 뜬다', async () => {
@@ -537,7 +592,7 @@ describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
 
     // 키보드가 이 컨트롤의 유일한 비-hover 경로다(hover에서만 뜨므로). 링이 없으면 탭으로 드러내 놓고도
     // 어느 버튼을 누르는지 알 수 없다 — 눈에 안 보이는 종류의 접근성 회귀다.
-    for (const sel of ['[aria-label="음소거"]', '[aria-label="전체화면"]']) {
+    for (const sel of ['button[data-mute]', '[aria-label="전체화면"]']) {
       expect(wrapper.get(sel).classes()).toContain('focus-visible:outline')
     }
   })

@@ -82,13 +82,26 @@ const canShowControls = computed(
 // volumePercent를 바꾸는 경로가 늘어날 때 동기화를 잊는 순간 화면 값과 실제 소리가 어긋나고, 예외도
 // 로그도 안 남는다. 네이티브 컨트롤(controls)을 쓰지 않으므로 역방향 동기화도 필요 없다.
 const volumePercent = ref(100)
-// 0으로 내렸다가 스피커로 되돌릴 때 복구할 값 — 없으면 "음소거 해제"가 무음 해제가 되어 아무 일도 안 일어난다.
-// 화면에 그리지 않는 값이라 ref가 아니어도 된다.
-let lastAudiblePercent = 100
 
 // **"소리가 안 나는 상태"는 muted 하나로 판정되지 않는다.** 슬라이더를 0까지 내리면 muted는 false인데도
 // 무음이다 — 그때 스피커 아이콘이 「소리 나는 중」으로 보이면 화면이 거짓말을 한다(유튜브도 0이면 사선을 켠다).
 const silent = computed(() => muted.value || volumePercent.value === 0)
+
+// 음소거로 들어가는 유일한 문 (S15P11A704-477) — **슬라이더도 0으로 함께 내린다.**
+// 465는 muted와 volumePercent를 따로 뒀는데, 그러면 스피커로 음소거했을 때 「음량 70인데 무음」이라는
+// 모순된 화면이 남는다.
+//
+// **되돌리는 문은 슬라이더뿐이다.** 스피커는 음소거 전용이고 눌러서 다시 켜지지 않는다(477 요청).
+// 그래서 무음일 때 버튼을 disabled로 둔다 — 눌러도 아무 일이 없는 버튼을 남기지 않는다. 복구 방법은
+// 라벨에 적는다. disabled여도 이 클러스터는 계속 쓸 수 있다: 포인터가 disabled 버튼을 통과해 감싼
+// 그룹에 hover가 걸리므로 슬라이더가 펼쳐지고, 키보드는 버튼을 건너뛰고 슬라이더로 바로 들어간다.
+//
+// ⚠️ 「어차피 0으로 내리니 muted 플래그는 필요 없다」가 아니다 — **자동재생 정책은 video.muted를 본다.**
+// volume=0만으로는 「소리 있는 재생」으로 판정되어 476의 폴백이 통하지 않는다. 둘 다 유지한다.
+function mute(): void {
+  muted.value = true
+  volumePercent.value = 0
+}
 
 // 소리 켠 상태로 재생을 시도하고, 자동재생 정책에 막히면 음소거로 낮춰 재시도한다(S15P11A704-476).
 //
@@ -102,8 +115,10 @@ async function tryPlay(): Promise<void> {
   try {
     await v.play()
   } catch {
-    muted.value = true
+    mute()
+    // 두 번째 play()가 같은 틱에서 돌아 Vue의 DOM 반영을 기다릴 수 없다 — 정책이 보는 muted를 직접 세운다.
     v.muted = true
+    v.volume = 0
     try {
       await v.play()
     } catch (error) {
@@ -112,29 +127,15 @@ async function tryPlay(): Promise<void> {
   }
 }
 
-// 음소거 토글 (S15P11A704-423) — 소리가 꺼져 있으면 이 클릭이 자동재생 정책상의 제스처를 겸한다(476 폴백 뒤).
-// 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다.
-function toggleMute(): void {
-  if (silent.value) {
-    muted.value = false
-    // 슬라이더로 0까지 내려서 무음이던 경우 — 음소거만 풀면 여전히 무음이라 버튼이 먹은 것처럼 보인다.
-    if (volumePercent.value === 0) volumePercent.value = lastAudiblePercent
-  } else {
-    muted.value = true
-  }
-}
-
 // 슬라이더 조작 (S15P11A704-465 확정 결정) — **움직이면 음소거가 풀린다**(유튜브와 동일).
-// 스트림은 자동재생 정책 때문에 muted로 시작하는데(421), 그 상태로 음량만 올리면 소리가 안 나 고장으로 읽힌다.
-// 슬라이더 조작 자체가 사용자 제스처라 이 자리에서 풀어도 정책에 걸리지 않는다.
-// 0으로 내린 것은 "음소거하겠다"는 뜻이므로 그때는 풀지 않는다.
+// 477에서 이것이 **무음을 되돌리는 유일한 경로**가 됐다(스피커는 음소거 전용). 그래서 여기서 muted를 푸는
+// 것이 필수다 — 안 풀면 아무리 올려도 소리가 안 나고 화면에서 빠져나올 방법이 없다.
+// 슬라이더 조작 자체가 사용자 제스처라 이 자리에서 풀어도 자동재생 정책에 걸리지 않는다(476 폴백 뒤에도 통한다).
+// 0으로 내린 것은 "음소거하겠다"는 뜻이므로 그때는 풀지 않는다 — silent가 volume 0을 함께 보므로 아이콘도 맞는다.
 function onVolumeInput(event: Event): void {
   const next = Number((event.target as HTMLInputElement).value)
   volumePercent.value = next
-  if (next > 0) {
-    lastAudiblePercent = next
-    muted.value = false
-  }
+  if (next > 0) muted.value = false
 }
 
 // 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안.
@@ -510,18 +511,24 @@ onUnmounted(() => {
         v-if="canControlAudio"
         class="group/volume text-on-dark bg-ink/70 flex items-center rounded-full border border-white/20 backdrop-blur-md"
       >
-        <!-- 음소거 토글 — **아이콘만 둔다**(S15P11A704-476). 421은 음소거로 시작하는 게 기본이라
+        <!-- 음소거 버튼 — **아이콘만 둔다**(S15P11A704-476). 421은 음소거로 시작하는 게 기본이라
              「소리 켜기」를 글자로 노출해 고장으로 오해하지 않게 했는데, 기본이 소리 켬으로 바뀌어
              그 근거가 사라졌다. 사선 아이콘만으로 구분한다(유튜브와 같다).
              aria-label·title은 유지한다 — 아이콘만 남으면 스크린리더·툴팁에는 그것이 유일한 이름이다.
              레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1).
-             muted가 아니라 silent로 가른다 — 슬라이더를 0까지 내린 것도 무음이다(465). -->
+             muted가 아니라 silent로 가른다 — 슬라이더를 0까지 내린 것도 무음이다(465).
+
+             **음소거 전용이다**(477) — 눌러서 다시 켜지지 않으므로 무음일 때는 disabled로 둔다.
+             그 상태의 라벨에 복구 방법을 적는다: 아이콘만 있는 버튼이라 라벨이 유일한 설명이다.
+             `data-mute`는 테스트가 라벨 문구와 무관하게 버튼을 찾기 위한 훅이다 — 라벨은 상태에 따라 바뀐다. -->
         <button
           type="button"
-          class="hover:bg-ink/85 flex flex-none items-center rounded-full px-3 py-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
-          :aria-label="silent ? '소리 켜기' : '음소거'"
-          :title="silent ? '소리 켜기' : '음소거'"
-          @click="toggleMute"
+          data-mute
+          class="enabled:hover:bg-ink/85 flex flex-none items-center rounded-full px-3 py-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+          :disabled="silent"
+          :aria-label="silent ? '음소거됨 — 슬라이더로 소리를 켜세요' : '음소거'"
+          :title="silent ? '음소거됨 — 슬라이더로 소리를 켜세요' : '음소거'"
+          @click="mute"
         >
           <svg
             class="h-3.5 w-3.5 flex-none"
