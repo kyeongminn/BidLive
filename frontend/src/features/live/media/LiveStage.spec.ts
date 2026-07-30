@@ -1,6 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { ref } from 'vue'
 import LiveStage from './LiveStage.vue'
+
+// LiveStage가 setup에서 useRoute()를 부른다 — 목 모드에서 오디오 컨트롤을 켜는 `?audiodemo=1`을 읽기 위해서다
+// (S15P11A704-470). 라우터 없이 부르면 undefined라 ChatPanel.spec과 같은 방식으로 최소 스텁만 준다.
+const currentQuery = ref<Record<string, string>>({})
+vi.mock('vue-router', async () => {
+  const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
+  return {
+    ...actual,
+    useRoute: () => ({
+      get query() {
+        return currentQuery.value
+      },
+    }),
+  }
+})
 
 // LiveStage의 배선 검증. 실 미디어 서버가 없어 실제 재생·대역폭은 확인 못 하지만, OpenVidu SDK·토큰 발급·
 // 목 스위치를 모킹해 상태 전이(connecting/live/reconnecting/stream-ended)와 컨트롤 노출 조건을 결정론적으로 고정한다.
@@ -64,6 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.reset()
   h.isMock.value = true
+  currentQuery.value = {}
   setFullscreenEnabled(true)
 })
 afterEach(() => {
@@ -378,6 +395,37 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
     expect(wrapper.find('[aria-label="음량"]').exists()).toBe(false)
+  })
+
+  // 위 결정의 대가: **목 모드에서 이 UI를 볼 방법이 없다**(S15P11A704-470).
+  // 실 미디어 서버 없이 배치·펼침·키보드를 확인해야 하는데 화면에 없으면 확인할 수가 없다.
+  describe('목 모드 확인용 쿼리 ?audiodemo (S15P11A704-470)', () => {
+    it('쿼리를 붙이면 목 모드에서도 스피커·슬라이더가 뜬다', async () => {
+      h.isMock.value = true
+      currentQuery.value = { audiodemo: '1' }
+      const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+      await flushPromises()
+
+      expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
+      expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(true)
+    })
+
+    it('값 없이 ?audiodemo만 붙여도 뜬다 — 손으로 치는 쿼리라 관대하게', async () => {
+      h.isMock.value = true
+      currentQuery.value = { audiodemo: '' }
+      const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+      await flushPromises()
+      expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
+    })
+
+    it('실 모드에선 쿼리를 켜도 스트림 전에는 안 뜬다 — 목 전용 스위치다', async () => {
+      // 실 서버에서는 "소리가 있을 때만"이라는 원래 조건이 그대로 지배해야 한다.
+      h.isMock.value = false
+      currentQuery.value = { audiodemo: '1' }
+      const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+      await flushPromises()
+      expect(wrapper.find('[aria-label="음량"]').exists()).toBe(false)
+    })
   })
 })
 

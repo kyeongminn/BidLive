@@ -17,6 +17,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 // 값(OpenVidu)은 connect()에서 동적 import한다 — SDK가 ~200KB라 목 모드 번들에 딸려 들어가지 않게(208과 같은 패턴).
 // 타입만 정적 import(런타임 코드 아님).
 import type { OpenVidu, Session, StreamEvent, SessionDisconnectedEvent } from 'openvidu-browser'
+import { useRoute } from 'vue-router'
 import { isMockApi } from '@/shared/api/mock'
 import { issueSubscriberToken } from './api'
 
@@ -36,6 +37,9 @@ const props = defineProps<{
 type StageStatus =
   'connecting' | 'live' | 'reconnecting' | 'no-publisher' | 'stream-ended' | 'error' | 'mock'
 const status = ref<StageStatus>('connecting')
+
+// 목 데모 쿼리(`?audiodemo=1`)를 읽기 위한 것뿐이다 — 아래 audioDemo 참조.
+const route = useRoute()
 
 const videoRef = ref<HTMLVideoElement | null>(null)
 // SDK 객체는 반응형이 아니다(스트림 핸들·소켓을 품고 있어 reactive로 감싸면 안 된다)
@@ -109,8 +113,21 @@ function onVolumeInput(event: Event): void {
   }
 }
 
-// 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안(목 모드는 소리가 없다).
-const canControlAudio = computed(() => hasStream.value)
+// 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안.
+// 목 모드는 미디어 서버가 없어 hasStream이 영원히 false다. 그래서 **목 화면에는 스피커·슬라이더가 아예
+// 뜨지 않는다** — 눌러도 무반응인 컨트롤을 만들지 않으려는 423의 결정이고, 그 상태로 남긴다.
+//
+// 다만 그 결정 때문에 *목 모드에서 이 UI를 볼 방법이 없었다*(S15P11A704-470). 실 미디어 서버 없이
+// 배치·펼침·키보드를 확인해야 하는데 화면에 없으니 확인할 수가 없다. 그래서 **쿼리 옵트인**을 둔다.
+//
+// 상시 노출로 하지 않는 이유는 ChatPanel의 시연 스트립과 같다(453, !161 리뷰) — **시연도 목 모드로 돈다.**
+// 상시로 켜면 심사위원 화면에 소리가 안 나는 슬라이더가 보인다. 잊었을 때의 비용이 한쪽으로만 쏠려 있다.
+const audioDemo = computed(() => {
+  if (!isMockApi()) return false
+  const flag = route.query.audiodemo
+  return flag !== undefined && flag !== '0' // `?audiodemo` · `?audiodemo=1` 모두 허용
+})
+const canControlAudio = computed(() => hasStream.value || audioDemo.value)
 
 // 전체화면 (S15P11A704-423) — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇혀 몰입 시청이 안 되는 문제.
 //
