@@ -211,6 +211,120 @@ describe('LiveStage 자동재생·소리 켜기 (S15P11A704-421)', () => {
   })
 })
 
+// 자동재생 정책 폴백 안내 (S15P11A704-479).
+//
+// 폴백된 사실의 유일한 표시가 클러스터 안 사선 아이콘이었고, 그 클러스터는 hover·focus에서만 보인다(464).
+// 즉 정책에 막힌 사용자는 마우스를 올릴 때까지 이유를 몰랐다 — 첫 방문·시크릿 창은 대체로 막힌다.
+// 여기서 잠그는 것은 「언제 뜨고 언제 사라지는가」다. 조건이 어긋나면 잔소리가 되거나(스스로 음소거했는데
+// 안내가 뜬다) 원래 문제로 돌아간다(폴백인데 안 뜬다).
+describe('LiveStage 정책 폴백 안내 (S15P11A704-479)', () => {
+  /** 정책이 막은 상황을 만든다 — 첫 play()만 거부하면 tryPlay가 음소거로 재시도한다. */
+  async function blocked() {
+    mediaPlay.mockRejectedValueOnce(notAllowed())
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+    return {
+      wrapper,
+      video: wrapper.find('video').element as HTMLVideoElement,
+      notice: () => wrapper.find('[data-policy-notice]'),
+    }
+  }
+
+  it('정책에 막히면 클러스터 밖에 안내가 뜬다', async () => {
+    const { wrapper, notice } = await blocked()
+
+    expect(notice().exists()).toBe(true)
+    expect(notice().text()).toContain('소리가 꺼진 채 재생 중이에요')
+    // **클러스터 밖**이어야 한다 — 안이면 hover 전까지 안 보여 원래 문제가 그대로다
+    expect(wrapper.get('[data-live-controls]').element.contains(notice().element)).toBe(false)
+  })
+
+  it('안내의 「소리 켜기」가 원클릭으로 복구한다', async () => {
+    const { wrapper, video, notice } = await blocked()
+    expect(video.muted).toBe(true)
+
+    await notice().get('button').trigger('click') // 첫 버튼이 「소리 켜기」
+
+    expect(video.muted).toBe(false)
+    expect(video.volume).toBeCloseTo(1) // 폴백으로 0이 된 음량도 함께 되돌린다
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false) // 할 일을 다하면 사라진다
+  })
+
+  it('닫기로 접을 수 있다 — 음소거를 유지하고 싶은 사용자를 막지 않는다', async () => {
+    const { wrapper, video, notice } = await blocked()
+
+    await notice().get('[aria-label="안내 닫기"]').trigger('click')
+
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+    expect(video.muted).toBe(true) // 닫아도 음소거는 그대로다
+  })
+
+  it('슬라이더로 소리를 켜도 안내가 사라진다', async () => {
+    const { wrapper, notice } = await blocked()
+    expect(notice().exists()).toBe(true)
+
+    await wrapper.get('[aria-label="음량"]').setValue('40')
+
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+  })
+
+  it('스스로 음소거한 경우에는 뜨지 않는다 — 자기가 한 일에 안내는 잔소리다', async () => {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    await wrapper.get('button[data-mute]').trigger('click') // 사용자가 직접 음소거
+
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+  })
+
+  it('안내가 뜬 상태에서 스피커를 눌러도 아무 일이 없다 — 480 가드와의 조합', async () => {
+    // 안내가 떠 있다 = 폴백됐다 = 무음이다. 그 상태의 스피커는 aria-disabled이고 핸들러가 조기 반환한다.
+    // 그래서 「폴백 뒤 스피커로 음소거를 확정」이라는 경로는 존재하지 않는다 —
+    // 처음엔 그 경로에서 안내를 접는 줄을 넣었는데, 도달할 수 없어 지웠다(뮤테이션이 안 잡혀서 발견했다).
+    const { wrapper, video, notice } = await blocked()
+
+    await wrapper.get('button[data-mute]').trigger('click')
+
+    expect(notice().exists()).toBe(true) // 안내는 그대로 — 실수로 접히지 않는다
+    expect(video.muted).toBe(true)
+  })
+
+  it('방을 옮기면 안내가 따라오지 않는다 — 새 방은 막힌 적이 없다 (!232 리뷰 1)', async () => {
+    // connect()가 플래그를 내리지 않으면, 폴백을 겪은 방에서 안내를 **닫지 않고** 옮겼을 때
+    // 새 방이 live가 되는 순간 안내가 다시 뜬다 — 원인 표시가 거짓이고, 방마다 따라온다.
+    const { wrapper, notice } = await blocked()
+    expect(notice().exists()).toBe(true)
+
+    await wrapper.setProps({ roomId: 2 }) // 방 전환 → start() → connect()
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+  })
+
+  it('재연결 중에는 접는다 — 그때 무음의 이유는 정책이 아니라 회선이다', async () => {
+    // 재연결 배지와 같은 행(top-16 중앙)이라 겹치기도 하고, 배지가 이미 이유를 말한다.
+    const { wrapper, notice } = await blocked()
+    expect(notice().exists()).toBe(true)
+
+    h.emit('reconnecting')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('재연결 중')
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+  })
+})
+
 describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423)', () => {
   it('스피커는 음소거 전용이고, 되돌리는 것은 슬라이더다 (S15P11A704-477)', async () => {
     h.isMock.value = false

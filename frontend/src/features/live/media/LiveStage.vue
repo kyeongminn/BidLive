@@ -92,6 +92,31 @@ const volumePercent = ref(startsSilent ? 0 : 100)
 // 무음이다 — 그때 스피커 아이콘이 「소리 나는 중」으로 보이면 화면이 거짓말을 한다(유튜브도 0이면 사선을 켠다).
 const silent = computed(() => muted.value || volumePercent.value === 0)
 
+// 자동재생 정책에 막혀 음소거로 시작했는지 (S15P11A704-479).
+//
+// 이 사실의 유일한 표시가 클러스터 안의 사선 아이콘인데, 그 클러스터는 hover·focus에서만 보인다(464).
+// 즉 정책에 막힌 사용자는 **스테이지에 마우스를 올릴 때까지 소리가 없는 이유를 모른다** — 첫 방문·시크릿
+// 창은 대체로 막히므로 드문 경우가 아니다. 그래서 클러스터 밖에 안내를 띄운다.
+//
+// 안내에 버튼을 붙인 이유: 안내만 하면 복구 수단(슬라이더)이 여전히 hover 안에 있어 같은 문제가 남는다.
+// 476이 없앤 「소리 켜기」 글자 라벨과 충돌하지 않는다 — 그건 **클러스터의 상시 컨트롤**을 아이콘만으로
+// 줄인 결정이고, 이건 정책 폴백에서만 잠깐 뜨는 별개의 안내다.
+//
+// 사용자가 **스스로** 음소거한 경우에는 뜨지 않는다(그건 자기가 한 일이라 안내가 잔소리다).
+const mutedByPolicy = ref(false)
+
+/** 안내를 접는다 — 소리가 켜졌거나, 사용자가 스스로 음소거했거나, 직접 닫았을 때. */
+function dismissPolicyNotice(): void {
+  mutedByPolicy.value = false
+}
+
+/** 안내의 「소리 켜기」 — 정책 폴백에서 나오는 유일한 원클릭 복구다. */
+function unmuteFromNotice(): void {
+  muted.value = false
+  if (volumePercent.value === 0) volumePercent.value = 100
+  dismissPolicyNotice()
+}
+
 // 스피커 클릭 — 무음이면 아무 일도 하지 않는다(S15P11A704-480).
 // `disabled` 대신 `aria-disabled`를 쓰기 때문에 브라우저가 클릭을 막아 주지 않는다. 그래서 여기서 막는다.
 // mute()에 가드를 넣지 않는 이유: tryPlay 폴백은 volume이 이미 0이어도(방 전환 후 등) muted를 세워야 한다 —
@@ -99,6 +124,10 @@ const silent = computed(() => muted.value || volumePercent.value === 0)
 function onMuteClick(): void {
   if (silent.value) return
   mute()
+  // 여기서 안내(mutedByPolicy)를 접지 않는 이유: **닿을 수 없는 코드가 된다.**
+  // 안내가 떠 있다는 것은 폴백됐다는 뜻이고 = 무음이므로, 위 가드에서 이미 반환한다(!479 뮤테이션에서
+  // 그 줄을 지워도 아무 테스트가 깨지지 않아 발견했다). 「사용자가 스스로 음소거」 경로에서 안내가 뜨지
+  // 않는 것은 mutedByPolicy를 애초에 세우지 않기 때문이다 — 접을 일 자체가 없다.
 }
 
 // 음소거로 들어가는 유일한 문 (S15P11A704-477) — **슬라이더도 0으로 함께 내린다.**
@@ -124,9 +153,8 @@ function mute(): void {
 // 두 번째 시도까지 막히는 경우(정책이 음소거 재생마저 막는 드문 설정)는 사용자 제스처를 기다린다 —
 // 이때 화면은 「영상에 연결 중」으로 남고, 그게 사실이다.
 //
-// ⚠️ 알려진 한계(!185 리뷰 3, 후속 티켓 479 — 알림 자리는 클러스터 밖이어야 한다): 폴백된 사실의 유일한 표시가 클러스터 안의 사선 아이콘인데
-// 그 클러스터는 hover·focus에서만 보인다(464). 정책에 막힌 사용자는 스테이지에 마우스를 올릴 때까지
-// 소리가 없는 이유를 알 수 없다. 알린다면 클러스터 밖(재연결 배지 자리)이어야 한다.
+// 폴백된 사실은 **클러스터 밖 안내**로 알린다(S15P11A704-479) — mutedByPolicy 참조.
+// 클러스터 안의 사선 아이콘만으로는 hover 전까지 보이지 않아 이유를 알 수 없었다.
 async function tryPlay(): Promise<void> {
   const v = videoRef.value
   if (!v) return
@@ -134,6 +162,7 @@ async function tryPlay(): Promise<void> {
     await v.play()
   } catch {
     mute()
+    mutedByPolicy.value = true // 클러스터 밖 안내를 띄운다(479)
     // 두 번째 play()가 같은 틱에서 돌아 Vue의 DOM 반영을 기다릴 수 없다 — 정책이 보는 muted를 직접 세운다.
     v.muted = true
     v.volume = 0
@@ -153,7 +182,10 @@ async function tryPlay(): Promise<void> {
 function onVolumeInput(event: Event): void {
   const next = Number((event.target as HTMLInputElement).value)
   volumePercent.value = next
-  if (next > 0) muted.value = false
+  if (next > 0) {
+    muted.value = false
+    dismissPolicyNotice() // 슬라이더로 소리를 켰으면 안내는 할 일을 다했다
+  }
 }
 
 // 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안.
@@ -276,6 +308,10 @@ async function connect(): Promise<void> {
   // 새 연결(첫 입장·방 전환·수동 재시도)은 기본값인 소리 켬으로 되돌린다 — 정책은 tryPlay가 상대한다(476).
   // 421 때는 여기서 muted=true로 되돌렸는데, 그러면 476의 기본이 방 전환 한 번으로 뒤집힌다.
   muted.value = false
+  // 폴백 안내도 함께 내린다(!232 리뷰 1) — 안 내리면 정책에 막힌 방 A에서 안내를 닫지 않고 방 B로
+  // 옮겼을 때, B가 live가 되는 순간 안내가 다시 뜬다. B는 막힌 적이 없으므로 원인 표시가 거짓이 되고,
+  // 안내를 무시한 사용자에게는 방을 옮길 때마다 따라온다.
+  mutedByPolicy.value = false
   status.value = 'connecting'
   try {
     const { token } = await issueSubscriberToken(props.roomId)
@@ -472,6 +508,65 @@ onUnmounted(() => {
         @click="connect"
       >
         다시 시도
+      </button>
+    </div>
+
+    <!-- 자동재생 정책 폴백 안내 (S15P11A704-479) — **클러스터 밖**이라 hover 없이 보인다.
+         자리는 재연결 배지와 같은 행(top-16 중앙)이다. 둘이 동시에 뜨지 않게 재연결 중에는 접는다 —
+         그때는 소리가 없는 이유가 정책이 아니라 회선이고, 배지가 그걸 이미 말한다.
+         role="status"라 스크린리더에도 한 번 전달된다(422의 통지 리전과 별개 — 이건 화면에도 보인다).
+         `data-policy-notice`는 테스트 훅이다 — 재연결 배지도 role="status"라 그것만으로는 구분되지 않는다.
+
+         조건에 `silent`를 곁들인 것은 **보험이다**(!232 리뷰 1). 지금은 복구 경로 둘(안내 버튼·슬라이더)이
+         모두 플래그를 내리므로 이 조건 없이도 맞다 — 그래서 테스트로 가를 수 없다. 세 번째 경로가 생겼을 때
+         「소리가 꺼진 채 재생 중이에요」가 거짓이 되지 않게 하려는 것이고, 화면이 사용자에게 하는 단정이라
+         비용 대비 값이 있다고 봤다.
+         레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
+    <div
+      v-if="mutedByPolicy && silent && status === 'live'"
+      data-policy-notice
+      class="text-on-dark bg-ink/85 absolute top-16 left-1/2 z-[7] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 text-[12px] backdrop-blur-md"
+      role="status"
+    >
+      <svg
+        class="h-3.5 w-3.5 flex-none"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+        <path d="M23 9l-6 6M17 9l6 6" />
+      </svg>
+      <span class="truncate">소리가 꺼진 채 재생 중이에요</span>
+      <button
+        type="button"
+        class="bg-surface text-ink flex-none rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+        @click="unmuteFromNotice"
+      >
+        소리 켜기
+      </button>
+      <button
+        type="button"
+        class="text-on-dark-dim hover:text-on-dark flex-none rounded-full p-1 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+        aria-label="안내 닫기"
+        title="안내 닫기"
+        @click="dismissPolicyNotice"
+      >
+        <svg
+          class="h-3 w-3"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
       </button>
     </div>
 
