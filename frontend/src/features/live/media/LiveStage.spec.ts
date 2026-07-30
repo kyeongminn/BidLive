@@ -502,6 +502,20 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     })
   })
 
+  it('목 모드는 무음으로 시작한다 — 소리가 없는데 사선 없는 스피커면 거짓말이다 (!185 리뷰 2)', async () => {
+    // 목 모드는 미디어 서버가 없어 소리 자체가 없다. tryPlay도 돌지 않아(streamCreated가 없다)
+    // muted 기본값이 그대로 남는데, 그게 false면 「소리 나는 중」으로 그려진다.
+    // 465가 「슬라이더 0이면 사선을 켠다」로 세운 기준과 같은 종류다 — 하필 이 화면이 시연 화면이다.
+    h.isMock.value = true
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect((wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value).toBe('0')
+    const mute = wrapper.get('button[data-mute]')
+    expect(mute.attributes('aria-label')).toContain('음소거됨')
+    expect(mute.attributes('disabled')).toBeDefined()
+  })
+
   it('목 모드에도 슬라이더가 뜬다 — 소리는 안 나지만 배치·조작을 확인해야 한다 (475)', async () => {
     h.isMock.value = true
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
@@ -566,6 +580,27 @@ describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
     expect(cls).toContain('lg:flex-row') // 요청받은 모습 — 오디오가 전체화면 왼쪽
     expect(cls.some((c) => c.includes('translate-y'))).toBe(false) // 62px 상승 제거
     expect(cls).not.toContain('top-16') // 423의 우상단 자리
+  })
+
+  it('전체화면 버튼이 없으면 좁은 화면에서 아래 칸을 비운다 (!185 리뷰 1)', async () => {
+    // 세로 스택은 **전체화면 버튼이 아래 칸을 채워 준다는 전제**로만 안전하다. 그게 없으면 오디오 알약이
+    // 코너(하단 16px)로 내려와 prodbar 제목을 덮는다 — 프레임 예약은 전체화면 몫(56px)뿐이고 알약은 120px다.
+    // 도달 경로: connecting 구간, allowfullscreen 없는 iframe. 클래스 하나라 화면으로는 안 잡힌다.
+    setFullscreenEnabled(false)
+    h.isMock.value = true // 목 모드는 오디오가 기본 노출이라 「알약 단독」 조합이 된다
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const cls = wrapper.get('[data-live-controls]').classes()
+    expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false) // 알약 단독 상태 확인
+    expect(cls).toContain('pb-9') // 아래 한 칸(28 + gap 8)을 비운다
+    expect(cls).toContain('lg:pb-0') // lg는 가로 한 줄 + 192px 예약이라 필요 없다
+  })
+
+  it('전체화면 버튼이 있으면 아래 칸을 비우지 않는다', async () => {
+    // 짝이 되는 반대 분기 — 항상 pb-9면 컨트롤이 늘 한 칸 위에 떠 코너 배치가 아니게 된다.
+    const cls = await cluster()
+    expect(cls).not.toContain('pb-9')
   })
 
   it('prodbar보다 위 z를 쓴다 — 같으면 클릭까지 먹힌다', async () => {
