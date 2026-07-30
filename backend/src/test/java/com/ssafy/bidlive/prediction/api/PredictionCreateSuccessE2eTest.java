@@ -10,17 +10,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.bidlive.common.security.JwtTokenProvider;
 import com.ssafy.bidlive.common.support.redis.RealtimeAuctionRedisKey;
+import com.ssafy.bidlive.media.application.ViewerSessionTrackingService;
 import com.ssafy.bidlive.member.domain.Member;
 import com.ssafy.bidlive.member.domain.MemberRole;
 import org.junit.jupiter.api.AfterAll;
@@ -30,19 +37,21 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 
-/** 실제 Redis와 PostgreSQL에서 PRED-01 성공 요청의 전체 저장 결과를 검증한다. */
+/** 실제 Redis와 PostgreSQL에서 PRED-01의 저장·중복·동시성 계약을 검증한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class PredictionCreateSuccessE2eTest {
 
-	private static final UUID CLIENT_REQUEST_ID = UUID.randomUUID();
 	private static final long PREDICTED_PRICE = 74_000L;
 	private static final long STAKE_AMOUNT = 300L;
 	private static final long INITIAL_BALANCE = 2_000L;
@@ -63,6 +72,9 @@ class PredictionCreateSuccessE2eTest {
 	@Autowired
 	private StringRedisTemplate redisTemplate;
 
+	@MockitoBean
+	private ViewerSessionTrackingService viewerSessionTrackingService;
+
 	@DynamicPropertySource
 	static void redisProperties(DynamicPropertyRegistry registry) {
 		registry.add("spring.data.redis.host", () -> "127.0.0.1");
@@ -79,30 +91,18 @@ class PredictionCreateSuccessE2eTest {
 	}
 
 	@Test
-	void createsPredictionAndStoresRedisDatabaseWalletAndLedger() throws Exception {
+	void createsPredictionWithoutExposingOtherPredictionDataAndStoresSideEffects()
+		throws Exception {
 		Fixture fixture = createFixture();
-		List<String> redisKeys = initializeRedis(fixture);
+		UUID clientRequestId = UUID.randomUUID();
+		List<String> redisKeys = initializeRedis(fixture, clientRequestId);
 
-		MvcResult mvcResult = mockMvc.perform(post(
-				"/api/v1/auctions/{auctionId}/predictions",
-				fixture.auctionId()
-			)
-			.header(
-				HttpHeaders.AUTHORIZATION,
-				bearerAccessToken(fixture.predictorId())
-			)
-			.contentType(MediaType.APPLICATION_JSON)
-			.content("""
-				{
-				  "predictedPrice": %d,
-				  "stakeAmount": %d,
-				  "clientRequestId": "%s"
-				}
-				""".formatted(
-					PREDICTED_PRICE,
-					STAKE_AMOUNT,
-					CLIENT_REQUEST_ID
-				)))
+		MvcResult mvcResult = performPrediction(
+			fixture,
+			clientRequestId,
+			PREDICTED_PRICE,
+			bearerAccessToken(fixture.predictorId())
+		)
 			.andExpect(status().isCreated())
 			.andExpect(jsonPath("$.auctionId").value(fixture.auctionId()))
 			.andExpect(jsonPath("$.predictedPrice").value(PREDICTED_PRICE))
@@ -114,6 +114,7 @@ class PredictionCreateSuccessE2eTest {
 		JsonNode response = objectMapper.readTree(
 			mvcResult.getResponse().getContentAsByteArray()
 		);
+		assertOnlyPredictionResponseFields(response);
 		long predictionId = response.path("predictionId").asLong();
 
 		assertThat(predictionId).isPositive();
@@ -122,7 +123,7 @@ class PredictionCreateSuccessE2eTest {
 			fixture.predictorId(),
 			PREDICTED_PRICE,
 			STAKE_AMOUNT,
-			CLIENT_REQUEST_ID.toString()
+			clientRequestId.toString()
 		);
 		assertThat(participantCount(fixture.auctionId())).isEqualTo(1);
 		assertThat(walletBalance(fixture.walletId()))
@@ -153,11 +154,173 @@ class PredictionCreateSuccessE2eTest {
 		);
 	}
 
-	private List<String> initializeRedis(Fixture fixture) {
+	@Test
+	void returnsOriginalPredictionAndKeepsSingleSideEffectsForDuplicateRequest()
+		throws Exception {
+		Fixture fixture = createFixture();
+		UUID clientRequestId = UUID.randomUUID();
+		List<String> redisKeys = initializeRedis(fixture, clientRequestId);
+		String accessToken = bearerAccessToken(fixture.predictorId());
+
+		MvcResult firstResult = performPrediction(
+			fixture,
+			clientRequestId,
+			PREDICTED_PRICE,
+			accessToken
+		)
+			.andExpect(status().isCreated())
+			.andReturn();
+		MvcResult duplicateResult = performPrediction(
+			fixture,
+			clientRequestId,
+			PREDICTED_PRICE,
+			accessToken
+		)
+			.andExpect(status().isCreated())
+			.andReturn();
+
+		JsonNode firstResponse = response(firstResult);
+		JsonNode duplicateResponse = response(duplicateResult);
+
+		for (String field : List.of(
+			"predictionId",
+			"auctionId",
+			"predictedPrice",
+			"stakeAmount",
+			"status"
+		)) {
+			assertThat(duplicateResponse.path(field))
+				.isEqualTo(firstResponse.path(field));
+		}
+		assertSubmittedAtIsSame(firstResponse, duplicateResponse);
+		assertOnlyPredictionResponseFields(duplicateResponse);
+		assertSingleStoredPrediction(fixture);
+		assertThat(redisValue(redisKeys.get(0), "participantCount"))
+			.isEqualTo("1");
+		assertThat(redisValue(redisKeys.get(0), "version")).isEqualTo("1");
+		assertThat(redisValue(redisKeys.get(3), fixture.predictorId().toString()))
+			.isEqualTo(Long.toString(INITIAL_BALANCE - STAKE_AMOUNT));
+	}
+
+	@Test
+	void acceptsOnlyOneConcurrentPredictionFromSameMember() throws Exception {
+		Fixture fixture = createFixture();
+		UUID firstRequestId = UUID.randomUUID();
+		UUID secondRequestId = UUID.randomUUID();
+		List<String> redisKeys = initializeRedis(fixture, firstRequestId);
+		String accessToken = bearerAccessToken(fixture.predictorId());
+		CountDownLatch ready = new CountDownLatch(2);
+		CountDownLatch start = new CountDownLatch(1);
+		List<MvcResult> results;
+
+		try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+			Future<MvcResult> first = executor.submit(() ->
+				performPredictionAfterStart(
+					ready,
+					start,
+					fixture,
+					firstRequestId,
+					PREDICTED_PRICE,
+					accessToken
+				)
+			);
+			Future<MvcResult> second = executor.submit(() ->
+				performPredictionAfterStart(
+					ready,
+					start,
+					fixture,
+					secondRequestId,
+					PREDICTED_PRICE + 1_000L,
+					accessToken
+				)
+			);
+
+			assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+			results = List.of(
+				first.get(10, TimeUnit.SECONDS),
+				second.get(10, TimeUnit.SECONDS)
+			);
+		}
+
+		assertThat(results)
+			.extracting(result -> result.getResponse().getStatus())
+			.containsExactlyInAnyOrder(
+				HttpStatus.CREATED.value(),
+				HttpStatus.CONFLICT.value()
+			);
+
+		MvcResult createdResult = resultWithStatus(
+			results,
+			HttpStatus.CREATED
+		);
+		MvcResult rejectedResult = resultWithStatus(
+			results,
+			HttpStatus.CONFLICT
+		);
+		assertOnlyPredictionResponseFields(response(createdResult));
+		assertThat(response(rejectedResult).path("code").asText())
+			.isEqualTo("PREDICTION_ALREADY_EXISTS");
+
+		assertSingleStoredPrediction(fixture);
+		assertThat(redisValue(redisKeys.get(0), "participantCount"))
+			.isEqualTo("1");
+		assertThat(redisValue(redisKeys.get(0), "version")).isEqualTo("1");
+		assertThat(redisValue(redisKeys.get(3), fixture.predictorId().toString()))
+			.isEqualTo(Long.toString(INITIAL_BALANCE - STAKE_AMOUNT));
+	}
+
+	private ResultActions performPrediction(
+		Fixture fixture,
+		UUID clientRequestId,
+		long predictedPrice,
+		String accessToken
+	) throws Exception {
+		return mockMvc.perform(post(
+				"/api/v1/auctions/{auctionId}/predictions",
+				fixture.auctionId()
+			)
+			.header(HttpHeaders.AUTHORIZATION, accessToken)
+			.contentType(MediaType.APPLICATION_JSON)
+			.content("""
+				{
+				  "predictedPrice": %d,
+				  "stakeAmount": %d,
+				  "clientRequestId": "%s"
+				}
+				""".formatted(
+					predictedPrice,
+					STAKE_AMOUNT,
+					clientRequestId
+				)));
+	}
+
+	private MvcResult performPredictionAfterStart(
+		CountDownLatch ready,
+		CountDownLatch start,
+		Fixture fixture,
+		UUID clientRequestId,
+		long predictedPrice,
+		String accessToken
+	) throws Exception {
+		ready.countDown();
+		start.await();
+		return performPrediction(
+			fixture,
+			clientRequestId,
+			predictedPrice,
+			accessToken
+		).andReturn();
+	}
+
+	private List<String> initializeRedis(
+		Fixture fixture,
+		UUID clientRequestId
+	) {
 		List<String> keys =
 			RealtimeAuctionRedisKey.predictionParticipationKeys(
 				fixture.auctionId(),
-				CLIENT_REQUEST_ID
+				clientRequestId
 			);
 		OffsetDateTime now = OffsetDateTime.now();
 		Map<String, String> state = new HashMap<>();
@@ -177,6 +340,58 @@ class PredictionCreateSuccessE2eTest {
 			Long.toString(INITIAL_BALANCE)
 		);
 		return keys;
+	}
+
+	private JsonNode response(MvcResult result) throws IOException {
+		return objectMapper.readTree(
+			result.getResponse().getContentAsByteArray()
+		);
+	}
+
+	private MvcResult resultWithStatus(
+		List<MvcResult> results,
+		HttpStatus status
+	) {
+		return results.stream()
+			.filter(result -> result.getResponse().getStatus() == status.value())
+			.findFirst()
+			.orElseThrow();
+	}
+
+	private void assertOnlyPredictionResponseFields(JsonNode response) {
+		List<String> fieldNames = new ArrayList<>();
+		response.fieldNames().forEachRemaining(fieldNames::add);
+
+		assertThat(fieldNames).containsExactlyInAnyOrder(
+			"predictionId",
+			"auctionId",
+			"predictedPrice",
+			"stakeAmount",
+			"status",
+			"submittedAt"
+		);
+	}
+
+	private void assertSingleStoredPrediction(Fixture fixture) {
+		assertThat(participantCount(fixture.auctionId())).isEqualTo(1);
+		assertThat(predictionCount(fixture.auctionId())).isEqualTo(1);
+		assertThat(betLedgerCount(fixture.auctionId())).isEqualTo(1);
+		assertThat(walletBalance(fixture.walletId()))
+			.isEqualTo(INITIAL_BALANCE - STAKE_AMOUNT);
+	}
+
+	private void assertSubmittedAtIsSame(
+		JsonNode firstResponse,
+		JsonNode duplicateResponse
+	) {
+		OffsetDateTime first = OffsetDateTime.parse(
+			firstResponse.path("submittedAt").asText()
+		);
+		OffsetDateTime duplicate = OffsetDateTime.parse(
+			duplicateResponse.path("submittedAt").asText()
+		);
+		assertThat(Duration.between(first, duplicate).abs())
+			.isLessThan(Duration.ofNanos(1_000));
 	}
 
 	private Fixture createFixture() {
@@ -251,6 +466,32 @@ class PredictionCreateSuccessE2eTest {
 			FROM auction_participant
 			WHERE auction_room_id = ?
 				AND participation_type = 'PREDICTOR'
+			""", Integer.class, auctionId);
+		return count == null ? 0 : count;
+	}
+
+	private int predictionCount(Long auctionId) {
+		Integer count = jdbcTemplate.queryForObject("""
+			SELECT COUNT(*)
+			FROM prediction
+			JOIN auction_participant participant
+				ON participant.auction_participant_id =
+					prediction.auction_participant_id
+			WHERE participant.auction_room_id = ?
+			""", Integer.class, auctionId);
+		return count == null ? 0 : count;
+	}
+
+	private int betLedgerCount(Long auctionId) {
+		Integer count = jdbcTemplate.queryForObject("""
+			SELECT COUNT(*)
+			FROM betting_point_ledger ledger
+			JOIN prediction
+				ON prediction.prediction_id = ledger.prediction_id
+			JOIN auction_participant participant
+				ON participant.auction_participant_id =
+					prediction.auction_participant_id
+			WHERE participant.auction_room_id = ?
 			""", Integer.class, auctionId);
 		return count == null ? 0 : count;
 	}
