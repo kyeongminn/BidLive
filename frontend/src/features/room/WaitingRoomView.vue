@@ -19,7 +19,7 @@ import {
   type AuctionRoomDetail,
   type JoinAuctionRoomResponse,
 } from '@/shared/api/rooms'
-import { API_ERROR_CODE, isApiError } from '@/shared/api/errors'
+import { API_ERROR_CODE } from '@/shared/api/errors'
 import { isMockApi } from '@/shared/api/mock'
 import { toEpochMs } from '@/shared/api/types'
 import { extractApiErrorCode } from '@/shared/lib/apiError'
@@ -154,19 +154,8 @@ const showRetry = computed(
     errorCode.value !== API_ERROR_CODE.ROOM_ACCESS_DENIED,
 )
 
-/**
- * 오류 코드 추출. 두 경로를 모두 본다 —
- * `http.ts` 인터셉터를 지나온 것은 정규화된 `ApiError`(`.code`)지만,
- * 그 앞에서 던져진 것은 아직 axios 원형이라 `shared/lib/apiError.ts`로 훑어야 한다.
- * (오류 응답 봉투 규격이 명세에 없어서 생긴 이중 방어다.)
- */
-function resolveErrorCode(error: unknown): string | null {
-  if (isApiError(error)) return error.code
-  return extractApiErrorCode(error)
-}
-
 function failWith(error: unknown) {
-  errorCode.value = resolveErrorCode(error)
+  errorCode.value = extractApiErrorCode(error)
   errorMessage.value = error instanceof Error ? error.message : ''
   phase.value = 'error'
 }

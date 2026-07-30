@@ -7,7 +7,7 @@
 //       `shared/api/**`에는 이 MR에서 새 파일을 만들지 않기로 했다.)
 //   ② "결과 확정 전"을 화면이 구분할 수 있게 오류 코드를 판정한다.
 
-import { extractApiErrorCode } from '@/shared/lib/apiError'
+import { extractApiErrorCode, extractApiErrorStatus } from '@/shared/lib/apiError'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { getAuctionResult, type AuctionResultResponse } from '@/shared/api/results'
 import { getPredictionResults, type PredictionResultsResponse } from '@/shared/api/predictions'
@@ -39,10 +39,14 @@ export async function loadPredictionResults(auctionId: number): Promise<Predicti
  * 해당 문서가 아직 `작성 중`이라 값이 더 늘어날 수 있다.
  */
 export function isResultNotReady(error: unknown): boolean {
+  // **코드와 상태를 OR로 본다.** 예전에는 코드가 있으면 상태를 안 봤는데, `ApiError.code`가
+  // 기본값 `UNKNOWN`이라 그 분기가 항상 참이 되어 상태 폴백이 도달 불가였다(S15P11A704-511).
+  // 명세 오류표에는 503 `AUCTION_RESULT_UNAVAILABLE`도 있고 값이 더 늘 수 있으므로,
+  // 코드에 안 걸려도 409·425면 「확정 전」으로 본다.
   const code = extractApiErrorCode(error)
-  if (code !== null) {
-    return code.includes('NOT_AVAILABLE') || code.includes('NOT_READY') || code.includes('SETTLING')
-  }
-  const status = (error as { response?: { status?: number } } | null)?.response?.status
-  return status === 409 || status === 425
+  const matchedByCode =
+    code !== null &&
+    (code.includes('NOT_AVAILABLE') || code.includes('NOT_READY') || code.includes('SETTLING'))
+  const status = extractApiErrorStatus(error)
+  return matchedByCode || status === 409 || status === 425
 }
