@@ -81,7 +81,7 @@ public class AuctionResultQueryService {
 			winnerLabel(header, role),
 			header.finalPrice(),
 			myBid.map(bid -> settleBid(bid, header.finalPrice())).orElse(null),
-			myPrediction.map(AuctionResultQueryService::settlePrediction).orElse(null),
+			myPrediction.flatMap(AuctionResultQueryService::settlePrediction).orElse(null),
 			maskedBids(auctionId, viewerMemberId),
 			PredictionBands.fill(persistence.findPredictionBands(auctionId))
 		);
@@ -153,22 +153,33 @@ public class AuctionResultQueryService {
 		return new BidSettlement("WON", bid.amount(), finalPrice, bid.amount() - finalPrice);
 	}
 
-	/** 저장된 정산 결과를 옮기기만 한다 — 적중 판정을 여기서 다시 하지 않는다 */
-	private static PredictionSettlement settlePrediction(MyPredictionRow row) {
-		boolean refunded = REFUNDED.equals(row.resultStatus());
-		String band = refunded || row.rewardMultiplier() == null
-			? null
-			: PredictionBands.nameOf(row.rewardMultiplier());
-		return new PredictionSettlement(
+	/**
+	 * 저장된 정산 결과를 옮기기만 한다 — 적중 판정을 여기서 다시 하지 않는다.
+	 *
+	 * <p><b>정산 행이 아직 없으면 통째로 비운다.</b> 낙찰은 났는데 예측 정산이 안 끝난 구간에서
+	 * {@code result}가 없는 정산 객체를 내보내면, 계약상 필수인 필드가 빠진 채로 나간다
+	 * (프론트 타입에서 {@code result}는 필수다). 「아직 없다」는 필드 누락이 아니라 객체 부재로 말한다.
+	 */
+	private static Optional<PredictionSettlement> settlePrediction(MyPredictionRow row) {
+		if (row.resultStatus() == null) {
+			return Optional.empty();
+		}
+		if (REFUNDED.equals(row.resultStatus())) {
+			// 정상 경로로는 안 온다 — 정산기의 `refunded()`가 `completionType != SOLD`라 낙찰 건에는
+			// 환불 행이 생기지 않는다. 그래도 들어오면 유찰과 같은 모양으로 준다:
+			// 배수·지급액을 함께 내보내면 화면에 "×1 지급"이 뜬다.
+			return Optional.of(refundedPrediction(row));
+		}
+		return Optional.of(new PredictionSettlement(
 			row.predictionId(),
 			row.predictedPrice(),
 			row.stakeAmount(),
 			row.resultStatus(),
-			band,
+			row.rewardMultiplier() == null ? null : PredictionBands.nameOf(row.rewardMultiplier()),
 			row.rewardMultiplier(),
 			row.payoutAmount(),
-			refunded ? row.stakeAmount() : null
-		);
+			null
+		));
 	}
 
 	/**

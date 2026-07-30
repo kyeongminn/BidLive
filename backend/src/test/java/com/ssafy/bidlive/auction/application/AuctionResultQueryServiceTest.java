@@ -172,6 +172,59 @@ class AuctionResultQueryServiceTest {
 	}
 
 	@Test
+	void 예측_정산_전이면_정산_객체를_아예_비운다() {
+		// 낙찰은 났는데 예측 정산이 안 끝난 구간. result 없는 객체를 내보내면 계약상 필수 필드가
+		// 빠진 채로 나간다 — 「아직 없다」는 필드 누락이 아니라 객체 부재로 말한다
+		givenSold();
+		when(persistence.findMyPrediction(AUCTION_ID, PREDICTOR_ID)).thenReturn(Optional.of(
+			new MyPredictionRow(704L, 74_000L, 300L, null, null, null)
+		));
+
+		AuctionResultQueryResult result = service.getResult(AUCTION_ID, PREDICTOR_ID);
+
+		assertThat(result.myPredictionSettlement()).isNull();
+		// 역할은 그대로 예측자다 — 참여한 사실 자체는 정산과 무관하다
+		assertThat(result.viewerRole()).isEqualTo(AuctionResultViewerRole.PREDICTOR);
+	}
+
+	@Test
+	void 낙찰_건의_환불_행은_배수_지급액_없이_환불액만_준다() {
+		// 정상 경로로는 안 온다(정산기의 refunded()가 completionType != SOLD).
+		// 그래도 들어오면 배수 ×1이 함께 나가 카드에 "×1 지급"이 뜬다
+		givenSold();
+		when(persistence.findMyPrediction(AUCTION_ID, PREDICTOR_ID)).thenReturn(Optional.of(
+			new MyPredictionRow(705L, 74_000L, 300L, "REFUNDED", 1, 300L)
+		));
+
+		PredictionSettlement settlement =
+			service.getResult(AUCTION_ID, PREDICTOR_ID).myPredictionSettlement();
+
+		assertThat(settlement.result()).isEqualTo("REFUNDED");
+		assertThat(settlement.refundAmount()).isEqualTo(300L);
+		assertThat(settlement.multiplier()).isNull();
+		assertThat(settlement.payoutAmount()).isNull();
+		assertThat(settlement.errorBand()).isNull();
+	}
+
+	@Test
+	void 같은_밴드가_두_줄_오면_합산한다() {
+		// GROUP BY에 result_status가 들어간 뒤로는 이상 데이터에서 두 줄이 나올 수 있다.
+		// 덮어쓰면 인원이 조용히 준다
+		givenSold();
+		when(persistence.findPredictionBands(AUCTION_ID)).thenReturn(List.of(
+			new PredictionBandRow("MISS", 3L, 0, 0L),
+			new PredictionBandRow("MISS", 2L, 0, 100L)
+		));
+
+		List<PredictionBandRow> bands = service.getResult(AUCTION_ID, null).predictionBands();
+
+		PredictionBandRow miss = bands.get(3);
+		assertThat(miss.band()).isEqualTo("MISS");
+		assertThat(miss.participantCount()).isEqualTo(5L);
+		assertThat(miss.totalPayoutAmount()).isEqualTo(100L);
+	}
+
+	@Test
 	void 밴드는_저장된_배수에서_읽는다() {
 		// ⚠️ 오차율을 다시 계산하지 않는다. error_rate는 **퍼센트**(0.68 = 0.68%)인데 비율로 읽어
 		// 전원 미적중이 됐던 버그가 여기서 났다(MR !226 리뷰 1). 저장값 매핑만 검증한다.

@@ -1,6 +1,6 @@
 package com.ssafy.bidlive.auction.application;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,45 +19,60 @@ import java.util.Map;
  */
 public final class PredictionBands {
 
-	private static final Map<Integer, String> BAND_BY_MULTIPLIER = Map.of(
-		5, "WITHIN_1",
-		3, "WITHIN_3",
-		1, "WITHIN_5",
-		0, "MISS"
-	);
+	/**
+	 * 밴드·배수·응답 순서의 <b>단일 소스</b>. 예전에는 이름→배수, 배수→이름, 순서 목록을 따로 들고
+	 * 있었는데 셋이 어긋날 자리가 생긴다 — 하나에서 파생한다.
+	 */
+	private enum Band {
+		WITHIN_1(5),
+		WITHIN_3(3),
+		WITHIN_5(1),
+		MISS(0);
 
-	/** 응답 순서. 적중이 큰 것부터 — 화면이 위에서부터 읽는다 */
-	private static final List<String> ORDER = List.of("WITHIN_1", "WITHIN_3", "WITHIN_5", "MISS");
-	private static final Map<String, Integer> MULTIPLIER_BY_BAND = Map.of(
-		"WITHIN_1", 5,
-		"WITHIN_3", 3,
-		"WITHIN_5", 1,
-		"MISS", 0
-	);
+		private final int multiplier;
+
+		Band(int multiplier) {
+			this.multiplier = multiplier;
+		}
+	}
 
 	private PredictionBands() {
 	}
 
-	/** 저장된 배수 → 밴드 이름. 알 수 없는 값은 집계에서 뺀다(조용히 MISS로 만들지 않는다) */
+	/** 저장된 배수 → 밴드 이름. 알 수 없는 값은 {@code null}이다 — 조용히 MISS로 만들지 않는다 */
 	public static String nameOf(int multiplier) {
-		return BAND_BY_MULTIPLIER.get(multiplier);
+		return Arrays.stream(Band.values())
+			.filter(band -> band.multiplier == multiplier)
+			.findFirst()
+			.map(Enum::name)
+			.orElse(null);
 	}
 
 	/**
 	 * 비어 있는 밴드를 0으로 채워 <b>항상 4줄</b>을 만든다.
 	 * PRED-02 「예측 결과 분포 조회」도 4밴드를 항상 내려주므로 두 화면이 같은 모양을 받는다 —
 	 * 없는 밴드를 빼면 화면이 "0명"과 "집계 안 됨"을 구분하지 못한다.
+	 *
+	 * <p>같은 밴드가 두 줄로 오면 <b>합산한다</b>. 집계 쿼리가 {@code result_status}까지 묶은 뒤로는
+	 * 이상 데이터(예: {@code HIT}인데 배수 0)에서 두 줄이 나올 수 있는데, 덮어쓰면 인원이 조용히 준다.
 	 */
 	public static List<PredictionBandRow> fill(List<PredictionBandRow> counted) {
 		Map<String, PredictionBandRow> byBand = new LinkedHashMap<>();
-		counted.forEach(row -> byBand.put(row.band(), row));
-		List<PredictionBandRow> filled = new ArrayList<>(ORDER.size());
-		for (String band : ORDER) {
-			filled.add(byBand.getOrDefault(
-				band,
-				new PredictionBandRow(band, 0L, MULTIPLIER_BY_BAND.get(band), 0L)
-			));
-		}
-		return List.copyOf(filled);
+		counted.forEach(row -> byBand.merge(row.band(), row, PredictionBands::sum));
+		return Arrays.stream(Band.values())
+			.map(band -> byBand.getOrDefault(
+				band.name(),
+				new PredictionBandRow(band.name(), 0L, band.multiplier, 0L)
+			))
+			.toList();
+	}
+
+	private static PredictionBandRow sum(PredictionBandRow left, PredictionBandRow right) {
+		return new PredictionBandRow(
+			left.band(),
+			left.participantCount() + right.participantCount(),
+			left.multiplier(),
+			left.totalPayoutAmount() + right.totalPayoutAmount()
+		);
 	}
 }
