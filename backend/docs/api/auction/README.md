@@ -16,7 +16,7 @@
 | `ROOM-02` | `GET` | `/api/v1/auction-rooms` | 확정 | [경매방 목록 조회](./room-02-get-auction-rooms-98a776eb.md) |
 | `ROOM-02` | `GET` | `/api/v1/auctions/categories` | 확정 | [경매방 카테고리 목록 조회](./room-02-get-auctions-categories-a23776eb.md) |
 | `ROOM-03` | `GET` | `/api/v1/auction-rooms/{auctionId}` | 확정 | [경매방 상세 조회](./room-03-get-auction-rooms-by-auctionid-323776eb.md) |
-| `ROOM-03` | `GET` | `/api/v1/auctions?categoryId=1&status=LIVE&size=20&cursor={cursor}` | 확정 | [카테고리별 경매방 목록 조회](./room-03-get-auctions-categoryid-1-status-live-size-20-cursor-by-cursor-293776eb.md) |
+| `ROOM-03 → ROOM-02` | `GET` | `/api/v1/auction-rooms?categoryId=1&status=LIVE&size=20&cursor={cursor}` | 통합됨 | [카테고리별 경매방 목록 조회 통합 안내](./room-03-get-auctions-categoryid-1-status-live-size-20-cursor-by-cursor-293776eb.md) |
 | `ROOM-04` | `DELETE` | `/api/v1/auction-rooms/{auctionId}` | 확정 | [경매방 삭제](./room-04-delete-auction-rooms-by-auctionid-53b776eb.md) |
 | `ROOM-04` | `PATCH` | `/api/v1/auction-rooms/{auctionId}` | 확정 | [경매방 수정](./room-04-patch-auction-rooms-by-auctionid-a9b776eb.md) |
 | `ROOM-05, LIVE-02` | `POST` | `/api/v1/auction-rooms/{auctionId}/start` | 확정 | [경매 방송 시작](./room-05-live-02-post-auction-rooms-by-auctionid-start-4bf776eb.md) |

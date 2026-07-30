@@ -41,10 +41,20 @@
 
 프론트가 사용자 기기 시각이 아닌 서버 시각을 기준으로 대기 및 마감 카운트다운을 계산할 수 있도록 응답 생성 시점의 `serverTime`을 함께 반환한다.
 
+기존에 별도 명세로 관리하던 카테고리별 경매방 목록 조회
+`GET /api/v1/auctions`는 이 API의 `categoryId` 필터로 통합한다. 별도 엔드포인트는
+제공하지 않는다.
+
 ## Request
 
 ```javascript
 GET /api/v1/auction-rooms?status=LIVE&categoryId=12&keyword=키보드&cursor={cursor}&size=8
+```
+
+카테고리를 선택하지 않으면 `categoryId`를 생략한다.
+
+```javascript
+GET /api/v1/auction-rooms?status=LIVE&size=20
 ```
 
 ### Query Parameter
@@ -113,6 +123,8 @@ GET /api/v1/auction-rooms?status=LIVE&categoryId=12&keyword=키보드&cursor={cu
 - 비로그인 사용자도 공개 경매방 목록을 조회할 수 있다.
 - 진행 중에도 입찰 금액, 최고가, 2등가와 입찰자 정보는 반환하지 않는다.
 - `categoryCode`는 서버의 표준 카테고리 enum 문자열을 반환한다.
+- 카테고리 ID·코드·이름은 `GET /api/v1/auctions/categories` 응답으로 매핑하며,
+  목록 항목에 별도 `category` 객체를 중복해서 반환하지 않는다.
 - `soldPrice`는 `status=ENDED`이면서 낙찰된 경매에만 값을 반환하고, 유찰 또는 종료 전에는 `null`이다.
 - `endedAt`은 실제 종료 시각이며, 예정 종료 시각인 `endAt`과 구분한다.
 - `LIVE`는 `endAt` 오름차순, `WAITING`은 `scheduledAt` 오름차순, `ENDED`는 `endedAt` 내림차순으로 정렬한다.
