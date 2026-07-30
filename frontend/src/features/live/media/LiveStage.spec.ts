@@ -335,6 +335,28 @@ describe('LiveStage 정책 폴백 안내 (S15P11A704-479)', () => {
     expect((wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value).toBe('100')
   })
 
+  it('사용자가 고른 음량은 방을 옮겨도 유지된다 (!233 리뷰 1)', async () => {
+    // 고쳐야 했던 것은 「폴백·음소거가 남긴 0」뿐이다. 무조건 100으로 올리면 30%로 맞춰 둔 사용자가
+    // 방을 옮길 때마다 소리가 갑자기 커진다 — 원래 버그와 다른 종류의 나쁜 동작이다.
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+    await wrapper.get('[aria-label="음량"]').setValue('30')
+
+    await wrapper.setProps({ roomId: 2 })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    const video = wrapper.find('video').element as HTMLVideoElement
+    expect(video.volume).toBeCloseTo(0.3)
+    expect((wrapper.get('[aria-label="음량"]').element as HTMLInputElement).value).toBe('30')
+  })
+
   it('재연결 중에는 접는다 — 그때 무음의 이유는 정책이 아니라 회선이다', async () => {
     // 재연결 배지와 같은 행(top-16 중앙)이라 겹치기도 하고, 배지가 이미 이유를 말한다.
     const { wrapper, notice } = await blocked()

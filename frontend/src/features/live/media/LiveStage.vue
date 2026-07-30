@@ -110,10 +110,28 @@ function dismissPolicyNotice(): void {
   mutedByPolicy.value = false
 }
 
+/**
+ * 무음(볼륨 0)이면 들리는 기본값으로 올린다.
+ *
+ * 477의 mute()가 muted와 슬라이더를 **함께** 내리므로, 되돌리는 쪽도 함께 올려야 한다 —
+ * muted만 풀면 볼륨 0이 남아 「소리를 켰는데 안 들린다」가 된다. 같은 실수를 두 곳에서 했고
+ * (479의 [소리 켜기], 513의 connect()) 둘이 같은 한 줄을 들고 있었다(!233 리뷰 1). 규칙에 이름을 붙여
+ * 한 곳으로 모은다 — 앞으로 「소리를 켜는」 경로가 늘어도 이 함수를 부르면 된다.
+ *
+ * 0일 때만 손대는 것이 중요하다. 무조건 100으로 올리면 사용자가 고른 음량(예: 30%)이 튄다.
+ *
+ * ℹ️ 알려진 한계(!235 리뷰 1): **슬라이더를 직접 0으로 내린 사용자**도 방 전환에서 100이 된다.
+ * 폴백이 남긴 0과 구분할 수 없기 때문이다 — 구분하려면 「의도적 0」 플래그가 필요하고, 그건 476의
+ * 「새 연결은 들리는 상태로 시작」과 부딪힌다. 그래서 구분하지 않는다.
+ */
+function restoreVolumeIfSilent(): void {
+  if (volumePercent.value === 0) volumePercent.value = 100
+}
+
 /** 안내의 「소리 켜기」 — 정책 폴백에서 나오는 유일한 원클릭 복구다. */
 function unmuteFromNotice(): void {
   muted.value = false
-  if (volumePercent.value === 0) volumePercent.value = 100
+  restoreVolumeIfSilent()
   dismissPolicyNotice()
 }
 
@@ -308,12 +326,10 @@ async function connect(): Promise<void> {
   // 새 연결(첫 입장·방 전환·수동 재시도)은 기본값인 소리 켬으로 되돌린다 — 정책은 tryPlay가 상대한다(476).
   // 421 때는 여기서 muted=true로 되돌렸는데, 그러면 476의 기본이 방 전환 한 번으로 뒤집힌다.
   muted.value = false
-  // **볼륨도 함께 되돌린다**(S15P11A704-513). 477의 mute()가 muted와 slider를 같이 내리므로,
-  // 되돌릴 때도 같이 올려야 「기본값인 소리 켬」이 실제로 복원된다 — muted만 풀면 볼륨 0이 남아
-  // 새 방에서 소리를 들으려면 슬라이더를 직접 올려야 한다. 479의 [소리 켜기]가 음량까지 되돌리는 것과
-  // 같은 이유고, 같은 실수를 두 곳에서 했다.
+  // **무음이 물려 오지 않게 한다**(S15P11A704-513) — 이전 방의 음소거·폴백이 남긴 볼륨 0을 되돌린다.
+  // 규칙은 restoreVolumeIfSilent가 소유한다(사용자가 고른 음량은 지킨다는 것까지 그쪽 주석에 있다).
   // 목 모드의 무음 시작(startsSilent)은 영향받지 않는다 — 목은 start()가 조기 반환해 여기까지 오지 않는다.
-  volumePercent.value = 100
+  restoreVolumeIfSilent()
   // 폴백 안내도 함께 내린다(!232 리뷰 1) — 안 내리면 정책에 막힌 방 A에서 안내를 닫지 않고 방 B로
   // 옮겼을 때, B가 live가 되는 순간 안내가 다시 뜬다. B는 막힌 적이 없으므로 원인 표시가 거짓이 되고,
   // 안내를 무시한 사용자에게는 방을 옮길 때마다 따라온다.
