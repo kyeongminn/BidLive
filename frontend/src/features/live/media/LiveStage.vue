@@ -68,11 +68,51 @@ const canShowControls = computed(
     (status.value === 'reconnecting' && hasStream.value),
 )
 
+// 음량 (S15P11A704-465) — 스피커에 마우스를 올리면 펼쳐지는 슬라이더로 조절한다(유튜브 방식).
+// **퍼센트로 들고 있다.** <video>.volume은 0~1이지만 <input type="range">의 값이 그대로 리더에 읽히므로
+// (0.65보다 65가 낫다) 경계에서 한 번만 나눈다. 단위가 둘로 갈리지 않게 상태는 이쪽 하나뿐이다.
+const volumePercent = ref(100)
+// 0으로 내렸다가 스피커로 되돌릴 때 복구할 값 — 없으면 "음소거 해제"가 무음 해제가 되어 아무 일도 안 일어난다.
+// 화면에 그리지 않는 값이라 ref가 아니어도 된다.
+let lastAudiblePercent = 100
+
+// **"소리가 안 나는 상태"는 muted 하나로 판정되지 않는다.** 슬라이더를 0까지 내리면 muted는 false인데도
+// 무음이다 — 그때 스피커 아이콘이 「소리 나는 중」으로 보이면 화면이 거짓말을 한다(유튜브도 0이면 사선을 켠다).
+const silent = computed(() => muted.value || volumePercent.value === 0)
+
+// 두 값을 항상 같이 쓴다 — 한쪽만 쓰면 muted를 풀었는데 volume이 0이거나 그 반대인 상태가 남는다.
+function applyAudio(): void {
+  const v = videoRef.value
+  if (!v) return
+  v.muted = muted.value
+  v.volume = volumePercent.value / 100
+}
+
 // 음소거 토글 (S15P11A704-423) — 첫 클릭은 자동재생 정책상의 「소리 켜기」 제스처를 겸한다(S15P11A704-421).
 // 421에선 한 방향(켜면 끝)이라 다시 줄일 방법이 시스템 볼륨뿐이었다.
 function toggleMute(): void {
-  muted.value = !muted.value
-  if (videoRef.value) videoRef.value.muted = muted.value
+  if (silent.value) {
+    muted.value = false
+    // 슬라이더로 0까지 내려서 무음이던 경우 — 음소거만 풀면 여전히 무음이라 버튼이 먹은 것처럼 보인다.
+    if (volumePercent.value === 0) volumePercent.value = lastAudiblePercent
+  } else {
+    muted.value = true
+  }
+  applyAudio()
+}
+
+// 슬라이더 조작 (S15P11A704-465 확정 결정) — **움직이면 음소거가 풀린다**(유튜브와 동일).
+// 스트림은 자동재생 정책 때문에 muted로 시작하는데(421), 그 상태로 음량만 올리면 소리가 안 나 고장으로 읽힌다.
+// 슬라이더 조작 자체가 사용자 제스처라 이 자리에서 풀어도 정책에 걸리지 않는다.
+// 0으로 내린 것은 "음소거하겠다"는 뜻이므로 그때는 풀지 않는다.
+function onVolumeInput(event: Event): void {
+  const next = Number((event.target as HTMLInputElement).value)
+  volumePercent.value = next
+  if (next > 0) {
+    lastAudiblePercent = next
+    muted.value = false
+  }
+  applyAudio()
 }
 
 // 오디오 컨트롤은 실제로 소리가 있을 때만 — 스트림이 붙어 <video>가 살아 있는 동안(목 모드는 소리가 없다).
@@ -409,37 +449,71 @@ onUnmounted(() => {
       data-live-controls
       class="absolute right-4 bottom-4 z-[7] flex -translate-y-[62px] items-center gap-2 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
     >
-      <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
-             눈에 걸리게 한다(S15P11A704-421의 의도 유지). 소리가 켜진 뒤엔 아이콘만 남겨 폭을 줄인다.
-             레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
-      <button
+      <!-- 오디오 묶음 (S15P11A704-465) — 스피커 + 펼쳐지는 음량 슬라이더. 유튜브와 같은 구성이다.
+           `group/volume`이 스피커·슬라이더를 함께 감싸는 이유: 스피커만 hover 소스로 두면 포인터가
+           슬라이더로 넘어가는 순간 접혀 조절이 불가능하다. 둘을 한 그룹으로 묶어야 이어진다. -->
+      <div
         v-if="canControlAudio"
-        type="button"
-        class="text-on-dark bg-ink/70 hover:bg-ink/85 flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[12px] font-medium backdrop-blur-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
-        :aria-label="muted ? '소리 켜기' : '음소거'"
-        :title="muted ? '소리 켜기' : '음소거'"
-        @click="toggleMute"
+        class="group/volume text-on-dark bg-ink/70 flex items-center rounded-full border border-white/20 backdrop-blur-md"
       >
-        <svg
-          class="h-3.5 w-3.5 flex-none"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+        <!-- 음소거 토글 — 음소거 상태에선 자동재생 정책상의 「소리 켜기」 제스처라 라벨을 글자로 노출해
+             눈에 걸리게 한다(S15P11A704-421의 의도 유지). 소리가 켜진 뒤엔 아이콘만 남겨 폭을 줄인다.
+             레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1).
+             muted가 아니라 silent로 가른다 — 슬라이더를 0까지 내린 것도 무음이다(465). -->
+        <button
+          type="button"
+          class="hover:bg-ink/85 flex flex-none items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none"
+          :aria-label="silent ? '소리 켜기' : '음소거'"
+          :title="silent ? '소리 켜기' : '음소거'"
+          @click="toggleMute"
         >
-          <path d="M11 5 6 9H2v6h4l5 4V5Z" />
-          <template v-if="muted">
-            <path d="M23 9l-6 6M17 9l6 6" />
-          </template>
-          <template v-else>
-            <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
-          </template>
-        </svg>
-        <template v-if="muted">소리 켜기</template>
-      </button>
+          <svg
+            class="h-3.5 w-3.5 flex-none"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+            <template v-if="silent">
+              <path d="M23 9l-6 6M17 9l6 6" />
+            </template>
+            <template v-else>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+            </template>
+          </svg>
+          <template v-if="silent">소리 켜기</template>
+        </button>
+
+        <!-- 슬라이더는 **감싼 span의 폭**을 접는다 — input 자체에 w-0을 주면 thumb이 밖으로 새어 보인다.
+             숨김 축은 464와 같다: `(hover: hover)`에서만 접고, hover를 못 만드는 환경(터치)에서는 펼친
+             채로 둔다. 뷰포트 폭으로 가르면 iPad 가로에서 음량을 조절할 방법이 사라진다.
+             focus-within은 미디어 조건 없이 둔다 — 탭이 닿는 순간 펼쳐져야 한다(div로 만들면 아예 못 닿는다).
+
+             치수 둘은 서로 물려 있다.
+              · 펼친 폭 w-20(80px) = input w-16(64px) + mx-2(8+8). 어긋나면 오른쪽 여백이 잘린다.
+              · span에 h-6을 준 것은 **thumb이 세로로 잘리지 않게** 하려는 것이다 — overflow-hidden이
+                가로만 자를 수는 없다(한 축만 hidden이면 다른 축이 auto가 되어 스크롤바가 생긴다).
+                input 높이를 지정하지 않는 것도 같은 이유다: 네이티브 크기를 쓰면 thumb이 온전히 들어온다.
+                트랙 색을 직접 칠하려면 벤더 의사요소가 필요해 accent-on-dark(네이티브 틴트)로 둔다. -->
+        <span
+          class="flex h-6 items-center overflow-hidden transition-[width,opacity] duration-200 group-hover/volume:w-20 group-hover/volume:opacity-100 focus-within:w-20 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:w-0 [@media(hover:hover)]:opacity-0"
+        >
+          <input
+            class="accent-on-dark mx-2 w-16 flex-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            :value="volumePercent"
+            aria-label="음량"
+            @input="onVolumeInput"
+          />
+        </span>
+      </div>
 
       <!-- 전체화면 — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇히는 문제(S15P11A704-423).
              상태는 fullscreenchange로만 따라가므로 ESC·F11로 빠져나와도 라벨이 어긋나지 않는다. -->
