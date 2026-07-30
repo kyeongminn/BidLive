@@ -494,10 +494,17 @@ onUnmounted(() => {
          세로 스택 덕분에 464가 만든 겹침 둘도 좁은 화면에서 사라졌다(S15P11A704-468): Vibe 칩(96~126px)과
          컨트롤 최상단(82px)이 떨어지고, 재연결 배지(위에서 64~94px)와도 떨어진다(197px 스테이지에서 115~181px).
 
+         gap이 2가 아니라 3인 이유는 실측이다(S15P11A704-481). gap-2면 오디오 알약과 prodbar 상품명 사이
+         여유가 **1px**이었다 — 슬라이더를 펼치면 알약이 제목 박스 안으로 80px 들어가므로 겹침을 막는 것이
+         그 1px뿐이었다. 패딩·글꼴이 2px만 바뀌어도 슬라이더가 상품명 위에 올라탄다. gap-3이면 5px가 된다
+         (Vibe 칩과의 간격은 14 → 10px로 줄지만 여전히 안 겹친다).
+
          ⚠️ 좁은 화면의 세로 스택은 **전체화면 버튼이 아래 칸을 채워 준다는 전제**로만 안전하다(!185 리뷰 1).
          그게 없으면 오디오 알약(약 120px)이 코너로 내려와 prodbar 제목을 덮는다 — 프레임 예약은 전체화면
-         몫(56px)뿐이다. 전체화면이 없을 때(`connecting` 구간, `allowfullscreen` 없는 iframe 등) `pb-9`로
-         아래 한 칸(28px + gap 8px)을 비워 알약을 제목 위로 올린다.
+         몫(56px)뿐이다. 전체화면이 없을 때(`connecting` 구간, `allowfullscreen` 없는 iframe 등) `pb-10`으로
+         아래 한 칸(전체화면 28px + gap 12px)을 비워 알약을 제목 위로 올린다.
+         **이 값은 gap과 물려 있다** — gap-2 시절엔 pb-9(36px)였고, gap-3으로 올리면서 40px가 됐다.
+         어긋나면 알약이 전체화면이 있을 때와 다른 높이에 앉아 제목과 1px 겹친다(481 실측 기준).
          lg에서는 필요 없다 — 가로 한 줄이고 예약이 192px라 알약이 들어간다(`lg:pb-0`).
 
          ⚠️ z만 와이어프레임과 다르다(z-[7] vs 디자인 z-index:6). 디자인은 fsbtn이 prodbar **뒤 형제**라
@@ -526,8 +533,8 @@ onUnmounted(() => {
     <div
       v-if="canControlAudio || showFullscreenButton"
       data-live-controls
-      class="absolute right-4 bottom-4 z-[7] flex flex-col items-end gap-2 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none lg:flex-row lg:items-center [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
-      :class="!showFullscreenButton && 'pb-9 lg:pb-0'"
+      class="absolute right-4 bottom-4 z-[7] flex flex-col items-end gap-3 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none lg:flex-row lg:items-center [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
+      :class="!showFullscreenButton && 'pb-10 lg:pb-0'"
     >
       <!-- 오디오 묶음 (S15P11A704-465) — 스피커 + 펼쳐지는 음량 슬라이더. 유튜브와 같은 구성이다.
            `group/volume`이 스피커·슬라이더를 함께 감싸는 이유: 스피커만 hover 소스로 두면 포인터가

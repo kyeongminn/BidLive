@@ -624,14 +624,18 @@ describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
 
     const cls = wrapper.get('[data-live-controls]').classes()
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(false) // 알약 단독 상태 확인
-    expect(cls).toContain('pb-9') // 아래 한 칸(28 + gap 8)을 비운다
+    // 전체화면(28px) + gap-3(12px) = 40px — 두 분기의 알약이 같은 높이(하단 56px)에 앉게 하는 값이다.
+    // **gap과 pb를 함께 단정한다**(!206 리뷰 1): gap만 바꾸면 이 분기의 알약이 낮아져 상품명과 다시
+    // 겹치는데, pb만 보면 테스트가 통과해 버린다. 물린 값은 짝으로 잠근다(이 파일의 다른 계약들처럼).
+    expect(cls).toContain('pb-10')
+    expect(cls).toContain('gap-3')
     expect(cls).toContain('lg:pb-0') // lg는 가로 한 줄 + 192px 예약이라 필요 없다
   })
 
   it('전체화면 버튼이 있으면 아래 칸을 비우지 않는다', async () => {
     // 짝이 되는 반대 분기 — 항상 pb-9면 컨트롤이 늘 한 칸 위에 떠 코너 배치가 아니게 된다.
     const cls = await cluster()
-    expect(cls).not.toContain('pb-9')
+    expect(cls).not.toContain('pb-10')
   })
 
   it('prodbar보다 위 z를 쓴다 — 같으면 클릭까지 먹힌다', async () => {
