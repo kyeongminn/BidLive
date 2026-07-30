@@ -38,7 +38,9 @@ POST /api/v1/auctions/{auctionId}/chat/pin
 - 요청자와 경매 `hostId` 일치
 - 메시지가 같은 경매에 속하고 삭제되지 않았는지 확인
 - 현재 공지와 같으면 멱등 성공
-- `Auction.pinnedMessageId`를 트랜잭션에서 갱신
+- `chat_message.is_pinned`를 고정 공지 source of truth로 사용
+- 경매별 PostgreSQL transaction advisory lock으로 등록·교체를 직렬화해 방당 최대 한 건을 보장
+- 대상 메시지를 고정하면서 기존 고정 메시지를 같은 트랜잭션에서 해제
 - 커밋 후 `NOTICE_PINNED`를 채팅 토픽에 송출
 ## 결과
 ```json

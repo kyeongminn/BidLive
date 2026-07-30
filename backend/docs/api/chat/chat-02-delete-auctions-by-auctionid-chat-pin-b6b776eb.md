@@ -33,7 +33,8 @@ DELETE /api/v1/auctions/{auctionId}/chat/pin
 ## 처리 규칙
 - 요청자와 경매 `hostId` 일치
 - 현재 공지가 없더라도 `204 No Content` 멱등 성공
-- 공지가 있으면 `Auction.pinnedMessageId=null`로 갱신
+- 공지가 있으면 현재 `chat_message.is_pinned=true` 행을 같은 트랜잭션에서 해제
+- 경매별 PostgreSQL transaction advisory lock으로 등록·교체·해제를 직렬화
 - 실제 변경이 커밋된 경우에만 `NOTICE_UNPINNED` 송출
 ## 성공 응답
 ```plain text
