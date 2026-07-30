@@ -36,7 +36,7 @@ public class S3ProductImageStorageGateway implements ProductImageStorageGateway 
 			throw new ProductImageStorageException(
 				"Failed to upload product image", exception);
 		}
-		return objectUrl(key);
+		return s3Properties.publicObjectUrl(key);
 	}
 
 	@Override
@@ -53,22 +53,4 @@ public class S3ProductImageStorageGateway implements ProductImageStorageGateway 
 		}
 	}
 
-	private String objectUrl(String key) {
-		if (s3Properties.getEndpoint() != null) {
-			return "%s/%s/%s".formatted(
-				trimTrailingSlash(s3Properties.getEndpoint().toString()),
-				s3Properties.getBucket(),
-				key
-			);
-		}
-		return "https://%s.s3.%s.amazonaws.com/%s".formatted(
-			s3Properties.getBucket(),
-			s3Properties.getRegion(),
-			key
-		);
-	}
-
-	private String trimTrailingSlash(String value) {
-		return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
-	}
 }

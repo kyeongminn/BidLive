@@ -83,7 +83,7 @@ Content-Type: application/json
 <td>`product.imageUrl`</td>
 <td>String</td>
 <td>필수</td>
-<td>미리 업로드한 단일 상품 이미지 URL</td>
+<td>`POST /api/v1/product-images`가 반환한 단일 상품 이미지 URL</td>
 </tr>
 <tr>
 <td>`auction.reservePrice`</td>
@@ -110,6 +110,13 @@ Content-Type: application/json
 <td>`SCHEDULED`일 때 필수. 안내용 시각이며 자동 시작하지 않음</td>
 </tr>
 </table>
+
+## 상품 이미지 준비
+
+경매방 생성 전에 `POST /api/v1/product-images`로 상품 이미지를 업로드하고 응답의 `imageUrl`을 `product.imageUrl`에 전달한다.
+
+AI 상품 자동 완성을 사용하는 경우에도 최종적으로 서버 저장소에 저장된 이미지 URL을 받아 동일한 필드에 전달해야 한다. AI API 담당 명세에 이미지 URL이 추가되기 전까지는 상품 이미지 업로드 API를 사용한다.
+
 ## Response
 ### 201 Created
 ```json
@@ -127,6 +134,7 @@ Content-Type: application/json
 ```
 ## 검증 규칙
 - 상품명·설명·카테고리·이미지 URL은 필수다.
+- `product.imageUrl`은 현재 판매자가 상품 이미지 업로드 API로 발급받은 URL이어야 하며, 임의의 외부 URL은 허용하지 않는다.
 - 하한가는 0보다 큰 정수여야 한다.
 - 진행 시간은 서버가 허용한 범위여야 한다.
 - `SCHEDULED`이면 `scheduledAt`은 현재 서버 시각 이후여야 한다.

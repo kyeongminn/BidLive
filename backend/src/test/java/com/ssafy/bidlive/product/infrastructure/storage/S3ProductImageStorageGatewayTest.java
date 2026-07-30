@@ -7,6 +7,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.net.URI;
+
 import com.ssafy.bidlive.common.config.S3Properties;
 import com.ssafy.bidlive.product.application.port.out.ProductImageStorageException;
 import com.ssafy.bidlive.product.domain.ProductImageFile;
@@ -46,6 +48,22 @@ class S3ProductImageStorageGatewayTest {
 	}
 
 	@Test
+	void returnsPublicProxyUrlWhileUploadingThroughInternalMinioEndpoint() {
+		when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+			.thenReturn(PutObjectResponse.builder().build());
+		S3Properties properties = properties();
+		properties.setEndpoint(URI.create("http://minio:9000"));
+		properties.setPublicBaseUrl(URI.create("https://api.example.com/files/"));
+
+		String imageUrl = new S3ProductImageStorageGateway(
+			s3Client,
+			properties
+		).upload(KEY, image());
+
+		assertThat(imageUrl).isEqualTo("https://api.example.com/files/" + KEY);
+	}
+
+	@Test
 	void deletesObjectForCompensation() {
 		when(s3Client.deleteObject(any(DeleteObjectRequest.class)))
 			.thenReturn(DeleteObjectResponse.builder().build());
@@ -70,10 +88,14 @@ class S3ProductImageStorageGatewayTest {
 	}
 
 	private S3ProductImageStorageGateway gateway() {
+		return new S3ProductImageStorageGateway(s3Client, properties());
+	}
+
+	private S3Properties properties() {
 		S3Properties properties = new S3Properties();
 		properties.setBucket("bidlive-bucket");
 		properties.setRegion("ap-northeast-2");
-		return new S3ProductImageStorageGateway(s3Client, properties);
+		return properties;
 	}
 
 	private ProductImageFile image() {
