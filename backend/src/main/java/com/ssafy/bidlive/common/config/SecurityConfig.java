@@ -64,6 +64,10 @@ public class SecurityConfig {
 					"/api/v1/members/me/settlement-account"
 				).authenticated()
 				.requestMatchers(
+					HttpMethod.PUT,
+					"/api/v1/members/me/settlement-account"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.PATCH,
 					"/api/v1/members/me"
 				).authenticated()
@@ -122,6 +126,7 @@ public class SecurityConfig {
 					"/api/v1/auth/logout",
 					"/api/v1/members/me/terms-agreements",
 					"/api/v1/members/me",
+					"/api/v1/members/me/settlement-account",
 					"/api/v1/product-images",
 					"/api/v1/auction-rooms",
 					// 경매방 삭제(ROOM-04 DELETE)·수정(ROOM-04 PATCH). 빠뜨리면 CsrfFilter가
@@ -173,7 +178,7 @@ public class SecurityConfig {
 		configuration.setAllowedOrigins(List.of(frontendOrigin));
 		// DELETE는 경매방 삭제(ROOM-04)가 쓴다. 빠뜨리면 서버 로직이 맞아도 브라우저가 preflight에서
 		// 막는데, curl로는 통과하므로 브라우저로 확인하지 않으면 발견되지 않는다.
-		configuration.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
+		configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
 		configuration.setAllowCredentials(true);
 

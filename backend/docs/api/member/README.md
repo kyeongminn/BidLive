@@ -7,6 +7,7 @@
 | 기능 ID | Method | Path / Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
 | `MEM-03` | `GET` | `/api/v1/members/me/settlement-account` | 확정 | [정산 계좌 조회](./mem-03-get-members-me-settlement-account.md) |
+| `MEM-03` | `PUT` | `/api/v1/members/me/settlement-account` | 확정 | [정산 계좌 등록·변경](./mem-03-put-members-me-settlement-account.md) |
 | `MEM-02` | `GET` | `/api/v1/members/me/auctions/hosted` | 확정 | [개최한 경매 조회](./mem-02-get-members-me-auctions-hosted-bdc776eb.md) |
 | `MEM-02` | `GET` | `/api/v1/members/me/auctions/won` | 확정 | [낙찰 받은 경매 조회](./mem-02-get-members-me-auctions-won-a2d776eb.md) |
 | `MEM-02` | `PATCH` | `/api/v1/members/me` | 확정 | [내 프로필 수정](./mem-02-patch-members-me-2fc776eb.md) |
