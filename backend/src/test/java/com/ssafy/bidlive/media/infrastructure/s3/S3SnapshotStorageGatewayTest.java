@@ -61,6 +61,18 @@ class S3SnapshotStorageGatewayTest {
 	}
 
 	@Test
+	void prefersPublicBaseUrlOverInternalEndpoint() {
+		when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+			.thenReturn(PutObjectResponse.builder().build());
+		S3Properties properties = properties("http://minio:9000/");
+		properties.setPublicBaseUrl(URI.create("https://api.example.com/files/"));
+
+		String url = gateway(properties).upload(KEY, image());
+
+		assertThat(url).isEqualTo("https://api.example.com/files/" + KEY);
+	}
+
+	@Test
 	void wrapsServiceErrorIntoStorageException() {
 		when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
 			.thenThrow(S3Exception.builder().message("AccessDenied").build());

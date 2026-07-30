@@ -41,25 +41,6 @@ public class S3SnapshotStorageGateway implements SnapshotStorageGateway {
 				"Failed to upload snapshot to S3 key=" + key, exception);
 		}
 
-		return objectUrl(key);
-	}
-
-	private String objectUrl(String key) {
-		if (s3Properties.getEndpoint() != null) {
-			return "%s/%s/%s".formatted(
-				trimTrailingSlash(s3Properties.getEndpoint().toString()),
-				s3Properties.getBucket(),
-				key
-			);
-		}
-		return "https://%s.s3.%s.amazonaws.com/%s".formatted(
-			s3Properties.getBucket(),
-			s3Properties.getRegion(),
-			key
-		);
-	}
-
-	private String trimTrailingSlash(String value) {
-		return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+		return s3Properties.publicObjectUrl(key);
 	}
 }

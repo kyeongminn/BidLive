@@ -56,6 +56,15 @@ Redis의 기본 연결 정보는 다음과 같습니다.
 | `JWT_REFRESH_TOKEN_TTL` | 선택 | `14d` | Refresh Token 만료 시간 |
 | `OPENVIDU_URL` | 필수 | 없음 | OpenVidu 서버의 Base URL |
 | `OPENVIDU_SECRET` | 필수 | 없음 | OpenVidu 서버의 Secret |
+| `MINIO_ROOT_USER` | MinIO 사용 시 필수 | 없음 | MinIO 관리 계정 ID |
+| `MINIO_ROOT_PASSWORD` | MinIO 사용 시 필수 | 없음 | MinIO 관리 계정 비밀번호 |
+| `MINIO_DATA_PATH` | 선택 | `bidlive-minio-data` | MinIO 데이터 저장 Docker Volume 또는 EC2 절대 경로 |
+| `AWS_S3_BUCKET` | 필수 | 없음 | 상품 이미지와 방송 스냅샷을 저장할 버킷 |
+| `AWS_S3_REGION` | 선택 | `ap-northeast-2` | S3 SDK 리전 |
+| `AWS_S3_ENDPOINT` | MinIO 사용 시 필수 | 없음 | 백엔드가 파일 저장에 사용하는 내부 MinIO 주소 |
+| `AWS_S3_PUBLIC_BASE_URL` | 선택 | 없음 | 프론트에 반환할 이미지 공개 Base URL |
+| `AWS_ACCESS_KEY_ID` | 필수 | 없음 | 백엔드 전용 MinIO 또는 AWS Access Key |
+| `AWS_SECRET_ACCESS_KEY` | 필수 | 없음 | 백엔드 전용 MinIO 또는 AWS Secret Key |
 
 저장소의 `.env.example`을 복사하여 로컬 설정 파일을 만듭니다.
 
@@ -103,8 +112,10 @@ docker compose exec redis redis-cli ping
 docker compose down -v
 ```
 
-이 명령은 PostgreSQL과 Redis의 로컬 Volume을 모두 삭제하므로 필요한 데이터가
-없는지 확인한 후 실행해야 합니다.
+이 명령은 PostgreSQL, Redis와 기본 Docker Volume을 사용하는 MinIO 이미지 파일을
+모두 삭제하므로 필요한 데이터가 없는지 확인한 후 실행해야 합니다. EC2에서
+`MINIO_DATA_PATH`를 호스트 절대 경로로 지정한 경우 해당 디렉터리는
+`docker compose down -v`로 삭제되지 않지만 별도 백업은 필요합니다.
 
 Spring Boot를 호스트에서 실행할 때는 기본값인 `localhost:6379`에 연결합니다.
 전체 Compose 환경에서 실행하는 backend 컨테이너에는 `REDIS_HOST=redis`가 자동으로
@@ -144,6 +155,64 @@ bidlive:deal:{42}:settlement-lock
 
 위 예시에서 `{42}`는 문서용 자리표시자가 아니라 Redis Cluster Hash Tag를 나타내는
 실제 중괄호입니다.
+
+## MinIO 이미지 저장소
+
+AWS S3가 제공되지 않는 환경에서는 Docker Compose가 EC2 안에 S3 호환 MinIO를
+실행합니다. 기존 AWS SDK 기반 상품 이미지와 방송 스냅샷 코드는
+`AWS_S3_ENDPOINT`만 MinIO로 지정해 그대로 사용합니다.
+
+`.env.example`을 참고해 관리자 계정과 백엔드 전용 계정을 서로 다른 값으로
+설정합니다. `minio-init` 컨테이너는 다음 작업을 한 번 수행한 뒤 정상 종료합니다.
+
+- `AWS_S3_BUCKET` 버킷 생성
+- 백엔드 전용 사용자 생성 및 `readwrite` 정책 연결
+- 브라우저 이미지 조회를 위한 버킷 익명 다운로드 허용
+
+MinIO와 버킷 초기화만 실행하려면 다음 명령을 사용합니다.
+
+```bash
+docker compose up -d minio
+docker compose run --rm minio-init
+docker compose ps -a minio minio-init
+```
+
+로컬에서 Spring Boot를 직접 실행할 때는 다음 주소를 사용합니다.
+
+```env
+AWS_S3_ENDPOINT=http://localhost:9000
+AWS_S3_PUBLIC_BASE_URL=http://localhost:9000/bidlive
+```
+
+Compose의 backend 컨테이너에는 내부 저장 주소
+`http://minio:9000`이 자동 적용됩니다. MinIO API와 관리 콘솔은 각각 호스트의
+`127.0.0.1:9000`, `127.0.0.1:9001`에만 바인딩되어 외부 네트워크에 직접
+노출되지 않습니다.
+
+### EC2 배포
+
+EC2에서는 컨테이너를 삭제하거나 다시 만들어도 파일이 남도록 `.env`에 호스트의
+절대 경로를 지정합니다. 해당 디렉터리는 Docker의 MinIO 컨테이너가 읽고 쓸 수
+있는 권한이어야 합니다.
+
+```env
+MINIO_DATA_PATH=/srv/bidlive/minio-data
+AWS_S3_ENDPOINT=http://minio:9000
+AWS_S3_PUBLIC_BASE_URL=https://your-service-domain/files
+```
+
+Nginx는 공개 이미지 요청만 MinIO 버킷으로 전달합니다.
+
+```nginx
+location /files/ {
+    proxy_pass http://127.0.0.1:9000/bidlive/;
+    proxy_set_header Host $host;
+}
+```
+
+MinIO의 `9000`, `9001` 포트를 EC2 보안 그룹에서 직접 공개하지 않습니다. 관리
+콘솔이 필요하면 SSH 포트 포워딩을 사용합니다. EC2 한 대의 디스크에만 저장되는
+구성이므로 운영 데이터는 별도의 주기적 백업 대상에 포함해야 합니다.
 
 ## OpenAPI와 Swagger UI
 
