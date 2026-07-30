@@ -6,14 +6,12 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import com.ssafy.bidlive.auction.domain.AuctionResultErrorCode;
 import com.ssafy.bidlive.auction.domain.AuctionResultViewerRole;
-import com.ssafy.bidlive.auction.domain.PredictionErrorBand;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -114,7 +112,7 @@ class AuctionResultQueryServiceTest {
 		// 비크리의 핵심이다. 제출가로 결제하게 만들면 그냥 최고가 경매가 된다
 		givenSold();
 		when(persistence.findMyBid(AUCTION_ID, WINNER_ID))
-			.thenReturn(Optional.of(new MyBidRow(900L, 82_000L, true)));
+			.thenReturn(Optional.of(new MyBidRow(82_000L, true)));
 
 		AuctionResultQueryResult result = service.getResult(AUCTION_ID, WINNER_ID);
 
@@ -129,7 +127,7 @@ class AuctionResultQueryServiceTest {
 	void 미낙찰자는_제출가_전액이_풀린다() {
 		givenSold();
 		when(persistence.findMyBid(AUCTION_ID, LOSER_ID))
-			.thenReturn(Optional.of(new MyBidRow(901L, 70_000L, false)));
+			.thenReturn(Optional.of(new MyBidRow(70_000L, false)));
 
 		AuctionResultQueryResult result = service.getResult(AUCTION_ID, LOSER_ID);
 
@@ -141,10 +139,10 @@ class AuctionResultQueryServiceTest {
 	}
 
 	@Test
-	void 예측자는_오차율로_밴드를_받는다() {
+	void 예측자는_저장된_정산_결과를_그대로_받는다() {
 		givenSold();
 		when(persistence.findMyPrediction(AUCTION_ID, PREDICTOR_ID)).thenReturn(Optional.of(
-			new MyPredictionRow(701L, 74_500L, 300L, "COMPLETED", new BigDecimal("0.0068"), 1_500L)
+			new MyPredictionRow(701L, 74_500L, 300L, "HIT", 5, 1_500L)
 		));
 
 		AuctionResultQueryResult result = service.getResult(AUCTION_ID, PREDICTOR_ID);
@@ -152,36 +150,52 @@ class AuctionResultQueryServiceTest {
 		assertThat(result.viewerRole()).isEqualTo(AuctionResultViewerRole.PREDICTOR);
 		PredictionSettlement settlement = result.myPredictionSettlement();
 		assertThat(settlement.result()).isEqualTo("HIT");
-		assertThat(settlement.errorBand()).isEqualTo(PredictionErrorBand.WITHIN_1);
+		assertThat(settlement.errorBand()).isEqualTo("WITHIN_1");
 		assertThat(settlement.multiplier()).isEqualTo(5);
 		// payoutAmount는 원금 포함이다(PRED-03) — 화면이 스테이크를 또 더하면 안 된다
 		assertThat(settlement.payoutAmount()).isEqualTo(1_500L);
 	}
 
 	@Test
-	void 오차율이_5퍼센트를_넘으면_미적중이다() {
+	void 미적중은_배수가_0이고_밴드가_MISS다() {
 		givenSold();
 		when(persistence.findMyPrediction(AUCTION_ID, PREDICTOR_ID)).thenReturn(Optional.of(
-			new MyPredictionRow(702L, 90_000L, 300L, "COMPLETED", new BigDecimal("0.2162"), 0L)
+			new MyPredictionRow(702L, 90_000L, 300L, "MISS", 0, 0L)
 		));
 
 		PredictionSettlement settlement =
 			service.getResult(AUCTION_ID, PREDICTOR_ID).myPredictionSettlement();
 
 		assertThat(settlement.result()).isEqualTo("MISS");
-		assertThat(settlement.errorBand()).isEqualTo(PredictionErrorBand.MISS);
+		assertThat(settlement.errorBand()).isEqualTo("MISS");
 		assertThat(settlement.multiplier()).isZero();
 	}
 
 	@Test
-	void 밴드_경계값은_이하로_판정한다() {
-		// 1%가 WITHIN_1인지 WITHIN_3인지가 배당을 5배와 3배로 가른다
-		assertThat(PredictionErrorBand.of(new BigDecimal("0.01"))).isEqualTo(PredictionErrorBand.WITHIN_1);
-		assertThat(PredictionErrorBand.of(new BigDecimal("0.03"))).isEqualTo(PredictionErrorBand.WITHIN_3);
-		assertThat(PredictionErrorBand.of(new BigDecimal("0.05"))).isEqualTo(PredictionErrorBand.WITHIN_5);
-		assertThat(PredictionErrorBand.of(new BigDecimal("0.050001"))).isEqualTo(PredictionErrorBand.MISS);
-		// 유찰 환불 행은 오차율이 없다 — MISS로 떨어뜨리면 "틀렸다"가 된다
-		assertThat(PredictionErrorBand.of(null)).isNull();
+	void 밴드는_저장된_배수에서_읽는다() {
+		// ⚠️ 오차율을 다시 계산하지 않는다. error_rate는 **퍼센트**(0.68 = 0.68%)인데 비율로 읽어
+		// 전원 미적중이 됐던 버그가 여기서 났다(MR !226 리뷰 1). 저장값 매핑만 검증한다.
+		assertThat(PredictionBands.nameOf(5)).isEqualTo("WITHIN_1");
+		assertThat(PredictionBands.nameOf(3)).isEqualTo("WITHIN_3");
+		assertThat(PredictionBands.nameOf(1)).isEqualTo("WITHIN_5");
+		assertThat(PredictionBands.nameOf(0)).isEqualTo("MISS");
+		// 모르는 배수를 조용히 MISS로 만들지 않는다 — 집계에서 빠지고 드러난다
+		assertThat(PredictionBands.nameOf(7)).isNull();
+	}
+
+	@Test
+	void 밴드는_0건도_채워_항상_네_줄이다() {
+		// PRED-02도 4밴드를 항상 준다. 빠뜨리면 화면이 "0명"과 "집계 안 됨"을 구분하지 못한다
+		givenSold();
+		when(persistence.findPredictionBands(AUCTION_ID))
+			.thenReturn(List.of(new PredictionBandRow("WITHIN_1", 2L, 5, 2_500L)));
+
+		List<PredictionBandRow> bands = service.getResult(AUCTION_ID, null).predictionBands();
+
+		assertThat(bands).extracting(PredictionBandRow::band)
+			.containsExactly("WITHIN_1", "WITHIN_3", "WITHIN_5", "MISS");
+		assertThat(bands.get(1).participantCount()).isZero();
+		assertThat(bands.get(1).multiplier()).isEqualTo(3);
 	}
 
 	@Test
@@ -206,7 +220,7 @@ class AuctionResultQueryServiceTest {
 	void 유찰이면_입찰_홀드도_전액_해제된다() {
 		givenNoSale("FORCED");
 		when(persistence.findMyBid(AUCTION_ID, LOSER_ID))
-			.thenReturn(Optional.of(new MyBidRow(902L, 50_000L, false)));
+			.thenReturn(Optional.of(new MyBidRow(50_000L, false)));
 
 		AuctionResultQueryResult result = service.getResult(AUCTION_ID, LOSER_ID);
 
@@ -227,6 +241,27 @@ class AuctionResultQueryServiceTest {
 	}
 
 	@Test
+	void 강제_종료는_판매자에게도_재등록을_숨긴다() {
+		// 명세 「종료 사유」표: FORCED는 재등록 CTA 숨김, 대신 운영 검토 안내.
+		// 프론트가 viewerRole === SELLER && canRelist === true로 버튼을 그린다(MR !226 리뷰 3)
+		givenNoSale("FORCED");
+
+		assertThat(service.getResult(AUCTION_ID, SELLER_ID).canRelist()).isFalse();
+	}
+
+	@Test
+	void 모르는_종료_사유는_강제_종료로_좁힌다() {
+		// termination_reason에 CHECK 제약이 없다. 집계가 다른 문자열을 넣으면 프론트 유니온을
+		// 조용히 벗어나므로 3값으로 좁히고, 모르는 값은 재등록 CTA가 없는 쪽으로 떨어뜨린다
+		givenNoSale("CANCELLED_BY_ADMIN");
+
+		AuctionResultQueryResult result = service.getResult(AUCTION_ID, SELLER_ID);
+
+		assertThat(result.resultType()).isEqualTo("FORCED");
+		assertThat(result.canRelist()).isFalse();
+	}
+
+	@Test
 	void 입찰_내역은_본인만_나로_나머지는_마스킹된다() {
 		// 비크리 비공개 원칙(규칙 6) — 종료 후에만, 그것도 마스킹해서 공개한다
 		givenSold();
@@ -235,7 +270,7 @@ class AuctionResultQueryServiceTest {
 			new MaskedBidRow(LOSER_ID, "박구매", 74_000L, Instant.parse("2026-07-21T11:08:00Z"))
 		));
 		when(persistence.findMyBid(AUCTION_ID, LOSER_ID))
-			.thenReturn(Optional.of(new MyBidRow(901L, 74_000L, false)));
+			.thenReturn(Optional.of(new MyBidRow(74_000L, false)));
 
 		List<MaskedBidEntry> bids = service.getResult(AUCTION_ID, LOSER_ID).bids();
 

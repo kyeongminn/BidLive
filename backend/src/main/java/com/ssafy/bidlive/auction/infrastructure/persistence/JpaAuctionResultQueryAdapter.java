@@ -1,6 +1,5 @@
 package com.ssafy.bidlive.auction.infrastructure.persistence;
 
-import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -12,7 +11,7 @@ import com.ssafy.bidlive.auction.application.MaskedBidRow;
 import com.ssafy.bidlive.auction.application.MyBidRow;
 import com.ssafy.bidlive.auction.application.MyPredictionRow;
 import com.ssafy.bidlive.auction.application.PredictionBandRow;
-import com.ssafy.bidlive.auction.domain.PredictionErrorBand;
+import com.ssafy.bidlive.auction.application.PredictionBands;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 
@@ -50,18 +49,29 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 		  AND ar.deleted_at IS NULL
 		""";
 
-	/** 금액 내림차순 — 낙찰가(2등가)가 어느 줄에서 나왔는지 화면에서 보이게 한다 */
+	/**
+	 * <b>참여자당 최신 1건</b>만 내려간다({@code DISTINCT ON}). 상향 입찰로 행이 쌓이는데
+	 * 이력을 전부 주면 프론트가 {@code bids.length}를 "N명"으로, 정렬 순서를 순위로 쓰므로
+	 * <b>5명 방이 12명이 되고 순위가 밀린다</b>. 본인 옛 입찰도 "나"로 여러 줄 나온다(MR !226 리뷰 4).
+	 * 유효 입찰의 정의도 {@code SELECT_MY_BID}(최신 1건)와 같아야 한다.
+	 *
+	 * <p>바깥에서 금액 내림차순으로 다시 세운다 — 낙찰가(2등가)가 어느 줄에서 나왔는지 보이게.
+	 */
 	private static final String SELECT_BIDS = """
-		SELECT
-			m.member_id,
-			m.nickname,
-			b.amount,
-			b.submitted_at
-		FROM bid b
-		JOIN auction_participant ap ON ap.auction_participant_id = b.auction_participant_id
-		JOIN member m ON m.member_id = ap.member_id
-		WHERE ap.auction_room_id = :auctionId
-		ORDER BY b.amount DESC, b.submitted_at ASC
+		SELECT member_id, nickname, amount, submitted_at
+		FROM (
+			SELECT DISTINCT ON (ap.auction_participant_id)
+				m.member_id,
+				m.nickname,
+				b.amount,
+				b.submitted_at
+			FROM bid b
+			JOIN auction_participant ap ON ap.auction_participant_id = b.auction_participant_id
+			JOIN member m ON m.member_id = ap.member_id
+			WHERE ap.auction_room_id = :auctionId
+			ORDER BY ap.auction_participant_id, b.sequence_no DESC
+		) latest
+		ORDER BY amount DESC, submitted_at ASC
 		""";
 
 	/**
@@ -89,7 +99,7 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			pr.predicted_price,
 			pr.stake_amount,
 			result.result_status,
-			result.error_rate,
+			result.reward_multiplier,
 			result.payout_amount
 		FROM prediction pr
 		JOIN auction_participant ap ON ap.auction_participant_id = pr.auction_participant_id
@@ -100,11 +110,14 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 
 	/**
 	 * 밴드별 집계. <b>개별 예측가는 뽑지 않는다</b> — 인원과 지급 합계뿐이다(명세 §규칙).
-	 * 밴드 분류는 저장된 {@code reward_multiplier}를 쓴다: 정산 시점의 정책이 그 값에 박혀 있어서,
-	 * 배수가 나중에 바뀌어도 지난 경매의 결과가 흔들리지 않는다.
+	 *
+	 * <p>밴드 분류는 저장된 값을 쓴다(정산 시점의 정책이 거기 박혀 있다). <b>{@code result_status}까지
+	 * 함께 묶는 이유</b>는 {@code REFUNDED}의 배수가 ×1이라 {@code WITHIN_5}와 구분되지 않아서다 —
+	 * PRED-02 집계 어댑터도 둘을 함께 본다(MR !226 리뷰 2).
 	 */
 	private static final String SELECT_BANDS = """
 		SELECT
+			result.result_status,
 			result.reward_multiplier,
 			COUNT(*),
 			COALESCE(SUM(result.payout_amount), 0)
@@ -112,8 +125,7 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 		JOIN prediction pr ON pr.prediction_id = result.prediction_id
 		JOIN auction_participant ap ON ap.auction_participant_id = pr.auction_participant_id
 		WHERE ap.auction_room_id = :auctionId
-		GROUP BY result.reward_multiplier
-		ORDER BY result.reward_multiplier DESC
+		GROUP BY result.result_status, result.reward_multiplier
 		""";
 
 	private final EntityManager entityManager;
@@ -168,11 +180,7 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			return Optional.empty();
 		}
 		Object[] row = (Object[]) rows.get(0);
-		return Optional.of(new MyBidRow(
-			toLong(row[0]),
-			toLong(row[1]),
-			Boolean.TRUE.equals(row[2])
-		));
+		return Optional.of(new MyBidRow(toLong(row[1]), Boolean.TRUE.equals(row[2])));
 	}
 
 	@Override
@@ -190,7 +198,7 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			toLong(row[1]),
 			toLong(row[2]),
 			(String) row[3],
-			(BigDecimal) row[4],
+			row[4] == null ? null : ((Number) row[4]).intValue(),
 			row[5] == null ? null : toLong(row[5])
 		));
 	}
@@ -202,22 +210,20 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			.getResultList();
 		return rows.stream()
 			.map(Object[].class::cast)
-			.map(row -> new PredictionBandRow(
-				bandOf(((Number) row[0]).intValue()),
-				toLong(row[1]),
-				toLong(row[2])
-			))
+			// 환불은 오차 밴드가 아니다 — 배수가 ×1이라 WITHIN_5와 섞이므로 여기서 걸러 낸다
+			.filter(row -> !"REFUNDED".equals(row[0]))
+			.map(row -> {
+				int multiplier = ((Number) row[1]).intValue();
+				return new PredictionBandRow(
+					PredictionBands.nameOf(multiplier),
+					toLong(row[2]),
+					multiplier,
+					toLong(row[3])
+				);
+			})
+			// 알 수 없는 배수는 조용히 MISS로 만들지 않고 집계에서 뺀다
+			.filter(row -> row.band() != null)
 			.toList();
-	}
-
-	/** 저장된 배수 → 밴드. {@code ck_prediction_result_multiplier}가 0·1·3·5만 허용한다 */
-	private static PredictionErrorBand bandOf(int multiplier) {
-		return switch (multiplier) {
-			case 5 -> PredictionErrorBand.WITHIN_1;
-			case 3 -> PredictionErrorBand.WITHIN_3;
-			case 1 -> PredictionErrorBand.WITHIN_5;
-			default -> PredictionErrorBand.MISS;
-		};
 	}
 
 	private static long toLong(Object value) {

@@ -45,6 +45,8 @@ public record AuctionResultResponse(
 				result.finalPrice(),
 				// 비크리라 낙찰가는 2등가다. 유효 입찰이 하나뿐이면 하한가로 정해지는데,
 				// 그 판정은 집계 엔진 몫이라 지금은 계약 값만 고정해 둔다.
+				// TODO(S15P11A704-295): 집계가 붙으면 auction_result.second_highest_bid_amount가
+				//  null인 경우를 RESERVE_PRICE로 내린다 — 헤더 조회에 그 컬럼을 추가해야 한다.
 				"SECOND_PRICE",
 				null,
 				MyBidSettlementResponse.from(result.myBidSettlement()),
@@ -121,7 +123,7 @@ public record AuctionResultResponse(
 				settlement.predictedPrice(),
 				settlement.stakeAmount(),
 				settlement.result(),
-				settlement.errorBand() == null ? null : settlement.errorBand().name(),
+				settlement.errorBand(),
 				settlement.multiplier(),
 				settlement.payoutAmount(),
 				settlement.refundAmount()
@@ -151,9 +153,9 @@ public record AuctionResultResponse(
 			com.ssafy.bidlive.auction.application.PredictionBandRow row
 		) {
 			return new PredictionBandResponse(
-				row.band().name(),
+				row.band(),
 				row.participantCount(),
-				row.band().multiplier(),
+				row.multiplier(),
 				row.totalPayoutAmount()
 			);
 		}

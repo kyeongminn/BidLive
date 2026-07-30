@@ -5,9 +5,9 @@ import static com.ssafy.bidlive.auction.domain.AuctionResultErrorCode.PREDICTION
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import com.ssafy.bidlive.auction.domain.AuctionResultViewerRole;
-import com.ssafy.bidlive.auction.domain.PredictionErrorBand;
 import com.ssafy.bidlive.auction.domain.SellerNicknameMask;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,12 +21,24 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>마스킹은 전부 여기서 한다 — 화면이 원문을 받아 가리는 구조면 개발자 도구로 걷어낼 수 있다
  * (AGENTS.md 규칙 6).
+ *
+ * <p><b>정산 값은 다시 계산하지 않는다.</b> 적중 여부·배수는 정산기가 저장한 것을 옮기기만 한다.
+ * 다시 계산하면 정산 시점의 정책과 갈리고, 실제로 갈렸다 — {@code error_rate}는 <b>퍼센트</b>인데
+ * 비율로 읽어 전원 미적중이 됐다(MR !226 리뷰 1).
  */
 @Service
 public class AuctionResultQueryService {
 
 	/** 본인 행에 붙는 라벨. 프론트가 이 값으로 "내 입찰" 강조를 건다 */
 	private static final String MY_LABEL = "나";
+
+	/** 유찰 사유. 프론트 유니온이 이 셋뿐이라 서버에서 좁혀 준다 — 집계가 다른 값을 넣어도 새지 않게 */
+	private static final Set<String> NO_SALE_REASONS = Set.of("NO_BID", "HOST_LEFT", "FORCED");
+
+	/** 강제 종료는 재등록 대신 운영 검토 안내를 띄운다(명세 「종료 사유」표·§규칙) */
+	private static final String FORCED = "FORCED";
+
+	private static final String REFUNDED = "REFUNDED";
 
 	private final AuctionResultQueryPersistence persistence;
 
@@ -52,13 +64,14 @@ public class AuctionResultQueryService {
 		AuctionResultViewerRole role = resolveRole(header, viewerMemberId, myBid, myPrediction);
 
 		if (!header.sold()) {
+			String reason = noSaleReason(header.terminationReason());
 			return AuctionResultQueryResult.noSale(
 				header.auctionId(),
-				header.terminationReason(),
+				reason,
 				role,
 				myBid.map(bid -> BidSettlement.released(bid.amount())).orElse(null),
 				myPrediction.map(AuctionResultQueryService::refundedPrediction).orElse(null),
-				role == AuctionResultViewerRole.SELLER
+				role == AuctionResultViewerRole.SELLER && !FORCED.equals(reason)
 			);
 		}
 
@@ -70,8 +83,16 @@ public class AuctionResultQueryService {
 			myBid.map(bid -> settleBid(bid, header.finalPrice())).orElse(null),
 			myPrediction.map(AuctionResultQueryService::settlePrediction).orElse(null),
 			maskedBids(auctionId, viewerMemberId),
-			persistence.findPredictionBands(auctionId)
+			PredictionBands.fill(persistence.findPredictionBands(auctionId))
 		);
+	}
+
+	/**
+	 * {@code termination_reason}에는 CHECK 제약이 없다. 집계가 다른 문자열을 넣으면 프론트 유니온을
+	 * 조용히 벗어나므로 서버에서 3값으로 좁힌다 — 모르는 값은 재등록 CTA가 없는 쪽으로 떨어뜨린다.
+	 */
+	private static String noSaleReason(String terminationReason) {
+		return NO_SALE_REASONS.contains(terminationReason) ? terminationReason : FORCED;
 	}
 
 	/**
@@ -132,28 +153,34 @@ public class AuctionResultQueryService {
 		return new BidSettlement("WON", bid.amount(), finalPrice, bid.amount() - finalPrice);
 	}
 
+	/** 저장된 정산 결과를 옮기기만 한다 — 적중 판정을 여기서 다시 하지 않는다 */
 	private static PredictionSettlement settlePrediction(MyPredictionRow row) {
-		PredictionErrorBand band = PredictionErrorBand.of(row.errorRate());
-		boolean hit = band != null && band != PredictionErrorBand.MISS;
+		boolean refunded = REFUNDED.equals(row.resultStatus());
+		String band = refunded || row.rewardMultiplier() == null
+			? null
+			: PredictionBands.nameOf(row.rewardMultiplier());
 		return new PredictionSettlement(
 			row.predictionId(),
 			row.predictedPrice(),
 			row.stakeAmount(),
-			hit ? "HIT" : "MISS",
+			row.resultStatus(),
 			band,
-			band == null ? null : band.multiplier(),
-			row.payoutAmount() == null ? 0L : row.payoutAmount(),
-			null
+			row.rewardMultiplier(),
+			row.payoutAmount(),
+			refunded ? row.stakeAmount() : null
 		);
 	}
 
-	/** 유찰·강제 종료는 사유와 무관하게 스테이크를 전액 환불한다(명세 「종료 사유」표) */
+	/**
+	 * 유찰·강제 종료는 사유와 무관하게 스테이크를 전액 환불한다(명세 「종료 사유」표).
+	 * 정산 행이 아직 없을 수도 있으므로 저장값을 기다리지 않고 환불로 확정한다.
+	 */
 	private static PredictionSettlement refundedPrediction(MyPredictionRow row) {
 		return new PredictionSettlement(
 			row.predictionId(),
 			row.predictedPrice(),
 			row.stakeAmount(),
-			"REFUNDED",
+			REFUNDED,
 			null,
 			null,
 			null,
