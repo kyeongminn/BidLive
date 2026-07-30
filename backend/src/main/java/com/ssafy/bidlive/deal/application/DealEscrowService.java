@@ -116,7 +116,7 @@ public class DealEscrowService {
 		}
 
 		Instant now = clock.instant();
-		escrowPersistence.completeDeal(dealId, now);
+		escrowPersistence.completeDeal(dealId, now, DealStatus.COMPLETED);
 		return new DealTransitionResults.Receipt(
 			dealId,
 			DealStatus.COMPLETED,

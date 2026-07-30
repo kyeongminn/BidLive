@@ -104,6 +104,20 @@ public class JpaDealEscrowAdapter implements DealEscrowPersistence {
 		WHERE deal_id = :dealId
 		""";
 
+	/**
+	 * 자동 확정 대상. `deal_shipping`을 INNER JOIN하는 이유는 발송 확인이 있어야
+	 * `auto_confirm_at`이 채워지고, 그 값이 없는 거래는 애초에 대상이 아니기 때문이다.
+	 */
+	private static final String FIND_AUTO_CONFIRM_DUE = """
+		SELECT d.deal_id
+		FROM deal d
+		JOIN deal_shipping ds ON ds.deal_id = d.deal_id
+		WHERE d.deal_status = :waitingReceipt
+			AND ds.auto_confirm_at IS NOT NULL
+			AND ds.auto_confirm_at <= :dueAt
+		ORDER BY ds.auto_confirm_at, d.deal_id
+		""";
+
 	private static final String EXISTS_LEDGER_KEY = """
 		SELECT EXISTS (
 			SELECT 1 FROM trade_point_ledger WHERE idempotency_key = :idempotencyKey
@@ -203,17 +217,29 @@ public class JpaDealEscrowAdapter implements DealEscrowPersistence {
 	}
 
 	@Override
-	public void completeDeal(long dealId, Instant confirmedAt) {
+	public void completeDeal(long dealId, Instant confirmedAt, DealStatus status) {
 		entityManager.createNativeQuery(UPSERT_RECEIPT)
 			.setParameter("dealId", dealId)
 			.setParameter("confirmedAt", confirmedAt)
 			.executeUpdate();
 		entityManager.createNativeQuery(COMPLETE_DEAL)
-			.setParameter("status", DealStatus.COMPLETED.name())
+			.setParameter("status", status.name())
 			.setParameter("escrowStatus", ESCROW_RELEASED)
 			.setParameter("completedAt", confirmedAt)
 			.setParameter("dealId", dealId)
 			.executeUpdate();
+	}
+
+	@Override
+	public List<Long> findAutoConfirmDueDealIds(Instant dueAt, int limit) {
+		List<?> rows = entityManager.createNativeQuery(FIND_AUTO_CONFIRM_DUE)
+			.setParameter("waitingReceipt", DealStatus.WAITING_RECEIPT.name())
+			.setParameter("dueAt", dueAt)
+			.setMaxResults(limit)
+			.getResultList();
+		return rows.stream()
+			.map(row -> ((Number) row).longValue())
+			.toList();
 	}
 
 	@Override
