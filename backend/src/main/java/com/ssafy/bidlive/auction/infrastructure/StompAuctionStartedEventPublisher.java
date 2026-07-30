@@ -6,6 +6,7 @@ import java.util.Objects;
 
 import com.ssafy.bidlive.auction.domain.AuctionStartedEvent;
 import com.ssafy.bidlive.common.event.WsEvent;
+import org.springframework.core.annotation.Order;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -19,7 +20,17 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * (`WsEvent` 주석). 그래서 `data`는 이벤트 명세가 정한 `startedAt`·`endAt` 둘뿐이다.
  */
 @Component
+@Order(StompAuctionStartedEventPublisher.LISTENER_ORDER)
 public class StompAuctionStartedEventPublisher {
+
+	/**
+	 * 입찰 실시간 상태 초기화(`RedisAuctionStateInitializer`, order 0) **뒤에** 돈다.
+	 *
+	 * <p>먼저 돌면 초기화가 실패했을 때 전원이 라이브로 넘어간 뒤 모든 입찰이
+	 * `AUCTION_NOT_FOUND`로 거절된다 — 사용자가 이유를 알 수 없는 상태다. 순서를 명시하지 않으면
+	 * 빈 등록 순서에 달려 결정적이지 않다 (MR !204 리뷰).
+	 */
+	static final int LISTENER_ORDER = 100;
 
 	static final String AUCTION_DESTINATION_PATTERN = "/topic/auctions/%d";
 	static final String AUCTION_STARTED_EVENT_TYPE = "AUCTION_STARTED";
