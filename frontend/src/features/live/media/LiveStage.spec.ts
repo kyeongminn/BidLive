@@ -445,14 +445,18 @@ describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
     return wrapper.get('[data-live-controls]').classes()
   }
 
-  it('우하단 코너에서 세로로 쌓는다 (S15P11A704-475)', async () => {
+  it('우하단 코너에 둔다 — lg는 가로 한 줄, 좁은 화면은 세로 스택 (S15P11A704-475)', async () => {
     // 464는 와이어프레임의 `.stage:hover` 상승값(-62px)까지 따라 하단 78px에 뒀다.
     // 475에서 그 상승을 버렸다 — 전체화면을 더 내려 달라는 요청이고, 코너가 와이어프레임의 기본 자리다.
-    // 세로로 쌓으면 전체화면이 16~44px(코너), 오디오가 52~82px가 되어 매직 넘버가 gap-2로 대체된다.
+    //
+    // 배치가 폭에 따라 갈리는 이유는 prodbar 예약 때문이다. 가로 한 줄이면 클러스터(최대 214px) 자리를
+    // 프레임이 비워 줘야 하는데, 360px 화면의 스테이지는 336px뿐이라 제목에 20px만 남는다.
+    // 그래서 좁은 화면은 오디오를 prodbar 위로 올려 세로로 쌓는다. 짝: LiveLayout.spec의 예약 테스트.
     const cls = await cluster()
     expect(cls).toContain('right-4')
     expect(cls).toContain('bottom-4')
-    expect(cls).toContain('flex-col') // 가로 한 줄이 아니라 세로 스택
+    expect(cls).toContain('flex-col') // 좁은 화면 기본값
+    expect(cls).toContain('lg:flex-row') // 요청받은 모습 — 오디오가 전체화면 왼쪽
     expect(cls.some((c) => c.includes('translate-y'))).toBe(false) // 62px 상승 제거
     expect(cls).not.toContain('top-16') // 423의 우상단 자리
   })

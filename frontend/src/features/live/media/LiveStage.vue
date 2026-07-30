@@ -431,14 +431,18 @@ onUnmounted(() => {
          어긋난 상태였다.
 
          464는 와이어프레임의 `.stage:hover`에서의 `translateY(-62px)`까지 따라 하단 78px에 뒀는데,
-         **475에서 그 상승을 버리고 코너에서 세로로 쌓는다** — 전체화면을 더 내려 달라는 요청이다.
-         매직 넘버가 사라지고(gap-2가 대신한다) 464가 「세로로 쌓아 폭 경쟁을 만들지 않는다」고 정한
-         구성으로도 돌아간다. 지금 자리(아래에서):
-          · 전체화면 16~44px — 코너. **prodbar 본문(16~52px)과 같은 줄이라** 프레임 쪽에 우측 여백을
-            예약해 뒀다(LiveLayout의 `pr-14`). z-[7]로 클릭은 이쪽이 이긴다.
-          · 오디오 알약 52~82px — prodbar 본문 바로 위. 여백 예약이 필요 없다.
-         부수 효과로 464가 만든 겹침 둘이 사라졌다(S15P11A704-468): Vibe 칩(96~126px)과 컨트롤 최상단(82px)이
-         떨어지고, 모바일 세로에서 재연결 배지(위에서 64~94px)와도 떨어진다(197px 스테이지에서 115~181px).
+         **475에서 그 상승을 버리고 코너로 내린다** — 전체화면을 더 내려 달라는 요청이다.
+         매직 넘버는 gap-2가 대신한다.
+
+         **배치가 폭에 따라 갈린다.** 요청은 「오디오를 전체화면 왼쪽에」이고 그게 lg 이상에서의 모습이다.
+          · lg 이상 — 가로 한 줄(오디오 · 전체화면), 둘 다 하단 16~46px. prodbar 본문(16~52px)과 같은 줄이라
+            프레임에 **240px(`lg:pr-60`)를 예약**해 둔다. 클러스터 최대 폭이 214px(음소거 라벨 + 슬라이더
+            펼침) + 오프셋 16px이라 그만큼 필요하다. 1280px 화면에서 제목 영역이 626px 남아 문제없다.
+          · lg 미만 — **세로 스택**을 유지한다(전체화면 16~44px, 오디오 52~82px). 가로로 놓으면 같은 240px를
+            예약해야 하는데 360px 화면의 스테이지는 336px뿐이라 제목에 20px만 남는다. 그래서 여기서는
+            오디오를 prodbar 본문 위로 올리고, 프레임 예약은 전체화면 몫(`pr-14`)만 둔다.
+         세로 스택 덕분에 464가 만든 겹침 둘도 좁은 화면에서 사라졌다(S15P11A704-468): Vibe 칩(96~126px)과
+         컨트롤 최상단(82px)이 떨어지고, 재연결 배지(위에서 64~94px)와도 떨어진다(197px 스테이지에서 115~181px).
 
          ⚠️ z만 와이어프레임과 다르다(z-[7] vs 디자인 z-index:6). 디자인은 fsbtn이 prodbar **뒤 형제**라
          같은 z로도 이기지만, 우리 컨트롤은 #video 슬롯 안(prodbar보다 앞)이라 같은 z면 진다. 지면 클릭까지
@@ -466,7 +470,7 @@ onUnmounted(() => {
     <div
       v-if="canControlAudio || showFullscreenButton"
       data-live-controls
-      class="absolute right-4 bottom-4 z-[7] flex flex-col items-end gap-2 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
+      class="absolute right-4 bottom-4 z-[7] flex flex-col items-end gap-2 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none lg:flex-row lg:items-center [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
     >
       <!-- 오디오 묶음 (S15P11A704-465) — 스피커 + 펼쳐지는 음량 슬라이더. 유튜브와 같은 구성이다.
            `group/volume`이 스피커·슬라이더를 함께 감싸는 이유: 스피커만 hover 소스로 두면 포인터가

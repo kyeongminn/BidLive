@@ -107,14 +107,15 @@ describe('LiveLayout #video 슬롯의 fullscreen-target', () => {
   // 내려와 이 정보 바의 본문과 같은 줄에 앉는다. 타이틀이 flex-1 + truncate라 우측 예약이 없으면
   // 긴 상품명이 버튼 아래로 파고든다(버튼이 z-[7]이라 글자 위에 덮인다).
   // px-5로 되돌리면 pr 예약이 사라지는데 화면은 「타이틀이 조금 더 긴」 정도로만 보여 눈에 안 걸린다.
-  it('제품 정보 바가 우측에 전체화면 버튼 자리를 예약한다', async () => {
+  it('제품 정보 바가 우측에 시청 컨트롤 자리를 예약한다 — 폭에 따라 두 값', async () => {
     const { wrapper } = await mountWithProbe()
     // 타이틀(.truncate)에서 두 칸 올라가면 정보 바다 — z-[6] 같은 클래스는 CSS 셀렉터 이스케이프가 필요해 피한다
     const title = wrapper.get('.truncate').element
     const prodbar = title.parentElement?.parentElement as HTMLElement
     const cls = [...prodbar.classList]
     expect(cls).toContain('bottom-0') // 정보 바를 제대로 잡았는지 확인
-    expect(cls).toContain('pr-14')
+    expect(cls).toContain('pr-14') // 좁은 화면: 세로 스택이라 전체화면(28px) 몫만
+    expect(cls).toContain('lg:pr-60') // lg: 가로 한 줄이라 클러스터 214px + 오프셋 16px
     // px-5와 섞으면 어느 쪽이 이기는지 정렬 순서에 달린다 — 갈라 쓴 상태를 고정한다
     expect(cls).toContain('pl-5')
     expect(cls).not.toContain('px-5')

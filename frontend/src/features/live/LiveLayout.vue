@@ -136,14 +136,19 @@ const { display, urgent } = useCountdown(() => live.endsAt, {
 
           <!-- 제품 타이틀 바(하단) — 디자인 prodbar: hover 시 slide-in, 모바일은 상시 노출 -->
           <!--
-            `pr-14`는 **우하단 전체화면 버튼 자리 예약**이다(S15P11A704-475). 그 버튼이 코너(하단 16~44px)로
-            내려와 이 바의 본문과 같은 줄에 앉는다. 타이틀이 `flex-1` + `truncate`라 예약이 없으면 긴 상품명이
-            버튼 아래로 파고든다 — 버튼은 z-[7]이라 글자 위에 덮인다.
+            우측 여백은 **시청 컨트롤 자리 예약**이다(S15P11A704-475). 컨트롤이 코너로 내려와 이 바의
+            본문과 같은 줄에 앉는데, 타이틀이 `flex-1` + `truncate`라 예약이 없으면 긴 상품명이 컨트롤
+            아래로 파고든다 — 컨트롤은 z-[7]이라 글자 위에 덮인다.
+            **두 값인 이유는 컨트롤 배치가 폭에 따라 갈리기 때문이다.**
+             · `lg:pr-60`(240px) — lg 이상은 오디오·전체화면이 가로 한 줄이다. 클러스터 최대 폭 214px
+               (음소거 라벨 + 슬라이더 펼침) + 오프셋 16px. 1280px 화면에서 제목 영역이 626px 남는다.
+             · `pr-14`(56px) — lg 미만은 오디오가 이 바 위로 올라가 세로로 쌓이므로 전체화면(28px) 몫만
+               예약한다. 여기서 240px를 예약하면 360px 화면에서 제목에 20px만 남는다.
             `px-5`를 쓰지 않고 `pl-5 pr-14`로 나눈 이유: px와 pr을 같이 쓰면 어느 쪽이 이기는지 클래스 정렬
             순서에 달려 조용히 뒤집힐 수 있다. 갈라 쓰면 그 의존이 없다.
           -->
           <div
-            class="from-ink/90 via-ink/60 text-on-dark absolute inset-x-0 bottom-0 z-[6] flex items-center gap-3 bg-gradient-to-t to-transparent pt-9 pr-14 pb-4 pl-5 transition-all duration-300 motion-reduce:transition-none lg:translate-y-full lg:opacity-0 lg:group-hover:translate-y-0 lg:group-hover:opacity-100"
+            class="from-ink/90 via-ink/60 text-on-dark absolute inset-x-0 bottom-0 z-[6] flex items-center gap-3 bg-gradient-to-t to-transparent pt-9 pr-14 pb-4 pl-5 transition-all duration-300 motion-reduce:transition-none lg:translate-y-full lg:pr-60 lg:opacity-0 lg:group-hover:translate-y-0 lg:group-hover:opacity-100"
           >
             <div class="min-w-0 flex-1">
               <div class="truncate text-sm leading-tight font-semibold">{{ title }}</div>
