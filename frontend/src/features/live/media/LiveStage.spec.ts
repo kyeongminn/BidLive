@@ -267,6 +267,120 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
   })
 })
 
+// 음량 슬라이더 (S15P11A704-465) — 유튜브 방식. 판정이 muted 하나가 아니라 (muted, volume) 둘로 갈려서
+// 경계가 여럿이다: 0까지 내린 무음, 그 상태의 스피커 복구, 슬라이더 조작의 음소거 해제.
+// 그 조합이 어긋나면 "버튼을 눌렀는데 아무 일도 안 일어난다"로만 드러나므로 여기서 잠근다.
+describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
+  async function live() {
+    h.isMock.value = false
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+    return {
+      wrapper,
+      video: wrapper.find('video').element as HTMLVideoElement,
+      slider: () => wrapper.get('[aria-label="음량"]'),
+      speaker: () => wrapper.get('button[aria-label="소리 켜기"], button[aria-label="음소거"]'),
+    }
+  }
+
+  /** 슬라이더를 특정 퍼센트로 움직인다 — 실제 range의 input 이벤트와 같은 경로. */
+  async function drag(slider: ReturnType<Awaited<ReturnType<typeof live>>['slider']>, pct: number) {
+    await slider.setValue(String(pct))
+  }
+
+  it('range로 만든다 — div로 만들면 키보드로 못 쓴다', async () => {
+    const { slider } = await live()
+    expect(slider().attributes('type')).toBe('range')
+    // 리더에 읽히는 값이라 0~1이 아니라 퍼센트다(0.65보다 65가 낫다)
+    expect(slider().attributes('min')).toBe('0')
+    expect(slider().attributes('max')).toBe('100')
+  })
+
+  it('움직이면 <video>.volume에 반영된다', async () => {
+    const { video, slider } = await live()
+    await drag(slider(), 40)
+    expect(video.volume).toBeCloseTo(0.4)
+  })
+
+  it('움직이면 음소거가 풀린다 — 465의 확정 결정(유튜브와 동일)', async () => {
+    const { video, slider } = await live()
+    expect(video.muted).toBe(true) // 421 자동재생 대응으로 muted 시작
+
+    await drag(slider(), 60)
+
+    // 음량만 올리고 muted가 남으면 소리가 안 나 고장으로 읽힌다. 슬라이더 조작이 곧 사용자 제스처다.
+    expect(video.muted).toBe(false)
+    expect(video.volume).toBeCloseTo(0.6)
+  })
+
+  it('0까지 내리면 무음 표시가 된다 — muted는 false여도 소리는 안 난다', async () => {
+    const { wrapper, video, slider } = await live()
+    await drag(slider(), 70) // 먼저 음소거를 풀어 둔다
+    expect(wrapper.find('button[aria-label="음소거"]').exists()).toBe(true)
+
+    await drag(slider(), 0)
+
+    // 여기서 아이콘이 「소리 나는 중」으로 남으면 화면이 거짓말을 한다
+    expect(video.muted).toBe(false)
+    expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(true)
+  })
+
+  it('0으로 내린 뒤 스피커를 누르면 직전 음량으로 돌아온다', async () => {
+    const { video, slider, speaker } = await live()
+    await drag(slider(), 70)
+    await drag(slider(), 0)
+
+    await speaker().trigger('click')
+
+    // muted만 풀면 volume이 0이라 여전히 무음이다 — 버튼이 먹은 것처럼 보인다
+    expect(video.muted).toBe(false)
+    expect(video.volume).toBeCloseTo(0.7)
+  })
+
+  it('0으로 내린 것은 음소거 의사다 — 그때는 muted를 풀지 않는다', async () => {
+    const { video, slider } = await live()
+    expect(video.muted).toBe(true)
+
+    await drag(slider(), 0)
+
+    expect(video.muted).toBe(true) // 무음 의사를 뒤집지 않는다
+  })
+
+  it('스피커와 슬라이더가 같은 hover 그룹 안에 있다', async () => {
+    // 스피커만 hover 소스로 두면 포인터가 슬라이더로 넘어가는 순간 접혀 조절이 불가능하다.
+    // 그래서 펼침 조건은 **둘을 함께 감싼 그룹**의 hover여야 한다.
+    const { wrapper } = await live()
+    const speaker = wrapper.get('button[aria-label="소리 켜기"]').element
+    const box = wrapper.get('[aria-label="음량"]').element.parentElement as HTMLElement // 폭을 접는 span
+    const group = box.parentElement as HTMLElement
+
+    expect(group.classList.contains('group/volume')).toBe(true)
+    expect(group.contains(speaker)).toBe(true)
+    expect(box.className).toContain('group-hover/volume:w-20')
+  })
+
+  it('접는 것은 hover 가능한 환경에서만 — 464와 같은 축이다', async () => {
+    // 뷰포트 폭으로 가르면 iPad 가로에서 음량을 조절할 방법이 사라진다(464 리뷰에서 확인한 함정).
+    const { wrapper } = await live()
+    const cls = (wrapper.get('[aria-label="음량"]').element.parentElement as HTMLElement).className
+    const hiding = cls.split(/\s+/).filter((c) => /(^|:)(w-0|opacity-0)$/.test(c))
+    expect(hiding.length).toBeGreaterThan(0)
+    expect(hiding.every((c) => c.startsWith('[@media(hover:hover)]:'))).toBe(true)
+    // 키보드로 탭이 닿는 순간 펼쳐져야 한다 — 이건 미디어 조건 없이
+    expect(cls).toContain('focus-within:w-20')
+  })
+
+  it('목 모드엔 슬라이더가 없다 — 소리가 없는 플레이스홀더다', async () => {
+    h.isMock.value = true
+    const wrapper = mount(LiveStage, { props: { roomId: 1 } })
+    await flushPromises()
+    expect(wrapper.find('[aria-label="음량"]').exists()).toBe(false)
+  })
+})
+
 // 우하단 hover 클러스터 (S15P11A704-464).
 //
 // 여기만 **클래스 문자열을 단정한다.** 노출·위치가 순수 CSS(hover·미디어쿼리·z 경쟁)라 jsdom이 계산해 주지
