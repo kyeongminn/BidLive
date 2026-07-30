@@ -16,6 +16,7 @@
 | 인증 | 불필요 |
 | 공개 범위 | Internal |
 | 담당자 | 신희원 |
+| 구현 | ✅ **구현됨** — `KakaoOAuth2AuthenticationSuccessHandler` — OAuth 콜백에서 신규 회원 자동 가입 (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | BE 내부 |
 | 의존 대상 | PostgreSQL |

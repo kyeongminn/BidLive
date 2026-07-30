@@ -12,6 +12,8 @@
 - 에이전트는 작업 scope에 포함된 `docs/api/{domain}/**` 문서만 구현·수정한다.
 - `확정` 상태의 계약을 구현 기준으로 사용한다.
 - `작성 중`, `검토 중`, `예정`, 상태 미지정 항목은 확정 계약으로 간주하지 않는다.
+- ⚠️ **`상태`와 `구현`은 다른 축이다.** `상태: 확정`은 계약이 확정됐다는 뜻이고, 실제로 서버에
+  붙었는지는 메타데이터 표의 **`구현` 행**이 말한다 — 아래 「구현 현황」 참조.
 - 코드와 로컬 명세를 같은 변경에서 함께 갱신한다.
 - Notion 원본을 변경했다면 관련 로컬 문서도 동기화한다.
 - Notion과 로컬 문서가 다르면 구현을 추측하지 않고 차이와 영향을 먼저 보고한다.
@@ -26,6 +28,66 @@
 | AI | 상품 분석·검열은 `product`, 중간 입장 요약은 `auction`, 채팅 문맥 검열은 `chat` |
 | 포인트 | `wallet` |
 | 입찰·예측·채팅·공통 | `bid`, `prediction`, `chat`, `common` |
+
+## 구현 현황 — 담당자 `신희원` (42건)
+
+> **`상태: 확정`은 "명세가 확정됐다"는 뜻이지 "구현됐다"는 뜻이 아니다.** 둘이 자주 혼동돼서
+> 각 명세의 메타데이터 표에 **`| 구현 |` 행**을 따로 넣었다. 근거는 추측이 아니라
+> **백엔드 소스의 `@RestController` 매핑 전수 대조**이고, 컨트롤러 클래스명을 함께 적었다.
+>
+> 마지막 대조: **2026-07-30** (`dev` 기준). ⚠️ **이 표는 며칠이면 낡는다** — 고칠 때
+> 기억에 의존하지 말고 매핑을 다시 훑는다.
+
+| | 기능 ID | Method | Path / Destination | 근거 · 비고 |
+| --- | --- | --- | --- | --- |
+| ❌ | `AI-03` | `GET` | [/api/v1/auction-rooms/{auctionId}/catch-up-summary](./auction/ai-03-get-auction-rooms-by-auctionid-catch-up-summary-2ae776eb.md) | 프론트는 `catchUpSummaryAvailable: false`로 카드를 감춘다 (ROOM-07 join 응답) |
+| ❌ | `DEAL-01` | `GET` | [/api/v1/members/me/deals](./deal/deal-01-get-members-me-deals-4a7776eb.md) | 거래 **목록**이다. 「할 일」(`/members/me/deals/todos`)만 구현돼 있다 |
+| ❌ | `DEAL-06, DEAL-08` | `GET` | [/api/v1/auction-rooms/{auctionId}/result](./auction/deal-06-deal-08-get-auction-rooms-by-auctionid-result-800776eb.md) | 프론트 결과 화면은 아직 목이다 (`shared/api/results.ts`) |
+| ❌ | `DEAL-09` | `POST` | [/api/v1/admin/auctions/{auctionId}/force-end](./auction/deal-09-post-admin-auctions-by-auctionid-force-end-0c1776eb.md) | 관리자 강제 종료. 대응 화면도 없다 |
+| 🚫 | `—` | `—` | [(문서)](./auction/room-03-get-auctions-categoryid-1-status-live-size-20-cursor-by-cursor-293776eb.md) | 폐기 (2026-07-30) — ROOM-02가 완전히 포함한다. 새 엔드포인트를 만들지 않는다 |
+| ✅ | `DEAL-04` | `POST` | [/api/v1/auctions/{auctionId}/reports](./report/deal-04-post-auctions-by-auctionid-reports-b7d776eb.md) | `AuctionReportController` |
+| ✅ | `DEAL-05` | `INTERNAL` | [내부 처리](./deal/deal-05-internal-internal-a43776eb.md) | `DealAutoConfirmService` (S15P11A704-489) — 발송 7일 경과 자동 확정 배치 |
+| ✅ | `DEAL-05` | `PATCH` | [/api/v1/deals/{dealId}/shipping-address](./deal/deal-05-patch-deals-by-dealid-shipping-address-620776eb.md) | `DealEscrowController` |
+| ✅ | `DEAL-05` | `POST` | [/api/v1/deals/{dealId}/receipt-confirmation](./deal/deal-05-post-deals-by-dealid-receipt-confirmation-f26776eb.md) | `DealEscrowController` |
+| ✅ | `DEAL-05` | `POST` | [/api/v1/deals/{dealId}/shipment-confirmation](./deal/deal-05-post-deals-by-dealid-shipment-confirmation-255776eb.md) | `DealEscrowController` |
+| ✅ | `MEM-01` | `GET` | [/login/oauth2/code/kakao](./auth/mem-01-get-login-oauth2-code-kakao-aa6776eb.md) | Spring Security `oauth2Login` (`SecurityConfig`) — 프레임워크 제공 |
+| ✅ | `MEM-01` | `GET` | [/oauth2/authorization/kakao](./auth/mem-01-get-oauth2-authorization-kakao-203776eb.md) | Spring Security `oauth2Login` (`SecurityConfig`) — 프레임워크 제공 |
+| ✅ | `MEM-01` | `INTERNAL` | [내부 처리](./auth/mem-01-internal-internal-951776eb.md) | `KakaoOAuth2AuthenticationSuccessHandler` — OAuth 콜백에서 신규 회원 자동 가입 |
+| ✅ | `MEM-01` | `POST` | [/api/v1/auth/logout](./auth/mem-01-post-auth-logout-fbb776eb.md) | `LogoutController` |
+| ✅ | `MEM-01` | `POST` | [/api/v1/auth/oauth2/token](./auth/mem-01-post-auth-oauth2-token-769776eb.md) | `OAuthTokenController` |
+| ✅ | `MEM-01` | `POST` | [/api/v1/auth/refresh](./auth/mem-01-post-auth-refresh-1a0776eb.md) | `AccessTokenRefreshController` |
+| ✅ | `MEM-02` | `GET` | [/api/v1/members/me/deals/todos](./deal/mem-02-get-members-me-deals-todos-27e776eb.md) | `DealTodoController` |
+| ✅ | `MEM-02` | `GET` | [/api/v1/members/me](./member/mem-02-get-members-me-58a776eb.md) | `ProfileQueryController` |
+| ✅ | `MEM-02` | `GET` | [/api/v1/members/me/auctions/hosted](./member/mem-02-get-members-me-auctions-hosted-bdc776eb.md) | `HostedAuctionQueryController` |
+| ✅ | `MEM-02` | `GET` | [/api/v1/members/me/auctions/participated](./member/mem-02-get-members-me-auctions-participated-87d776eb.md) | `ParticipatedAuctionQueryController` |
+| ✅ | `MEM-02` | `GET` | [/api/v1/members/me/auctions/won](./member/mem-02-get-members-me-auctions-won-a2d776eb.md) | `WonAuctionQueryController` |
+| ✅ | `MEM-02` | `GET` | [/api/v1/members/nickname-availability](./member/mem-02-get-members-nickname-availability-0de776eb.md) | `NicknameAvailabilityController` |
+| ✅ | `MEM-02` | `GET` | [/api/v1/terms?purpose=ONBOARDING](./member/mem-02-get-terms-purpose-onboarding-3af776eb.md) | `TermsController` |
+| ✅ | `MEM-02` | `PATCH` | [/api/v1/members/me](./member/mem-02-patch-members-me-2fc776eb.md) | `ProfileUpdateController` |
+| ✅ | `MEM-02` | `POST` | [/api/v1/members/me/terms-agreements](./member/mem-02-post-members-me-terms-agreements-662776eb.md) | `TermsAgreementController` |
+| ✅ | `PNT-01` | `GET` | [/api/v1/members/me/wallets](./wallet/pnt-01-get-members-me-wallets-2e8776eb.md) | `WalletQueryController` |
+| ✅ | `PNT-01` | `POST` | [/api/v1/members/me/wallets/trade/charge](./wallet/pnt-01-post-members-me-wallets-trade-charge-4b6776eb.md) | `TradePointChargeController` |
+| ✅ | `PNT-01` | `POST` | [/api/v1/members/me/wallets/trade/refunds](./wallet/pnt-01-post-members-me-wallets-trade-refunds-b98776eb.md) | `TradePointRefundController` |
+| ✅ | `PNT-02` | `GET` | [/api/v1/members/me/point-ledgers](./wallet/pnt-02-get-members-me-point-ledgers-499776eb.md) | `PointLedgerQueryController` |
+| ✅ | `PNT-03` | `INTERNAL` | [내부 처리](./wallet/pnt-03-internal-internal-556776eb.md) | `TradePointOperationService` (S15P11A704-498) — 홀드·해제·정산 |
+| ✅ | `PNT-05` | `INTERNAL` | [내부 처리](./wallet/pnt-05-internal-internal-fa7776eb.md) | `BettingPointGrantService` (S15P11A704-505) — 베팅 포인트 지급 |
+| ✅ | `ROOM-01` | `POST` | [/api/v1/auction-rooms](./auction/room-01-post-auction-rooms-177776eb.md) | `AuctionRoomCreationController` |
+| ✅ | `ROOM-02` | `GET` | [/api/v1/auction-rooms](./auction/room-02-get-auction-rooms-98a776eb.md) | `AuctionRoomListController` |
+| ✅ | `ROOM-02` | `GET` | [/api/v1/auctions/categories](./auction/room-02-get-auctions-categories-a23776eb.md) | `AuctionCategoryController` |
+| ✅ | `ROOM-03` | `GET` | [/api/v1/auction-rooms/{auctionId}](./auction/room-03-get-auction-rooms-by-auctionid-323776eb.md) | `AuctionRoomDetailController` |
+| ✅ | `ROOM-04` | `DELETE` | [/api/v1/auction-rooms/{auctionId}](./auction/room-04-delete-auction-rooms-by-auctionid-53b776eb.md) | `AuctionRoomDeleteController` |
+| ✅ | `ROOM-04` | `PATCH` | [/api/v1/auction-rooms/{auctionId}](./auction/room-04-patch-auction-rooms-by-auctionid-a9b776eb.md) | `AuctionRoomUpdateController` |
+| ✅ | `ROOM-05, LIVE-02` | `POST` | [/api/v1/auction-rooms/{auctionId}/start](./auction/room-05-live-02-post-auction-rooms-by-auctionid-start-4bf776eb.md) | `AuctionRoomStartController` |
+| ✅ | `ROOM-07` | `POST` | [/api/v1/auction-rooms/{auctionId}/join](./auction/room-07-post-auction-rooms-by-auctionid-join-9e0776eb.md) | `AuctionRoomJoinController` |
+| ✅ | `ROOM-08` | `GET` | [/api/v1/auction-rooms/upcoming](./auction/room-08-get-auction-rooms-upcoming-d7d776eb.md) | `UpcomingAuctionController` |
+| ✅ | `—` | `—` | [(문서)](./member/mem-03-get-members-me-settlement-account.md) | `SettlementAccountQueryController` (S15P11A704-490) |
+| ✅ | `—` | `—` | [(문서)](./member/mem-03-put-members-me-settlement-account.md) | `SettlementAccountUpdateController` (S15P11A704-490) |
+
+**구현 37 · 미구현 4 · 폐기 1**
+
+미구현 4건은 전부 **프론트에 대응 화면이 있거나(결과·중간 입장 요약) 아예 없는(관리자 강제 종료)** 것들이다.
+결과 조회(`DEAL-06`·`DEAL-08`)가 붙으면 프론트의 마지막 큰 목 하나가 사라진다
+(`frontend/src/shared/api/mock.ts` 머리말 참조).
 
 ## 도메인별 명세
 

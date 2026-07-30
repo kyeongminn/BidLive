@@ -16,6 +16,7 @@
 | 인증 | 불필요 |
 | 공개 범위 | Public |
 | 담당자 | 신희원 |
+| 구현 | ✅ **구현됨** — `UpcomingAuctionController` (`2026-07-30` 확인) |
 | 우선순위 | Medium |
 | 연결 구분 | Front↔BE |
 | 의존 대상 | Front, PostgreSQL, 경매 |

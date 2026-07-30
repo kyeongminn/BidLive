@@ -16,6 +16,7 @@
 | 인증 | 필요 |
 | 공개 범위 | User |
 | 담당자 | 신희원 |
+| 구현 | ❌ **미구현** — 프론트는 `catchUpSummaryAvailable: false`로 카드를 감춘다 (ROOM-07 join 응답) (`2026-07-30` 확인) |
 | 우선순위 | Medium |
 | 연결 구분 | Front↔BE, BE↔AI, BE↔Redis |
 | 의존 대상 | Front, PostgreSQL, Redis, 경매, AI |

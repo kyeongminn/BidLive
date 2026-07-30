@@ -16,6 +16,7 @@
 | 인증 | 불필요 |
 | 공개 범위 | Internal |
 | 담당자 | 신희원 |
+| 구현 | ✅ **구현됨** — `TradePointOperationService` (S15P11A704-498) — 홀드·해제·정산 (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | BE↔BE, BE 내부 |
 | 의존 대상 | PostgreSQL, 포인트, 경매 |

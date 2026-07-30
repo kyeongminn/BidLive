@@ -16,6 +16,7 @@
 | 인증 | 불필요 |
 | 공개 범위 | Internal |
 | 담당자 | 신희원 |
+| 구현 | ✅ **구현됨** — `BettingPointGrantService` (S15P11A704-505) — 베팅 포인트 지급 (`2026-07-30` 확인) |
 | 우선순위 | Medium |
 | 연결 구분 | BE↔BE, BE 내부 |
 | 의존 대상 | PostgreSQL, Redis, 포인트 |
