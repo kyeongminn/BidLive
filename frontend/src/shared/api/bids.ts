@@ -12,7 +12,6 @@
 import { http } from '@/shared/api/http'
 import { idempotent, newRequestId } from '@/shared/api/idempotency'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
-import { mockSubmitBid } from '@/mocks/liveActions'
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
 export const AUCTIONS_PATH = '/auctions'
@@ -35,18 +34,6 @@ export interface PlaceBidResponse {
   /** 홀드 반영 후 남은 가용 거래 포인트 */
   availableBalance: number
   submittedAt: IsoDateTime
-}
-
-/**
- * 목 모드에서만 쓰는 화면 상태. 실 모드에서는 **무시된다** — 서버가 직접 아는 값이다.
- *
- * 목이 이걸 받아야 직전 입찰가·잔액이 반영된 응답을 만들 수 있고, 그래야 상향 입찰과
- * 홀드 차감이 시연에서 실제처럼 움직인다. 없이 만들면 매번 첫 입찰로 보이고
- * 잔액이 고정 상수에서 깎여 화면 숫자가 지갑과 어긋난다.
- */
-export interface BidMockContext {
-  previousBidAmount: number | null
-  availableBalance: number
 }
 
 // ── 연장 (BID-03) ──
@@ -136,21 +123,7 @@ export async function placeBid(
   auctionId: Id,
   request: PlaceBidRequest,
   idempotencyKey: string = newRequestId(),
-  mockContext?: BidMockContext,
 ): Promise<PlaceBidResponse> {
-  if (isMockApi()) {
-    // 컨텍스트 없이 부르면 직전 입찰가·잔액을 모른 채 응답을 만든다 — 매번 첫 입찰로 보이고
-    // 잔액이 지갑과 어긋난다. 조용히 넘기면 시연 도중에야 드러나므로 개발 중에 티를 낸다.
-    if (mockContext === undefined) {
-      console.warn('[api/bids] 목 모드인데 mockContext가 없다 — 직전 입찰가·잔액이 화면과 어긋난다')
-    }
-    return mockSubmitBid(
-      auctionId,
-      request.amount,
-      mockContext?.previousBidAmount ?? null,
-      mockContext?.availableBalance ?? 0,
-    )
-  }
   // 경로는 baseURL(`/api/v1`) 기준 상대경로다 — `/v1`을 또 붙이면 `/api/v1/v1/...`가 된다(394).
   const { data } = await http.post<PlaceBidResponse>(
     `${AUCTIONS_PATH}/${auctionId}/bids`,

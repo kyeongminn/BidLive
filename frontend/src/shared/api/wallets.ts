@@ -20,12 +20,7 @@
 import { http } from '@/shared/api/http'
 import { idempotent } from '@/shared/api/idempotency'
 import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
-import {
-  mockBettingLedger,
-  mockSettlementAccount,
-  mockTradeLedger,
-  mockWallets,
-} from '@/mocks/wallet'
+import { mockBettingLedger, mockTradeLedger, mockWallets } from '@/mocks/wallet'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 import { toIsoDateTime } from '@/shared/api/types'
 
@@ -165,19 +160,6 @@ export async function chargeTradePoint(
   amount: number,
   idempotencyKey?: string,
 ): Promise<TradeChargeResponse> {
-  if (isMockApi()) {
-    await mockDelay(300)
-    const balance = applyMockTradeChange(amount, 'CHARGE', '포인트 충전 · 테스트 결제')
-    return {
-      walletType: 'TRADE',
-      chargedAmount: amount,
-      balance: balance.balance,
-      heldAmount: balance.heldAmount,
-      availableAmount: balance.availableAmount,
-      ledgerId: Date.now() % 100_000,
-      chargedAt: new Date().toISOString(),
-    }
-  }
   const { data } = await http.post<TradeChargeResponse>(
     WALLETS_PATH.charge,
     { amount },
@@ -282,10 +264,6 @@ interface SettlementAccountEnvelope {
  * 등록된 계좌가 없으면 `null`이다 — 오류가 아니라 정상 200이므로 화면은 등록 UI를 연다.
  */
 export async function getSettlementAccount(): Promise<SettlementAccountResponse | null> {
-  if (isMockApi()) {
-    await mockDelay()
-    return mockSettlementAccount.value
-  }
   const { data } = await http.get<SettlementAccountEnvelope>(WALLETS_PATH.settlementAccount)
   return data.account
 }
@@ -297,22 +275,6 @@ export async function getSettlementAccount(): Promise<SettlementAccountResponse 
 export async function putSettlementAccount(
   request: SettlementAccountRequest,
 ): Promise<SettlementAccountResponse> {
-  if (isMockApi()) {
-    await mockDelay(300)
-    const digits = request.accountNumber.replace(/\D/g, '')
-    const tail = digits.slice(-3)
-    const next: SettlementAccountResponse = {
-      bankCode: request.bankCode,
-      bankName: bankNameByCode(request.bankCode),
-      // 마스킹은 서버 몫이다. 목에서는 뒤 3자리만 남겨 "원문이 돌아오지 않는다"를 재현한다.
-      maskedAccountNumber: `***-****-**${tail}`,
-      accountHolderName: request.accountHolderName,
-      verified: false,
-      updatedAt: new Date().toISOString(),
-    }
-    mockSettlementAccount.value = next
-    return next
-  }
   const { data } = await http.put<SettlementAccountResponse>(
     WALLETS_PATH.settlementAccount,
     request,

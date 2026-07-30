@@ -13,8 +13,6 @@
 // 「경매 결과 조회」의 `myPredictionSettlement.result`도 같은 값을 쓴다(S15P11A704-323에서 통일 확정).
 
 import { http } from '@/shared/api/http'
-import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
-import { mockHostedAuctions, mockParticipatedAuctions, mockWonAuctions } from '@/mocks/myAuctions'
 import type { ParticipationType } from '@/shared/api/bids'
 import type { PredictionBand } from '@/shared/api/predictions'
 import type { AuctionResultType, BidResultValue, PredictionResultValue } from '@/shared/api/results'
@@ -127,10 +125,6 @@ export interface ParticipatedAuction {
 
 /** MEM-02 낙찰 받은 경매 — 최신 종료순 */
 export async function getWonAuctions(query: CursorPageQuery = {}): Promise<CursorPage<WonAuction>> {
-  if (isMockApi()) {
-    await mockDelay()
-    return mockCursorPage(mockWonAuctions, query, MY_AUCTIONS_PAGE_SIZE)
-  }
   const { data } = await http.get<CursorPage<WonAuction>>(MY_AUCTIONS_PATH.won, { params: query })
   return data
 }
@@ -139,10 +133,6 @@ export async function getWonAuctions(query: CursorPageQuery = {}): Promise<Curso
 export async function getHostedAuctions(
   query: CursorPageQuery = {},
 ): Promise<CursorPage<HostedAuction>> {
-  if (isMockApi()) {
-    await mockDelay()
-    return mockCursorPage(mockHostedAuctions, query, MY_AUCTIONS_PAGE_SIZE)
-  }
   const { data } = await http.get<CursorPage<HostedAuction>>(MY_AUCTIONS_PATH.hosted, {
     params: query,
   })
@@ -153,10 +143,6 @@ export async function getHostedAuctions(
 export async function getParticipatedAuctions(
   query: CursorPageQuery = {},
 ): Promise<CursorPage<ParticipatedAuction>> {
-  if (isMockApi()) {
-    await mockDelay()
-    return mockCursorPage(mockParticipatedAuctions, query, MY_AUCTIONS_PAGE_SIZE)
-  }
   const { data } = await http.get<CursorPage<ParticipatedAuction>>(MY_AUCTIONS_PATH.participated, {
     params: query,
   })

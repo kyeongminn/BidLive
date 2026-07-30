@@ -18,8 +18,6 @@
 // 「회원 상태 처리 정책」대로 SUSPENDED는 토큰을 받되 제한 기능을 화면이 잠근다.
 
 import { http } from '@/shared/api/http'
-import { API_ERROR_CODE, ApiError } from '@/shared/api/errors'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
 export const MEMBERS_PATH = {
@@ -29,18 +27,6 @@ export const MEMBERS_PATH = {
 
 /** `member.nickname` VARCHAR(30) UNIQUE — 서버가 길이·금칙어를 최종 검증한다 */
 export const NICKNAME_MAX_LENGTH = 30
-
-/**
- * 목 시연에서 "이미 남이 쓰고 있는" 닉네임. 중복 오류 화면을 보여 주기 위한 값이라
- * **사전 확인과 저장이 같은 값을 봐야 한다** — 갈리면 사전 확인은 통과인데 저장만 실패한다.
- */
-const MOCK_TAKEN_NICKNAME = '준호'
-
-/** 명세 §검증 규칙의 "한글·영문·숫자만" — 목에서 `INVALID_FORMAT` 분기를 살리기 위한 근사치다 */
-const MOCK_NICKNAME_PATTERN = /^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9]+$/
-
-/** 목 금칙어. 실제 목록은 서버가 갖고 대소문자 구분 없이 **포함**만 봐도 걸린다(§검증 규칙) */
-const MOCK_PROHIBITED_WORDS = ['운영자', 'admin', '관리자']
 
 /** 마이페이지 상단 활동 요약 */
 export interface MemberActivitySummary {
@@ -101,22 +87,6 @@ export interface NicknameAvailabilityResponse {
 
 /** MEM-02 마이페이지 프로필 요약 */
 export async function getMyProfile(): Promise<MyProfileResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    return {
-      memberId: 25,
-      nickname: '준호',
-      status: 'ACTIVE',
-      role: 'USER',
-      activitySummary: {
-        salesCount: 3,
-        purchaseCount: 7,
-        predictionParticipationCount: 13,
-        predictionHitCount: 8,
-        predictionHitRate: 61.54,
-      },
-    }
-  }
   const { data } = await http.get<MyProfileResponse>(MEMBERS_PATH.me)
   return data
 }
@@ -128,24 +98,6 @@ export async function getMyProfile(): Promise<MyProfileResponse> {
 export async function updateMyProfile(
   request: UpdateMyProfileRequest,
 ): Promise<UpdateMyProfileResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    const nickname = request.nickname?.trim() ?? MOCK_TAKEN_NICKNAME
-    // 사전 확인을 통과해도 저장에서 409가 날 수 있다는 §정합성 원칙을 목에서도 재현한다 —
-    // 이게 없으면 목 모드에서 중복 오류 화면을 아예 못 보여 준다.
-    if (request.nickname !== undefined && nickname === MOCK_TAKEN_NICKNAME) {
-      throw new ApiError('이미 사용 중인 닉네임이에요', {
-        status: 409,
-        code: API_ERROR_CODE.NICKNAME_ALREADY_EXISTS,
-      })
-    }
-    return {
-      memberId: 25,
-      nickname,
-      onboardingRequired: false,
-      updatedAt: new Date().toISOString(),
-    }
-  }
   const { data } = await http.patch<UpdateMyProfileResponse>(MEMBERS_PATH.me, request)
   return data
 }
@@ -157,18 +109,6 @@ export async function updateMyProfile(
 export async function checkNicknameAvailability(
   nickname: string,
 ): Promise<NicknameAvailabilityResponse> {
-  if (isMockApi()) {
-    await mockDelay(200)
-    // 세 사유를 다 살려 둔다 — 하나만 있으면 화면의 나머지 분기가 시연에서 한 번도 안 그려진다
-    const trimmed = nickname.trim()
-    let reason: NicknameUnavailableReason | null = null
-    if (trimmed.length === 0 || trimmed.length > NICKNAME_MAX_LENGTH) reason = 'INVALID_FORMAT'
-    else if (!MOCK_NICKNAME_PATTERN.test(trimmed)) reason = 'INVALID_FORMAT'
-    else if (MOCK_PROHIBITED_WORDS.some((w) => trimmed.toLowerCase().includes(w)))
-      reason = 'PROHIBITED_WORD'
-    else if (trimmed === MOCK_TAKEN_NICKNAME) reason = 'ALREADY_EXISTS'
-    return { nickname, available: reason === null, reason }
-  }
   const { data } = await http.get<NicknameAvailabilityResponse>(MEMBERS_PATH.nicknameAvailability, {
     params: { nickname },
   })

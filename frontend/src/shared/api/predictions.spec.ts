@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { submitPrediction } from './predictions'
 import { http } from './http'
-import * as mockApi from './mock'
 import { IDEMPOTENCY_KEY_HEADER } from './idempotency'
 
 // PRED-01 제출의 **실 모드 경로**를 잠근다 (S15P11A704-395).
@@ -21,10 +20,9 @@ function respond() {
   }
 }
 
-describe('submitPrediction — 실 모드', () => {
+describe('submitPrediction', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    vi.spyOn(mockApi, 'isMockApi').mockReturnValue(false)
   })
 
   it('baseURL 기준 상대경로로 보낸다 — /v1을 또 붙이면 /api/v1/v1/...가 된다', async () => {
@@ -59,25 +57,5 @@ describe('submitPrediction — 실 모드', () => {
       (post.mock.calls[i][1] as { clientRequestId: string }).clientRequestId
     expect(idOf(0)).toBeTruthy()
     expect(idOf(0)).not.toBe(idOf(1))
-  })
-})
-
-describe('submitPrediction — 목 모드', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks()
-    vi.spyOn(mockApi, 'isMockApi').mockReturnValue(true)
-  })
-
-  it('http를 타지 않고 제출한 값을 돌려준다', async () => {
-    const post = vi.spyOn(http, 'post')
-
-    const result = await submitPrediction(
-      7,
-      { predictedPrice: 50_000, stakeAmount: 1_000 },
-      'req-1',
-    )
-
-    expect(post).not.toHaveBeenCalled()
-    expect(result).toMatchObject({ auctionId: 7, predictedPrice: 50_000, stakeAmount: 1_000 })
   })
 })

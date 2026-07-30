@@ -138,10 +138,7 @@ async function doSubmit() {
   idempotencyKey.value ??= newRequestId()
   pending.value = true
   try {
-    const result = await placeBid(props.auctionId, { amount: amount.value }, idempotencyKey.value, {
-      previousBidAmount: props.myBid,
-      availableBalance: props.availableBalance,
-    })
+    const result = await placeBid(props.auctionId, { amount: amount.value }, idempotencyKey.value)
     idempotencyKey.value = null
     emit('submitted', result)
 

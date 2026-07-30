@@ -24,6 +24,39 @@ import type { AuthMemberSummary } from '@/shared/api/auth'
 //   - 로그아웃이 **서버를 거쳐야** 한다 (안 그러면 Refresh 쿠키가 살아 새로고침에 도로 로그인)
 //   - 401로 세션이 끊기면 회원 범위를 비워야 한다 (`onAuthFailure` 등록)
 
+/**
+ * MEM-02 약관 픽스처. 실 연동으로 목 분기를 지웠으므로(S15P11A704-504) 스펙이 직접 준다.
+ * **필수 1건이 미동의**여야 `needsOnboarding` 게이트가 살아 있는 상태를 만들 수 있다.
+ */
+function terms(): termsApi.TermsItem[] {
+  return [
+    {
+      termId: 1,
+      code: 'SERVICE_TERMS',
+      title: '서비스 이용약관',
+      content: '',
+      version: 'v1',
+      required: true,
+      agreed: false,
+    },
+    {
+      termId: 3,
+      code: 'MARKETING_CONSENT',
+      title: '마케팅 수신 동의',
+      content: '',
+      version: 'v1',
+      required: false,
+      agreed: false,
+    },
+  ]
+}
+
+/** 세션을 세우는 경로가 전부 거치는 두 호출. 스텁이 없으면 실 서버로 나간다 */
+function stubSessionApis() {
+  vi.spyOn(termsApi, 'getTerms').mockResolvedValue(terms())
+  vi.spyOn(authApi, 'logout').mockResolvedValue(undefined)
+}
+
 function member(over: Partial<AuthMemberSummary> = {}): AuthMemberSummary {
   return {
     memberId: 25,
@@ -36,7 +69,10 @@ function member(over: Partial<AuthMemberSummary> = {}): AuthMemberSummary {
 }
 
 describe('useAuthStore.establishSession', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    stubSessionApis()
+  })
 
   it('이전 회원의 동의 이력을 물려받지 않는다', async () => {
     const auth = useAuthStore()
@@ -111,6 +147,7 @@ describe('useAuthStore.completeOnboarding — S15P11A704-432', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubSessionApis()
   })
 
   it('실 API를 부른다 — 목이던 시절엔 아무 요청도 안 나가 서버 닉네임이 NULL로 남았다', async () => {
@@ -233,6 +270,7 @@ describe('useAuthStore.logout — S15P11A704-223', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubSessionApis()
   })
 
   it('서버 로그아웃을 부른다 — 로컬만 비우면 Refresh 쿠키가 살아남는다', async () => {
@@ -262,6 +300,7 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    stubSessionApis()
   })
 
   it('목 모드에서는 서버를 부르지 않고 판정만 끝낸다', async () => {

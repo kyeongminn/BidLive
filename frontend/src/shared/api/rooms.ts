@@ -20,11 +20,7 @@
 // `categoryCode`와 이어 쓴다(`stores/category.ts`의 `idByCode`가 그 역방향이다).
 
 import { http } from '@/shared/api/http'
-import { isMockApi, mockCursorPage, mockDelay } from '@/shared/api/mock'
-import { mockRooms } from '@/mocks/rooms'
-import { mockCategories } from '@/mocks/categories'
 import type { CursorPage, CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
-import { toIsoDateTime } from '@/shared/api/types'
 
 export const AUCTION_ROOMS_PATH = '/auction-rooms'
 
@@ -310,13 +306,12 @@ export interface UpcomingAuctionRoomsResponse {
 
 // ── 엔드포인트 ──
 
-/**
- * 목 방 픽스처(`mocks/rooms.ts`)가 카테고리를 **한글 표시명**으로 들고 있어서,
- * 명세가 응답으로 주는 `categoryCode`를 재현하려면 역방향이 필요하다.
- * **목 전용이다** — 실 서버는 코드를 직접 준다.
- */
-const mockCategoryCodeByName = (name: string): string =>
-  mockCategories.find((c) => c.name === name)?.code ?? name
+/** 화면의 소문자 상태 → 명세 `status` 필터 값. 목록 화면의 탭이 이걸로 질의·집계를 고른다 */
+export const AUCTION_STATUS_BY_ROOM_STATE = {
+  live: 'LIVE',
+  waiting: 'WAITING',
+  ended: 'ENDED',
+} as const
 
 /** 응답이 `items`로 감싸져 온다 (목록 API들과 달리 커서가 없다) */
 interface AuctionCategoriesEnvelope {
@@ -328,102 +323,19 @@ interface AuctionCategoriesEnvelope {
  * 변경이 잦지 않아 명세도 "프론트에서 캐시할 수 있다"고 적었다 — 캐시는 `stores/category.ts`가 한다.
  */
 export async function getAuctionCategories(): Promise<AuctionCategory[]> {
-  if (isMockApi()) {
-    await mockDelay()
-    return [...mockCategories]
-  }
   const { data } = await http.get<AuctionCategoriesEnvelope>(AUCTION_CATEGORIES_PATH)
   // 명세는 displayOrder 오름차순을 보장하지만, 어긋나도 화면 순서가 흔들리지 않게 한 번 더 세운다
   return [...data.items].sort((a, b) => a.displayOrder - b.displayOrder)
 }
 
-/** 목 전용: 필터 쿼리의 `categoryId`를 응답 쪽 `categoryCode`로 옮긴다 */
-const mockCategoryCodeById = (categoryId: number): string | undefined =>
-  mockCategories.find((c) => c.categoryId === categoryId)?.code
-
-/** epoch ms로. 값이 없으면 뒤로 밀리도록 `fallback`을 준다 */
-const msOf = (value: IsoDateTime | null, fallback: number): number => {
-  if (value === null) return fallback
-  const ms = Date.parse(value)
-  return Number.isNaN(ms) ? fallback : ms
-}
-
-/**
- * 목 전용: **명세의 상태별 정렬 정책을 서버 대신 재현한다.**
- * `LIVE`는 `endAt` 오름차순, `WAITING`은 `scheduledAt` 오름차순, `ENDED`는 `endedAt` 내림차순.
- *
- * 목이 이걸 안 하면 화면이 "서버가 정렬해 준다"는 전제로 만들어졌는데 목에서만 순서가
- * 뒤죽박죽이 되고, 그걸 메우려고 화면에 클라이언트 정렬을 남기게 된다 — 그러면 커서
- * 페이지 경계에서 순서가 어긋난다(서버는 전체 기준, FE는 받은 것 기준으로 세우므로).
- */
-function mockSortByStatusPolicy(
-  rooms: AuctionRoomSummary[],
-  status: AuctionStatus | undefined,
-): AuctionRoomSummary[] {
-  const FAR = Number.POSITIVE_INFINITY
-  if (status === 'LIVE') {
-    return [...rooms].sort((a, b) => msOf(a.endAt, FAR) - msOf(b.endAt, FAR))
-  }
-  if (status === 'WAITING') {
-    return [...rooms].sort((a, b) => msOf(a.scheduledAt, FAR) - msOf(b.scheduledAt, FAR))
-  }
-  if (status === 'ENDED') {
-    return [...rooms].sort((a, b) => msOf(b.endedAt, 0) - msOf(a.endedAt, 0))
-  }
-  // 상태 필터가 없으면 명세가 정렬을 정하지 않았다 — 픽스처 순서 그대로
-  return rooms
-}
-
 /** ROOM-02 경매방 목록. 기본 8건, LIVE는 마감 임박순 / WAITING은 예정 시각순 / ENDED는 종료 최신순 */
 export async function getAuctionRooms(query: AuctionRoomListQuery = {}): Promise<AuctionRoomPage> {
-  if (isMockApi()) {
-    await mockDelay()
-    const all = mockAuctionRoomSummaries()
-    // 카테고리·검색어는 목록과 집계 **양쪽**에 적용된다
-    const scoped = all.filter(
-      (room) =>
-        (query.categoryId === undefined ||
-          room.categoryCode === mockCategoryCodeById(query.categoryId)) &&
-        (query.keyword === undefined || room.title.includes(query.keyword)),
-    )
-    // 상태 필터는 **목록에만** 적용한다 — 집계는 `scoped` 기준이다
-    const items = scoped.filter(
-      (room) => query.status === undefined || room.status === query.status,
-    )
-    const page = mockCursorPage(mockSortByStatusPolicy(items, query.status), query, 8)
-    return {
-      ...page,
-      // 목에는 서버가 없다 — 오프셋 0(단말 시계와 동일)이 되도록 지금 시각을 준다
-      serverTime: toIsoDateTime(Date.now()),
-      counts: {
-        LIVE: scoped.filter((r) => r.status === 'LIVE').length,
-        WAITING: scoped.filter((r) => r.status === 'WAITING').length,
-      },
-    }
-  }
   const { data } = await http.get<AuctionRoomPage>(AUCTION_ROOMS_PATH, { params: query })
   return data
 }
 
 /** ROOM-08 지금부터 1시간 이내 시작 예정인 대기방 (최대 5개) */
 export async function getUpcomingAuctionRooms(limit = 5): Promise<UpcomingAuctionRoomsResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    const waiting = mockAuctionRoomSummaries().filter((room) => room.status === 'WAITING')
-    const items = waiting.slice(0, limit).map<UpcomingAuctionRoom>((room) => ({
-      auctionId: room.auctionId,
-      productTitle: room.title,
-      imageUrl: room.thumbnailUrl,
-      scheduledAt: room.scheduledAt ?? new Date().toISOString(),
-      waitingCount: room.predictionParticipantCount,
-      status: 'WAITING',
-    }))
-    return {
-      items,
-      totalCount: waiting.length,
-      hiddenCount: Math.max(0, waiting.length - items.length),
-    }
-  }
   const { data } = await http.get<UpcomingAuctionRoomsResponse>(`${AUCTION_ROOMS_PATH}/upcoming`, {
     params: { limit },
   })
@@ -432,33 +344,6 @@ export async function getUpcomingAuctionRooms(limit = 5): Promise<UpcomingAuctio
 
 /** ROOM-03 경매방 상세 */
 export async function getAuctionRoom(auctionId: Id): Promise<AuctionRoomDetail> {
-  if (isMockApi()) {
-    await mockDelay()
-    const summary =
-      mockAuctionRoomSummaries().find((room) => room.auctionId === auctionId) ??
-      mockAuctionRoomSummaries()[0]
-    return {
-      auctionId,
-      title: summary?.title ?? '목 경매방',
-      status: summary?.status ?? 'WAITING',
-      reservePrice: summary?.reservePrice ?? 10_000,
-      scheduledAt: summary?.scheduledAt ?? null,
-      durationMinutes: 15,
-      viewerCount: summary?.viewerCount ?? 0,
-      // 목에는 로그인 회원이 없다 — 콘솔 시연이 가능하도록 판매자로 둔다(기존 목 동작과 같다).
-      isSeller: true,
-      notificationCount: 12,
-      product: {
-        productId: auctionId,
-        title: summary?.title ?? '목 상품',
-        description: '목 데이터 상품 설명입니다.',
-        imageUrl: summary?.thumbnailUrl ?? '',
-      },
-      seller: { nickname: '판**', rating: 4.8 },
-      canEnter: true,
-      serverTime: toIsoDateTime(Date.now()),
-    }
-  }
   const { data } = await http.get<AuctionRoomDetail>(`${AUCTION_ROOMS_PATH}/${auctionId}`)
   return data
 }
@@ -467,21 +352,6 @@ export async function getAuctionRoom(auctionId: Id): Promise<AuctionRoomDetail> 
 export async function createAuctionRoom(
   request: CreateAuctionRoomRequest,
 ): Promise<CreateAuctionRoomResponse> {
-  if (isMockApi()) {
-    await mockDelay(400)
-    const now = new Date().toISOString()
-    return {
-      auctionId: Date.now() % 100_000,
-      productId: (Date.now() % 100_000) + 1,
-      sellerId: 25,
-      status: 'WAITING',
-      reservePrice: request.auction.reservePrice,
-      durationMinutes: request.auction.durationMinutes,
-      startType: request.auction.startType,
-      scheduledAt: request.auction.scheduledAt ?? null,
-      createdAt: now,
-    }
-  }
   const { data } = await http.post<CreateAuctionRoomResponse>(AUCTION_ROOMS_PATH, request)
   return data
 }
@@ -491,30 +361,6 @@ export async function updateAuctionRoom(
   auctionId: Id,
   request: UpdateAuctionRoomRequest,
 ): Promise<UpdateAuctionRoomResponse> {
-  if (isMockApi()) {
-    await mockDelay(400)
-    const current = await getAuctionRoom(auctionId)
-    return {
-      auctionId,
-      productId: current.product.productId,
-      status: current.status,
-      product: {
-        title: request.product?.title ?? current.product.title,
-        description: request.product?.description ?? current.product.description,
-        // 상세 조회가 category를 주지 않는다 — 요청에 없으면 빈 문자열로 둔다 (목 한정)
-        category: request.product?.category ?? '',
-        imageUrl: request.product?.imageUrl ?? current.product.imageUrl,
-      },
-      auction: {
-        reservePrice: request.auction?.reservePrice ?? current.reservePrice,
-        durationMinutes: request.auction?.durationMinutes ?? current.durationMinutes,
-        startType:
-          request.auction?.startType ?? (current.scheduledAt === null ? 'IMMEDIATE' : 'SCHEDULED'),
-        scheduledAt: request.auction?.scheduledAt ?? current.scheduledAt ?? undefined,
-      },
-      updatedAt: new Date().toISOString(),
-    }
-  }
   const { data } = await http.patch<UpdateAuctionRoomResponse>(
     `${AUCTION_ROOMS_PATH}/${auctionId}`,
     request,
@@ -524,10 +370,6 @@ export async function updateAuctionRoom(
 
 /** ROOM-04 삭제 — 시작 후·참여 이력이 있으면 409 */
 export async function deleteAuctionRoom(auctionId: Id): Promise<void> {
-  if (isMockApi()) {
-    await mockDelay(200)
-    return
-  }
   await http.delete<void>(`${AUCTION_ROOMS_PATH}/${auctionId}`)
 }
 
@@ -536,19 +378,6 @@ export async function deleteAuctionRoom(auctionId: Id): Promise<void> {
  * 예약 시각(`scheduledAt`)은 안내용이라 그 시각이 되어도 자동으로 시작하지 않는다.
  */
 export async function startAuctionRoom(auctionId: Id): Promise<StartAuctionRoomResponse> {
-  if (isMockApi()) {
-    await mockDelay(300)
-    const now = Date.now()
-    const durationMinutes = 15
-    return {
-      auctionId,
-      status: 'LIVE',
-      startedAt: toIsoDateTime(now),
-      endAt: toIsoDateTime(now + durationMinutes * 60_000),
-      durationMinutes,
-      serverTime: toIsoDateTime(now),
-    }
-  }
   const { data } = await http.post<StartAuctionRoomResponse>(
     `${AUCTION_ROOMS_PATH}/${auctionId}/start`,
   )
@@ -557,68 +386,8 @@ export async function startAuctionRoom(auctionId: Id): Promise<StartAuctionRoomR
 
 /** ROOM-07 입장 — 권한과 구독 destination을 받는다 (대기방/라이브 응답 모양이 다르다) */
 export async function joinAuctionRoom(auctionId: Id): Promise<JoinAuctionRoomResponse> {
-  if (isMockApi()) {
-    await mockDelay(200)
-    return {
-      auctionId,
-      serverTime: toIsoDateTime(Date.now()),
-      roomStatus: 'WAITING',
-      scheduledAt: new Date(Date.now() + 600_000).toISOString(),
-      permissions: { chat: true, bid: false, prediction: false },
-      destinations: {
-        room: `/topic/auctions/${auctionId}`,
-        chat: `/topic/auctions/${auctionId}/chat`,
-        viewers: `/topic/auctions/${auctionId}/viewers`,
-      },
-    }
-  }
   const { data } = await http.post<JoinAuctionRoomResponse>(
     `${AUCTION_ROOMS_PATH}/${auctionId}/join`,
   )
   return data
-}
-
-// ── 목 어댑터 ──
-//
-// 기존 화면 목 데이터(`src/mocks/rooms.ts`)를 명세 응답 모양으로 변환한다.
-// 실 연동 시 이 함수와 위쪽 `isMockApi()` 분기만 지우면 된다.
-
-export const AUCTION_STATUS_BY_ROOM_STATE = {
-  live: 'LIVE',
-  waiting: 'WAITING',
-  ended: 'ENDED',
-} as const
-
-function mockAuctionRoomSummaries(): AuctionRoomSummary[] {
-  return mockRooms.map((room) => {
-    // 목 `Room.participantCount`는 상태에 따라 뜻이 다르다("live는 입찰 참여자, waiting은 대기 인원").
-    // 명세 응답에는 그 두 개념이 없고 `viewerCount`(접속 수)와 `predictionParticipantCount`뿐이라
-    // 여기서 갈라 넣는다 — 대기방 인원은 접속 수로, 예측 참여자는 라이브·종료에만.
-    //
-    // 대기방 → `viewerCount`는 근거가 있다: LIVE-03이 `viewerCount`를 "활성 STOMP 세션 수"로 정의하고,
-    // 판매자 콘솔도 대기 상태의 "대기 인원"을 같은 값으로 그린다(`ConsoleMetrics`).
-    //
-    // ⚠️ 반면 **라이브 카드의 참여 인원이 입찰 쪽인지 예측 쪽인지는 아직 미결이다 → S15P11A704-385.**
-    //    거기서 "입찰 참여자"로 정해지면 목록 응답에 `bidParticipantCount`가 추가돼야 하고,
-    //    `predictionParticipantCount`를 그 자리에 쓰는 지금 매핑도 함께 바뀐다.
-    //    (docs/04: "그럴싸하게 매핑하면 틀려도 화면이 멀쩡해 보여서 발견되지 않는다")
-    const waiting = room.state === 'waiting'
-    return {
-      auctionId: room.id,
-      title: room.title,
-      thumbnailUrl: null,
-      categoryCode: mockCategoryCodeByName(room.category),
-      sellerNickname: '판**',
-      reservePrice: room.startPrice,
-      bidCount: room.bidCount,
-      // 대기방은 아직 베팅을 못 받는다 (입찰·예측 모두 시작 후에 열린다)
-      predictionParticipantCount: waiting ? 0 : room.participantCount,
-      scheduledAt: room.startsAt === undefined ? null : toIsoDateTime(room.startsAt),
-      endAt: room.endsAt === undefined ? null : toIsoDateTime(room.endsAt),
-      soldPrice: room.soldPrice ?? null,
-      endedAt: room.endedAt === undefined ? null : toIsoDateTime(room.endedAt),
-      status: AUCTION_STATUS_BY_ROOM_STATE[room.state],
-      viewerCount: waiting ? room.participantCount : room.viewerCount,
-    }
-  })
 }

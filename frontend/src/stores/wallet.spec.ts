@@ -12,6 +12,17 @@ describe('useWalletStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.restoreAllMocks()
+    // PNT-01 충전만 실 API로 붙었다(S15P11A704-504). 조회·원장은 아직 목이라
+    // 여기만 스텁한다 — 안 하면 스토어 판정이 아니라 네트워크 오류를 검사하게 된다.
+    vi.spyOn(walletApi, 'chargeTradePoint').mockResolvedValue({
+      walletType: 'TRADE',
+      chargedAmount: 10_000,
+      balance: 110_000,
+      heldAmount: 0,
+      availableAmount: 110_000,
+      ledgerId: 1,
+      chargedAt: '2026-07-30T00:00:00+09:00',
+    })
   })
 
   describe('loadWallet', () => {
