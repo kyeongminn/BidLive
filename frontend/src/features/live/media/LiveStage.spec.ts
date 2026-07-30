@@ -261,22 +261,27 @@ describe('LiveStage 시청 컨트롤 — 음소거·전체화면 (S15P11A704-423
     }
   })
 
-  it('목 모드엔 오디오 컨트롤이 없다 — 소리가 없는 플레이스홀더다', async () => {
+  // 423은 「목 모드엔 오디오 컨트롤이 없다 — 눌러도 무반응인 버튼을 안 만든다」였다.
+  // 475에서 뒤집혔다: 그 결정 때문에 목 모드에서 배치·펼침·키보드를 확인할 방법이 함께 사라져 있었고,
+  // 확인 비용이 「소리 안 나는 컨트롤이 보인다」는 위험보다 컸다. 감추려면 ?audiodemo=0이다.
+  it('목 모드에도 오디오 컨트롤이 뜬다 — 확인 경로다 (S15P11A704-475)', async () => {
     h.isMock.value = true
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
 
-    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(false)
-    expect(wrapper.find('[aria-label="음소거"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="소리 켜기"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
     expect(wrapper.find('[aria-label="전체화면"]').exists()).toBe(true) // 플레이스홀더 확대는 가능
   })
 
   it('보일 컨트롤이 하나도 없으면 클러스터 래퍼도 렌더하지 않는다 (!178 리뷰 nit 3)', async () => {
-    // iPhone 목 모드 — canShowControls는 true(status='mock')지만 자식 둘의 조건은 모두 false다:
-    // 전체화면은 표준·webkit 둘 다 없고, 오디오는 hasStream=false다. 래퍼가 자기 조건을 따로 갖고 있으면
-    // 자식 없는 빈 div가 남는다. 464에서 이 클러스터에 배경·히트영역을 얹으면 눈에 보이는 결함이 된다.
+    // iPhone 목 모드 + 오디오를 끈 상태 — canShowControls는 true(status='mock')지만 자식 둘의 조건은
+    // 모두 false다: 전체화면은 표준·webkit 둘 다 없고, 오디오는 ?audiodemo=0으로 껐다(hasStream도 false).
+    // 래퍼가 자기 조건을 따로 갖고 있으면 자식 없는 빈 div가 남는다.
+    // 475로 목 오디오가 기본 켬이 되어 이 상태를 만들려면 쿼리로 꺼야 한다 — 가드 자체는 그대로 유효하다.
     setFullscreenEnabled(false)
     h.isMock.value = true
+    currentQuery.value = { audiodemo: '0' }
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
 
@@ -390,29 +395,29 @@ describe('LiveStage 음량 슬라이더 (S15P11A704-465)', () => {
     expect(cls).toContain('focus-within:w-20')
   })
 
-  it('목 모드엔 슬라이더가 없다 — 소리가 없는 플레이스홀더다', async () => {
+  it('목 모드에도 슬라이더가 뜬다 — 소리는 안 나지만 배치·조작을 확인해야 한다 (475)', async () => {
     h.isMock.value = true
     const wrapper = mount(LiveStage, { props: { roomId: 1 } })
     await flushPromises()
-    expect(wrapper.find('[aria-label="음량"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
   })
 
   // 위 결정의 대가: **목 모드에서 이 UI를 볼 방법이 없다**(S15P11A704-470).
   // 실 미디어 서버 없이 배치·펼침·키보드를 확인해야 하는데 화면에 없으면 확인할 수가 없다.
-  // 여기서 볼 것은 **배선**뿐이다 — `?k`(null)·`?k=`·`?k=0` 같은 파싱 변형은
+  // 여기서 볼 것은 **배선**뿐이다 — `?k`(null)·`?k=`·`?k=0` 같은 파싱 변형과 기본값은
   // shared/lib/useMockDemoFlag.spec.ts가 한곳에서 덮는다(!184 리뷰 2).
-  describe('목 모드 확인용 쿼리 ?audiodemo (S15P11A704-470)', () => {
-    it('쿼리를 붙이면 목 모드에서도 스피커·슬라이더가 뜬다', async () => {
+  describe('목 모드 스위치 ?audiodemo (S15P11A704-470 → 475에서 기본 켬)', () => {
+    it('?audiodemo=0으로 감출 수 있다 — 시연 링크용 끄는 표기', async () => {
       h.isMock.value = true
-      currentQuery.value = { audiodemo: '1' }
+      currentQuery.value = { audiodemo: '0' }
       const wrapper = mount(LiveStage, { props: { roomId: 1 } })
       await flushPromises()
 
-      expect(wrapper.find('[aria-label="음량"]').exists()).toBe(true)
-      expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(true)
+      expect(wrapper.find('[aria-label="음량"]').exists()).toBe(false)
+      expect(wrapper.find('button[aria-label="소리 켜기"]').exists()).toBe(false)
     })
 
-    it('실 모드에선 쿼리를 켜도 스트림 전에는 안 뜬다 — 목 전용 스위치다', async () => {
+    it('실 모드에선 목 스위치가 아무 힘도 없다 — 스트림 전에는 안 뜬다', async () => {
       // 실 서버에서는 "소리가 있을 때만"이라는 원래 조건이 그대로 지배해야 한다.
       h.isMock.value = false
       currentQuery.value = { audiodemo: '1' }
@@ -440,11 +445,15 @@ describe('LiveStage 우하단 hover 클러스터 (S15P11A704-464)', () => {
     return wrapper.get('[data-live-controls]').classes()
   }
 
-  it('와이어프레임 자리에 둔다 — 우하단 + 62px 위로', async () => {
+  it('우하단 코너에서 세로로 쌓는다 (S15P11A704-475)', async () => {
+    // 464는 와이어프레임의 `.stage:hover` 상승값(-62px)까지 따라 하단 78px에 뒀다.
+    // 475에서 그 상승을 버렸다 — 전체화면을 더 내려 달라는 요청이고, 코너가 와이어프레임의 기본 자리다.
+    // 세로로 쌓으면 전체화면이 16~44px(코너), 오디오가 52~82px가 되어 매직 넘버가 gap-2로 대체된다.
     const cls = await cluster()
     expect(cls).toContain('right-4')
     expect(cls).toContain('bottom-4')
-    expect(cls).toContain('-translate-y-[62px]') // .stage:hover .fsbtn의 값 그대로
+    expect(cls).toContain('flex-col') // 가로 한 줄이 아니라 세로 스택
+    expect(cls.some((c) => c.includes('translate-y'))).toBe(false) // 62px 상승 제거
     expect(cls).not.toContain('top-16') // 423의 우상단 자리
   })
 

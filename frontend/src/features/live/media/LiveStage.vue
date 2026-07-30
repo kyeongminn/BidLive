@@ -115,12 +115,14 @@ function onVolumeInput(event: Event): void {
 // 뜨지 않는다** — 눌러도 무반응인 컨트롤을 만들지 않으려는 423의 결정이고, 그 상태로 남긴다.
 //
 // 다만 그 결정 때문에 *목 모드에서 이 UI를 볼 방법이 없었다*(S15P11A704-470). 실 미디어 서버 없이
-// 배치·펼침·키보드를 확인해야 하는데 화면에 없으니 확인할 수가 없다. 그래서 **쿼리 옵트인**을 둔다.
+// 배치·펼침·키보드를 확인해야 하는데 화면에 없으니 확인할 수가 없다.
 //
-// 상시 노출로 하지 않는 이유는 ChatPanel의 시연 스트립과 같다(453, !161 리뷰) — **시연도 목 모드로 돈다.**
-// 상시로 켜면 심사위원 화면에 소리가 안 나는 슬라이더가 보인다. 잊었을 때의 비용이 한쪽으로만 쏠려 있다.
-// 쿼리 파싱은 둘이 같아 shared/lib으로 뽑았다(!184 리뷰 1) — `?audiodemo` · `?audiodemo=` · `=1` 모두 켬.
-const audioDemo = useMockDemoFlag('audiodemo')
+// 470은 이걸 쿼리 옵트인(`?audiodemo=1`)으로 뒀는데, **쿼리를 붙여야 보이는 것 자체가 문제**였다
+// (S15P11A704-475). 목 모드면 그냥 뜨게 하고 끄는 표기만 남긴다 — `?audiodemo=0`.
+// 470 리뷰가 옵트인의 근거로 든 「시연도 목 모드로 돈다」는 여전히 사실이지만, 확인 비용이 그 위험보다
+// 컸다. 시연에서 감춰야 하면 링크에 `?audiodemo=0`을 붙인다.
+// 쿼리 파싱은 ?chatdemo와 같아 shared/lib으로 뽑았고(!184 리뷰 1), 기본값만 반대다.
+const audioDemo = useMockDemoFlag('audiodemo', true)
 const canControlAudio = computed(() => hasStream.value || audioDemo.value)
 
 // 전체화면 (S15P11A704-423) — 데스크톱에서 스테이지가 344px 레일 옆 좁은 영역에 갇혀 몰입 시청이 안 되는 문제.
@@ -424,12 +426,19 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <!-- 시청 컨트롤 (S15P11A704-423) — 우하단 hover 클러스터 (S15P11A704-464).
-         와이어프레임의 `.fsbtn`(right:16px bottom:16px, `.stage:hover`에서 translateY(-62px))이 이 자리를
-         정의한다. 423이 우상단(top-16)에 둔 것이 어긋난 상태였다 — 그때 하단을 피한 이유가 prodbar 겹침이었지만
-         와이어프레임은 피하지 않고 **밀어서** 해결한다. bottom-4 + -62px = 최종 78px로 prodbar 본문(하단
-         16~55px)보다 위, 그 그라데이션 상단(투명부)에만 겹친다. hover에서만 뜨므로 이동 애니메이션 없이
-         도착 지점에 바로 둔다 — 62px 값을 그대로 남겨 와이어프레임과 대조할 수 있게 한다.
+    <!-- 시청 컨트롤 (S15P11A704-423) — 우하단 hover 클러스터 (S15P11A704-464 → 475에서 코너로).
+         와이어프레임의 `.fsbtn`(right:16px bottom:16px)이 이 자리를 정의한다. 423이 우상단(top-16)에 둔 것이
+         어긋난 상태였다.
+
+         464는 와이어프레임의 `.stage:hover`에서의 `translateY(-62px)`까지 따라 하단 78px에 뒀는데,
+         **475에서 그 상승을 버리고 코너에서 세로로 쌓는다** — 전체화면을 더 내려 달라는 요청이다.
+         매직 넘버가 사라지고(gap-2가 대신한다) 464가 「세로로 쌓아 폭 경쟁을 만들지 않는다」고 정한
+         구성으로도 돌아간다. 지금 자리(아래에서):
+          · 전체화면 16~44px — 코너. **prodbar 본문(16~52px)과 같은 줄이라** 프레임 쪽에 우측 여백을
+            예약해 뒀다(LiveLayout의 `pr-14`). z-[7]로 클릭은 이쪽이 이긴다.
+          · 오디오 알약 52~82px — prodbar 본문 바로 위. 여백 예약이 필요 없다.
+         부수 효과로 464가 만든 겹침 둘이 사라졌다(S15P11A704-468): Vibe 칩(96~126px)과 컨트롤 최상단(82px)이
+         떨어지고, 모바일 세로에서 재연결 배지(위에서 64~94px)와도 떨어진다(197px 스테이지에서 115~181px).
 
          ⚠️ z만 와이어프레임과 다르다(z-[7] vs 디자인 z-index:6). 디자인은 fsbtn이 prodbar **뒤 형제**라
          같은 z로도 이기지만, 우리 컨트롤은 #video 슬롯 안(prodbar보다 앞)이라 같은 z면 진다. 지면 클릭까지
@@ -457,7 +466,7 @@ onUnmounted(() => {
     <div
       v-if="canControlAudio || showFullscreenButton"
       data-live-controls
-      class="absolute right-4 bottom-4 z-[7] flex -translate-y-[62px] items-center gap-2 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
+      class="absolute right-4 bottom-4 z-[7] flex flex-col items-end gap-2 transition-opacity duration-300 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
     >
       <!-- 오디오 묶음 (S15P11A704-465) — 스피커 + 펼쳐지는 음량 슬라이더. 유튜브와 같은 구성이다.
            `group/volume`이 스피커·슬라이더를 함께 감싸는 이유: 스피커만 hover 소스로 두면 포인터가

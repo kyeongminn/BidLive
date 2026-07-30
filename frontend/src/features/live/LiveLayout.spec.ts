@@ -102,4 +102,21 @@ describe('LiveLayout #video 슬롯의 fullscreen-target', () => {
     const { wrapper } = await mountWithProbe()
     expect(wrapper.get('.stage-frame').classes()).toContain('group/stage')
   })
+
+  // 클래스로 오가는 계약 둘째(S15P11A704-475). #video 슬롯의 전체화면 버튼이 우하단 코너(하단 16~44px)로
+  // 내려와 이 정보 바의 본문과 같은 줄에 앉는다. 타이틀이 flex-1 + truncate라 우측 예약이 없으면
+  // 긴 상품명이 버튼 아래로 파고든다(버튼이 z-[7]이라 글자 위에 덮인다).
+  // px-5로 되돌리면 pr 예약이 사라지는데 화면은 「타이틀이 조금 더 긴」 정도로만 보여 눈에 안 걸린다.
+  it('제품 정보 바가 우측에 전체화면 버튼 자리를 예약한다', async () => {
+    const { wrapper } = await mountWithProbe()
+    // 타이틀(.truncate)에서 두 칸 올라가면 정보 바다 — z-[6] 같은 클래스는 CSS 셀렉터 이스케이프가 필요해 피한다
+    const title = wrapper.get('.truncate').element
+    const prodbar = title.parentElement?.parentElement as HTMLElement
+    const cls = [...prodbar.classList]
+    expect(cls).toContain('bottom-0') // 정보 바를 제대로 잡았는지 확인
+    expect(cls).toContain('pr-14')
+    // px-5와 섞으면 어느 쪽이 이기는지 정렬 순서에 달린다 — 갈라 쓴 상태를 고정한다
+    expect(cls).toContain('pl-5')
+    expect(cls).not.toContain('px-5')
+  })
 })
