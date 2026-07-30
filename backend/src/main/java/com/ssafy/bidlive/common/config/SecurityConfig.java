@@ -98,6 +98,14 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.POST, "/api/v1/auctions/*/bids").authenticated()
 				.requestMatchers(
 					HttpMethod.POST,
+					"/api/v1/auctions/*/chat/pin"
+				).authenticated()
+				.requestMatchers(
+					HttpMethod.DELETE,
+					"/api/v1/auctions/*/chat/pin"
+				).authenticated()
+				.requestMatchers(
+					HttpMethod.POST,
 					"/api/v1/auctions/*/predictions"
 				).authenticated()
 				.requestMatchers(
@@ -163,6 +171,7 @@ public class SecurityConfig {
 					"/api/v1/auction-rooms/*/start",
 					"/api/v1/auction-rooms/*/join",
 					"/api/v1/auctions/*/bids",
+					"/api/v1/auctions/*/chat/pin",
 					"/api/v1/auctions/*/predictions",
 					"/api/v1/rooms/*/live/publisher",
 					"/api/v1/rooms/*/live/subscriber",
