@@ -297,6 +297,21 @@ describe('LiveStage 정책 폴백 안내 (S15P11A704-479)', () => {
     expect(video.muted).toBe(true)
   })
 
+  it('방을 옮기면 안내가 따라오지 않는다 — 새 방은 막힌 적이 없다 (!232 리뷰 1)', async () => {
+    // connect()가 플래그를 내리지 않으면, 폴백을 겪은 방에서 안내를 **닫지 않고** 옮겼을 때
+    // 새 방이 live가 되는 순간 안내가 다시 뜬다 — 원인 표시가 거짓이고, 방마다 따라온다.
+    const { wrapper, notice } = await blocked()
+    expect(notice().exists()).toBe(true)
+
+    await wrapper.setProps({ roomId: 2 }) // 방 전환 → start() → connect()
+    await flushPromises()
+    h.emit('streamCreated', { stream: {} })
+    play(wrapper)
+    await flushPromises()
+
+    expect(wrapper.find('[data-policy-notice]').exists()).toBe(false)
+  })
+
   it('재연결 중에는 접는다 — 그때 무음의 이유는 정책이 아니라 회선이다', async () => {
     // 재연결 배지와 같은 행(top-16 중앙)이라 겹치기도 하고, 배지가 이미 이유를 말한다.
     const { wrapper, notice } = await blocked()

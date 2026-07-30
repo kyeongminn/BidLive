@@ -308,6 +308,10 @@ async function connect(): Promise<void> {
   // 새 연결(첫 입장·방 전환·수동 재시도)은 기본값인 소리 켬으로 되돌린다 — 정책은 tryPlay가 상대한다(476).
   // 421 때는 여기서 muted=true로 되돌렸는데, 그러면 476의 기본이 방 전환 한 번으로 뒤집힌다.
   muted.value = false
+  // 폴백 안내도 함께 내린다(!232 리뷰 1) — 안 내리면 정책에 막힌 방 A에서 안내를 닫지 않고 방 B로
+  // 옮겼을 때, B가 live가 되는 순간 안내가 다시 뜬다. B는 막힌 적이 없으므로 원인 표시가 거짓이 되고,
+  // 안내를 무시한 사용자에게는 방을 옮길 때마다 따라온다.
+  mutedByPolicy.value = false
   status.value = 'connecting'
   try {
     const { token } = await issueSubscriberToken(props.roomId)
@@ -512,9 +516,14 @@ onUnmounted(() => {
          그때는 소리가 없는 이유가 정책이 아니라 회선이고, 배지가 그걸 이미 말한다.
          role="status"라 스크린리더에도 한 번 전달된다(422의 통지 리전과 별개 — 이건 화면에도 보인다).
          `data-policy-notice`는 테스트 훅이다 — 재연결 배지도 role="status"라 그것만으로는 구분되지 않는다.
+
+         조건에 `silent`를 곁들인 것은 **보험이다**(!232 리뷰 1). 지금은 복구 경로 둘(안내 버튼·슬라이더)이
+         모두 플래그를 내리므로 이 조건 없이도 맞다 — 그래서 테스트로 가를 수 없다. 세 번째 경로가 생겼을 때
+         「소리가 꺼진 채 재생 중이에요」가 거짓이 되지 않게 하려는 것이고, 화면이 사용자에게 하는 단정이라
+         비용 대비 값이 있다고 봤다.
          레드는 라이브·입찰 기능색이라 중립 on-dark 톤(규칙 1). -->
     <div
-      v-if="mutedByPolicy && status === 'live'"
+      v-if="mutedByPolicy && silent && status === 'live'"
       data-policy-notice
       class="text-on-dark bg-ink/85 absolute top-16 left-1/2 z-[7] flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full py-1.5 pr-1.5 pl-3.5 text-[12px] backdrop-blur-md"
       role="status"
