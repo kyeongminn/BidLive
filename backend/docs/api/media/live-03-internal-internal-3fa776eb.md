@@ -30,7 +30,7 @@ stompSessionId heartbeat·TTL·정리 작업으로 유령 세션 제거
 서버 비정상 종료나 Disconnect 이벤트 유실 뒤에도 유령 세션이 자동 제거되는 접속 세션 수를 제공한다. 이 값은 고유 사용자 수가 아니라 다중 탭을 포함한 활성 STOMP 세션 수다.
 ## 저장 구조
 ```plain text
-Key: auction:viewers:{auctionId}
+Key: bidlive:media:{auctionId}:viewer-sessions
 Type: ZSET
 Member: {stompSessionId}
 Score: lastSeenEpochMillis
