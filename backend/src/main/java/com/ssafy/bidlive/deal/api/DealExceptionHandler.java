@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** 거래 API의 실패를 오류 코드와 HTTP 상태로 변환한다. */
-@RestControllerAdvice(assignableTypes = {DealTodoController.class, DealEscrowController.class})
+@RestControllerAdvice(assignableTypes = {DealTodoController.class, DealEscrowController.class, MyDealListController.class})
 public class DealExceptionHandler {
 
 	@ExceptionHandler(DealException.class)

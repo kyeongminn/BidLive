@@ -122,6 +122,9 @@ public class SecurityConfig {
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.GET,
+					// ⚠️ 하위 경로는 별개로 등록해야 한다. `/deals`만 적으면 `/deals/todos`가 안 덮이고,
+					// 반대도 마찬가지다 — 빠뜨리면 `anyRequest().permitAll()`로 새어 공개 조회가 된다.
+					"/api/v1/members/me/deals",
 					"/api/v1/members/me/deals/todos"
 				).authenticated()
 				.requestMatchers(

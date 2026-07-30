@@ -16,7 +16,7 @@
 | 인증 | 필요 |
 | 공개 범위 | Internal |
 | 담당자 | 신희원 |
-| 구현 | ❌ **미구현** — 거래 **목록**이다. 「할 일」(`/members/me/deals/todos`)만 구현돼 있다 (`2026-07-30` 확인) |
+| 구현 | ✅ **구현됨** — `MyDealListController` (S15P11A704-295 후속). 아래 「구현 메모」 참조 (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | Front↔BE |
 | 의존 대상 | Front, PostgreSQL, 경매 |
@@ -124,6 +124,21 @@ Authorization: Bearer {accessToken}
 → nextCursor와 hasNext 계산
 → 거래 목록 반환
 ```
+
+## 구현 메모 (2026-07-30)
+
+- **정렬 키는 `COALESCE(completed_at, cancelled_at, created_at)` 내림차순**이다.
+  `deal`에는 갱신 시각 컬럼이 없어 완료·취소·생성 순으로 떨어뜨린다.
+  타이브레이커로 `deal_id`를 함께 싣는다 — 시각 하나만 쓰면 같은 시각의 행에서 페이지가 겹치거나 빠진다.
+- **다음 장 존재는 `size + 1`건을 읽어 판정한다.** COUNT를 따로 치면 두 쿼리가 서로 다른 스냅샷을 보게 되어
+  "다음 장이 있다는데 눌러 보면 비어 있는" 경계가 생긴다.
+- `role`·`status`에 알아볼 수 없는 값이 오면 **400**이다. 조용히 무시하면 필터를 건 사용자가
+  전체 목록을 보게 된다.
+- `counterpartyNickname`은 **서버가 마스킹**한다. 규칙은 `SellerNicknameMask`를 그대로 쓴다 —
+  두 벌이 되면 같은 사람이 화면마다 다르게 가려진다.
+- ⚠️ **경로가 「지금 할 일」과 한 겹 차이다.** `/members/me/deals`(이 계약)와
+  `/members/me/deals/todos`(MEM-02)는 다른 API다. `SecurityConfig`도 **둘을 따로 등록**해야 한다 —
+  하나만 적으면 나머지가 `anyRequest().permitAll()`로 새어 공개 조회가 된다.
 
 ## 출처
 
