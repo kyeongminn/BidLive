@@ -377,6 +377,13 @@ IntelliJ IDEA에서는 다음처럼 설정합니다.
 ./gradlew test
 ```
 
+## 로그 분석 자동화
+
+Spring Boot 요청 로그를 PowerShell 분석기, Codex Skill과 Stop Hook으로 확인할 수
+있습니다. 팀원별 최초 설정, IntelliJ Terminal 사용법과 동작 검증 절차는
+[`spring-log-triage 사용 가이드`](../.agents/skills/spring-log-triage/README.md)를
+참고합니다.
+
 ## 빌드
 
 ```bash
