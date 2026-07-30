@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.media.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doNothing;
@@ -23,13 +24,16 @@ class ViewerSessionTrackingServiceTest {
 	private static final Instant NOW = Instant.parse("2026-07-30T01:00:00Z");
 
 	private ViewerSessionStore sessionStore;
+	private ViewerCountService viewerCountService;
 	private ViewerSessionTrackingService service;
 
 	@BeforeEach
 	void setUp() {
 		sessionStore = mock(ViewerSessionStore.class);
+		viewerCountService = mock(ViewerCountService.class);
 		service = new ViewerSessionTrackingService(
 			sessionStore,
+			viewerCountService,
 			Clock.fixed(NOW, ZoneOffset.UTC)
 		);
 	}
@@ -39,6 +43,7 @@ class ViewerSessionTrackingServiceTest {
 		service.subscribe("session-1", "subscription-1", 42L);
 
 		verify(sessionStore).record(42L, "session-1", NOW);
+		verify(viewerCountService).refresh(42L);
 	}
 
 	@Test
@@ -63,6 +68,7 @@ class ViewerSessionTrackingServiceTest {
 
 		service.unsubscribe("session-1", "viewers");
 		verify(sessionStore).remove(42L, "session-1");
+		verify(viewerCountService, times(3)).refresh(42L);
 	}
 
 	@Test
@@ -75,6 +81,8 @@ class ViewerSessionTrackingServiceTest {
 
 		verify(sessionStore).remove(42L, "session-1");
 		verify(sessionStore).remove(84L, "session-1");
+		verify(viewerCountService, times(3)).refresh(42L);
+		verify(viewerCountService, times(2)).refresh(84L);
 	}
 
 	@Test
@@ -84,6 +92,18 @@ class ViewerSessionTrackingServiceTest {
 
 		verify(sessionStore).record(42L, "tab-session-1", NOW);
 		verify(sessionStore).record(42L, "tab-session-2", NOW);
+	}
+
+	@Test
+	void refreshesPreviousAndCurrentAuctionWhenSubscriptionDestinationChanges() {
+		service.subscribe("session-1", "subscription-1", 42L);
+
+		service.subscribe("session-1", "subscription-1", 84L);
+
+		verify(sessionStore).remove(42L, "session-1");
+		verify(sessionStore).record(84L, "session-1", NOW);
+		verify(viewerCountService, times(2)).refresh(42L);
+		verify(viewerCountService).refresh(84L);
 	}
 
 	@Test
@@ -120,5 +140,18 @@ class ViewerSessionTrackingServiceTest {
 		)
 			.isInstanceOf(IllegalArgumentException.class)
 			.hasMessage("stompSessionId는 비어 있을 수 없습니다.");
+	}
+
+	@Test
+	void providesDistinctTrackedAuctionIdsForCleanup() {
+		service.subscribe("session-1", "chat", 42L);
+		service.subscribe("session-1", "viewers", 42L);
+		service.subscribe("session-2", "other-auction", 84L);
+
+		assertThat(service.trackedAuctionIds()).containsExactlyInAnyOrder(42L, 84L);
+
+		service.disconnect("session-1");
+
+		assertThat(service.trackedAuctionIds()).containsExactly(84L);
 	}
 }
