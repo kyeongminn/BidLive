@@ -1,6 +1,12 @@
 # 카테고리별 경매방 목록 조회 통합 안내
 
-> 🚫 **폐기 (2026-07-30). 구현하지 않는다.**
+> 🚫 **폐기 (2026-07-30). 구현하지 않는다. — BE 확인 완료.**
+>
+> BE에서 같은 결론을 회신했다(2026-07-30): "명세 중복이 있어서 `/api/v1/auctions`는 따로 개발하지
+> 않을 예정. 카테고리별 조회는 `GET /api/v1/auction-rooms?status=LIVE&categoryId=1&size=20`으로,
+> 전체는 `categoryId`를 빼면 된다. 첫 요청은 `cursor` 생략, 다음 페이지부터 응답의 `nextCursor`를
+> 전달. 카테고리 표시명은 `GET /api/v1/auctions/categories`의 `code`를 목록 응답의 `categoryCode`와
+> 이어서 쓴다." 아래 근거는 그 회신 전에 정리한 것이고 결론이 같다.
 >
 > **「경매방 목록 조회」(ROOM-02, `GET /api/v1/auction-rooms`)가 이 계약을 완전히 포함한다.**
 > 쿼리 파라미터가 `categoryId`·`status`·`size`·`cursor`로 같고 "카테고리를 선택하지 않으면 전체 조회"도

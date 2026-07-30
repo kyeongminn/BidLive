@@ -91,6 +91,19 @@ public class SecurityConfig {
 					HttpMethod.PATCH,
 					"/api/v1/auction-rooms/*"
 				).authenticated()
+				.requestMatchers(
+					HttpMethod.GET,
+					"/api/v1/members/me/deals/todos"
+				).authenticated()
+				.requestMatchers(
+					HttpMethod.PATCH,
+					"/api/v1/deals/*/shipping-address"
+				).authenticated()
+				.requestMatchers(
+					HttpMethod.POST,
+					"/api/v1/deals/*/shipment-confirmation",
+					"/api/v1/deals/*/receipt-confirmation"
+				).authenticated()
 				.anyRequest().permitAll()
 			)
 			.cors(Customizer.withDefaults())
@@ -112,7 +125,11 @@ public class SecurityConfig {
 					"/api/v1/rooms/*/live/subscriber",
 					"/api/v1/rooms/*/live/end",
 					"/api/v1/rooms/*/live/snapshot",
-					"/api/v1/ai/products/inspect"
+					"/api/v1/ai/products/inspect",
+					// 거래 전이 3종(DEAL-05). 위 경매방과 같은 이유로 빠뜨리면 403이 401을 덮는다.
+					"/api/v1/deals/*/shipping-address",
+					"/api/v1/deals/*/shipment-confirmation",
+					"/api/v1/deals/*/receipt-confirmation"
 				)
 			)
 			.exceptionHandling(exception -> exception
