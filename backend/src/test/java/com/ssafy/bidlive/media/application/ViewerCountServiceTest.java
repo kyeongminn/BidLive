@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.media.application;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -16,11 +17,18 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import com.ssafy.bidlive.media.application.port.out.ViewerCountPublisher;
 import com.ssafy.bidlive.media.application.port.out.ViewerSessionStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /** TTL 정리 결과가 변경된 경우에만 활성 세션 수가 발행되는지 검증합니다. */
 class ViewerCountServiceTest {
@@ -129,6 +137,42 @@ class ViewerCountServiceTest {
 		service.refresh(42L);
 
 		verify(publisher, times(2)).publish(update);
+	}
+
+	@Test
+	void serializesConcurrentRefreshesForSameAuction() throws Exception {
+		CountDownLatch firstReadStarted = new CountDownLatch(1);
+		CountDownLatch allowFirstReadToFinish = new CountDownLatch(1);
+		when(sessionStore.removeExpiredAndCount(42L, NOW.minus(VIEWER_TTL)))
+			.thenAnswer(invocation -> {
+				firstReadStarted.countDown();
+				allowFirstReadToFinish.await(5, TimeUnit.SECONDS);
+				return 1L;
+			})
+			.thenReturn(2L);
+
+		try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+			Future<?> first = executor.submit(() -> service.refresh(42L));
+			assertThat(firstReadStarted.await(5, TimeUnit.SECONDS)).isTrue();
+			Future<?> second = executor.submit(() -> service.refresh(42L));
+			try {
+				assertThatThrownBy(() -> second.get(100, TimeUnit.MILLISECONDS))
+					.isInstanceOf(TimeoutException.class);
+			} finally {
+				allowFirstReadToFinish.countDown();
+			}
+
+			first.get(5, TimeUnit.SECONDS);
+			second.get(5, TimeUnit.SECONDS);
+		}
+
+		ArgumentCaptor<ViewerCountUpdate> updates = ArgumentCaptor.forClass(
+			ViewerCountUpdate.class
+		);
+		verify(publisher, times(2)).publish(updates.capture());
+		assertThat(updates.getAllValues())
+			.extracting(ViewerCountUpdate::viewerCount)
+			.containsExactly(1L, 2L);
 	}
 
 	@Test

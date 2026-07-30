@@ -52,22 +52,20 @@ public class ViewerCountService {
 		}
 
 		try {
-			Instant measuredInstant = clock.instant();
-			long currentCount = sessionStore.removeExpiredAndCount(
-				auctionId,
-				measuredInstant.minus(viewerTtl)
-			);
-			ViewerCountUpdate update = new ViewerCountUpdate(
-				auctionId,
-				currentCount,
-				OffsetDateTime.ofInstant(measuredInstant, ZoneOffset.UTC)
-			);
-
 			lastPublishedCounts.compute(auctionId, (ignored, previousCount) -> {
+				Instant measuredInstant = clock.instant();
+				long currentCount = sessionStore.removeExpiredAndCount(
+					auctionId,
+					measuredInstant.minus(viewerTtl)
+				);
 				if (previousCount != null && previousCount == currentCount) {
 					return previousCount;
 				}
-				publisher.publish(update);
+				publisher.publish(new ViewerCountUpdate(
+					auctionId,
+					currentCount,
+					OffsetDateTime.ofInstant(measuredInstant, ZoneOffset.UTC)
+				));
 				return currentCount;
 			});
 		} catch (RuntimeException exception) {
