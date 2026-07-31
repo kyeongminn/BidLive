@@ -2,13 +2,15 @@
 // LIVE·ROOM·BID-03·CHAT-06 판매자 콘솔 (FE1, 송출 프리뷰만 FE2) — data-screen="console".
 // 대기(시작 전)와 라이브(진행 중)를 한 라우트가 겸한다. 종료는 결과(/result)·유찰(/nosale)이 받는다.
 //
-// 지표·타이머의 단일 소스는 `live` 스토어(FE2 소유)다 — 읽기만 하고 쓰지 않는다.
+// 지표·타이머의 단일 소스는 `live` 스토어다. 기본적으로 읽기만 하지만, 방송 시작(ROOM-05) 응답이
+// 주는 마감 시각만은 여기서 써 넣는다 — 소켓보다 먼저 손에 들어오기 때문이다(S15P11A704-523).
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
 import { resolveQuestion } from '@/shared/api/questions'
 import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
 import { isMockApi } from '@/shared/api/mock'
+import { toEpochMs } from '@/shared/api/types'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
@@ -62,7 +64,7 @@ const {
   remainingMs,
   display: remainingDisplay,
   urgent: remainingUrgent,
-} = useCountdown(() => live.endsAt, { serverOffset })
+} = useCountdown(() => live.deadlineAt, { serverOffset })
 
 // 시작 예정 시각도 같은 규칙으로 센다. 서버 시각 출처가 둘 다 없을 때만 '--:--'가 나온다.
 const scheduledAtMs = computed(() => {
@@ -141,7 +143,13 @@ async function startNow() {
   actionPending.value = true
   actionError.value = null
   try {
-    await startAuctionRoom(auctionId.value)
+    const started = await startAuctionRoom(auctionId.value)
+    // 시작 응답이 마감 시각과 서버 시각을 **둘 다** 준다 — 소켓 TIME_SYNC를 기다리지 않고 여기서
+    // 타이머를 세운다(S15P11A704-523). 이 방은 목록을 거쳐 들어온 게 아니라 `deadlineOf` 폴백도
+    // 비어 있고, 그대로 두면 판매자가 「시작하기」를 누른 직후 자기 화면만 `--:--`다.
+    // TIME_SYNC가 오면 그 값이 덮는다 — 여기 값은 그때까지의 임시가 아니라 같은 서버 계산값이다.
+    live.$patch({ endsAt: toEpochMs(started.endAt) })
+    roomStore.noteServerTime(started.serverTime)
     // 실 모드에서는 서버가 상태 전이를 이벤트로 알려준다. 목에는 그럴 주체가 없어 시연 상태만 바꾼다.
     if (isMockApi()) demoState.value = 'live'
   } catch (error) {
