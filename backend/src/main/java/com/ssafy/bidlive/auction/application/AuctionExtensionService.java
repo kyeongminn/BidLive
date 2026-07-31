@@ -4,7 +4,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 
+import com.ssafy.bidlive.auction.domain.AuctionExtendedEvent;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,19 +16,27 @@ public class AuctionExtensionService {
 
 	private final AuctionExtensionProcessor extensionProcessor;
 	private final AuctionExtensionPersistence extensionPersistence;
+	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
 	public AuctionExtensionService(
 		AuctionExtensionProcessor extensionProcessor,
-		AuctionExtensionPersistence extensionPersistence
+		AuctionExtensionPersistence extensionPersistence,
+		ApplicationEventPublisher eventPublisher
 	) {
-		this(extensionProcessor, extensionPersistence, Clock.systemUTC());
+		this(
+			extensionProcessor,
+			extensionPersistence,
+			eventPublisher,
+			Clock.systemUTC()
+		);
 	}
 
 	AuctionExtensionService(
 		AuctionExtensionProcessor extensionProcessor,
 		AuctionExtensionPersistence extensionPersistence,
+		ApplicationEventPublisher eventPublisher,
 		Clock clock
 	) {
 		this.extensionProcessor = Objects.requireNonNull(
@@ -36,6 +46,10 @@ public class AuctionExtensionService {
 		this.extensionPersistence = Objects.requireNonNull(
 			extensionPersistence,
 			"extensionPersistence"
+		);
+		this.eventPublisher = Objects.requireNonNull(
+			eventPublisher,
+			"eventPublisher"
 		);
 		this.clock = Objects.requireNonNull(clock, "clock");
 	}
@@ -61,6 +75,12 @@ public class AuctionExtensionService {
 			processingResult.endAt(),
 			processingResult.extensionCount()
 		);
+		eventPublisher.publishEvent(new AuctionExtendedEvent(
+			auctionId,
+			processingResult.endAt(),
+			processingResult.extensionCount(),
+			processingResult.remainingExtensions()
+		));
 		return new AuctionExtensionResult(
 			auctionId,
 			processingResult.previousEndAt(),

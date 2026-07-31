@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import com.ssafy.bidlive.auction.domain.AuctionExtensionErrorCode;
+import com.ssafy.bidlive.auction.domain.AuctionExtendedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +20,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 /** Redis 연장 성공만 PostgreSQL에 반영하고 거부 결과는 변경 없이 전달하는지 검증한다. */
 @ExtendWith(MockitoExtension.class)
@@ -37,6 +39,9 @@ class AuctionExtensionServiceTest {
 	@Mock
 	private AuctionExtensionPersistence extensionPersistence;
 
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
+
 	private AuctionExtensionService service;
 
 	@BeforeEach
@@ -44,6 +49,7 @@ class AuctionExtensionServiceTest {
 		service = new AuctionExtensionService(
 			extensionProcessor,
 			extensionPersistence,
+			eventPublisher,
 			Clock.fixed(NOW, ZoneOffset.UTC)
 		);
 	}
@@ -75,6 +81,12 @@ class AuctionExtensionServiceTest {
 			END_AT,
 			2
 		);
+		verify(eventPublisher).publishEvent(new AuctionExtendedEvent(
+			AUCTION_ID,
+			END_AT,
+			2,
+			1
+		));
 		assertThat(result).isEqualTo(new AuctionExtensionResult(
 			AUCTION_ID,
 			PREVIOUS_END_AT,
@@ -103,6 +115,9 @@ class AuctionExtensionServiceTest {
 			org.mockito.ArgumentMatchers.anyLong(),
 			org.mockito.ArgumentMatchers.any(),
 			org.mockito.ArgumentMatchers.anyInt()
+		);
+		verify(eventPublisher, never()).publishEvent(
+			org.mockito.ArgumentMatchers.any(AuctionExtendedEvent.class)
 		);
 	}
 }
