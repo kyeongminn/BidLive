@@ -12,6 +12,7 @@ import { isMockApi } from '@/shared/api/mock'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
+import { offsetFrom, useRoomStore } from '@/stores/room'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
 // 답변 완료로 큐에서 먼저 지운 질문을 소켓 핸들러에 알려, QUESTION_REMOVED 에코의 헛경고를 막는다(S15P11A704-364, FE2 제공).
@@ -25,6 +26,7 @@ import { useQuestionQueue } from './useQuestionQueue'
 const route = useRoute()
 const router = useRouter()
 const live = useLiveStore()
+const roomStore = useRoomStore()
 
 const auctionId = computed(() => Number(route.params.id))
 const room = ref<AuctionRoomDetail | null>(null)
@@ -53,15 +55,16 @@ const displayState = computed<'wait' | 'live'>(() => {
 
 const roomTitle = computed(() => room.value?.title ?? '')
 
-// BID-05 서버 권위 타이머 — endsAt + serverOffset이 단일 소스다 (규칙 5: Date.now() 단독 계산 금지).
-const serverOffset = computed(() => live.serverOffset)
+// BID-05 서버 권위 타이머 — endsAt + clockOffset이 단일 소스다 (규칙 5: Date.now() 단독 계산 금지).
+// TIME_SYNC가 우선이고, 도착 전에는 아래에서 방 상세의 serverTime으로 세운 값을 쓴다(S15P11A704-265).
+const serverOffset = computed(() => live.clockOffset)
 const {
   remainingMs,
   display: remainingDisplay,
   urgent: remainingUrgent,
 } = useCountdown(() => live.endsAt, { serverOffset })
 
-// 시작 예정 시각도 같은 규칙으로 센다. TIME_SYNC 전이면 '--:--'가 그대로 나온다.
+// 시작 예정 시각도 같은 규칙으로 센다. 서버 시각 출처가 둘 다 없을 때만 '--:--'가 나온다.
 const scheduledAtMs = computed(() => {
   const raw = room.value?.scheduledAt ?? null
   if (raw === null) return null
@@ -301,6 +304,10 @@ onMounted(async () => {
 
   try {
     room.value = await getAuctionRoom(auctionId.value)
+    // 콘솔은 방 상세를 스토어를 거치지 않고 직접 받는다(캐시가 아니라 매번 최신이어야 하는 화면).
+    // 그래서 응답의 serverTime이 `room.serverOffset`에 안 들어가고, TIME_SYNC가 오기 전까지
+    // clockOffset이 비어 타이머가 '--:--'로 굳었다 — 여기서 한 번 세운다(S15P11A704-265).
+    roomStore.serverOffset = offsetFrom(room.value.serverTime) ?? roomStore.serverOffset
   } catch (error) {
     loadError.value = toApiError(error).message
   }

@@ -7,6 +7,7 @@ import {
   useLiveStore,
   type ChatMessage,
 } from './live'
+import { useRoomStore } from './room'
 
 // 과거 조회(S15P11A704-379) — loadOlderChat이 동적 import하는 fetch를 대역으로 통제한다.
 const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }))
@@ -524,5 +525,44 @@ describe('useLiveStore 방 입장 일련번호 (S15P11A704-367)', () => {
     store.$reset()
 
     expect(store.roomSession).toBe(0)
+  })
+})
+
+// TIME_SYNC 도착 전 구간 (S15P11A704-265).
+//
+// serverOffset의 쓰기 주체는 TIME_SYNC 하나뿐이라 소켓이 서기 전까지 null이고, 그동안 라이브·콘솔의
+// 타이머가 '--:--'로 굳었다. REST(목록·상세 응답의 serverTime)는 그 값을 이미 갖고 있으므로
+// 읽기 쪽에서만 폴백한다 — 우선순위가 뒤집히면 소켓이 준 최신 보정을 REST 값이 덮어쓴다.
+describe('useLiveStore clockOffset (S15P11A704-265)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('TIME_SYNC 전에는 REST가 준 오프셋을 쓴다', () => {
+    const live = useLiveStore()
+    useRoomStore().serverOffset = 1_500
+
+    expect(live.serverOffset).toBeNull()
+    expect(live.clockOffset).toBe(1_500)
+  })
+
+  it('TIME_SYNC가 오면 그쪽이 이긴다', () => {
+    const live = useLiveStore()
+    useRoomStore().serverOffset = 1_500
+    live.serverOffset = 20
+
+    expect(live.clockOffset).toBe(20)
+  })
+
+  it('TIME_SYNC가 0을 줬으면 0이다 — REST 값으로 되돌아가지 않는다', () => {
+    const live = useLiveStore()
+    useRoomStore().serverOffset = 1_500
+    live.serverOffset = 0
+
+    expect(live.clockOffset).toBe(0) // ?? 대신 ||로 적으면 여기서 1500이 된다
+  })
+
+  it('양쪽 다 없으면 null — 남은 시간을 지어내지 않는다 (규칙 5)', () => {
+    expect(useLiveStore().clockOffset).toBeNull()
   })
 })

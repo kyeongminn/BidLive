@@ -40,9 +40,11 @@ const emit = defineEmits<{
 // `Date.now()`를 단독으로 쓰지 않고 useCountdown의 공유 시계 + serverOffset을 거친다.
 // ⚠️ 0이 되어도 아무 일도 일어나지 않는다 — 자동 시작은 존재하지 않고, 화면 전환의 유일한
 //    트리거는 `AUCTION_STARTED` 이벤트다.
+// 보통은 join 응답의 serverTime이 첫 렌더 전에 `serverOffset`을 세우지만, 그 필드는 선택이라
+// 없는 응답이면 목록에서 받아둔 값(clockOffset의 폴백)이 대신 선다(S15P11A704-265).
 const live = useLiveStore()
 const { display, remainingMs } = useCountdown(() => props.scheduledAt, {
-  serverOffset: () => live.serverOffset,
+  serverOffset: () => live.clockOffset,
 })
 
 /** 예정 시각을 이미 지났는데도 시작되지 않은 상태 — 흔한 정상 상황이다 */
@@ -73,9 +75,9 @@ const scheduledLabel = computed(() => {
   const date = new Date(props.scheduledAt)
   const hhmm = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`
 
-  // serverOffset이 null(TIME_SYNC 수신 전)이면 이 예정 시각 라벨은 '오늘/내일'의 코스한 날짜 판정이라
+  // 서버 시각 출처가 하나도 없으면 이 예정 시각 라벨은 '오늘/내일'의 코스한 날짜 판정이라
   // 단말 시계로 폴백한다 — 정밀 카운트다운(useCountdown)과 달리 규칙 5 대상이 아니다.
-  const startOfToday = new Date(Date.now() + (live.serverOffset ?? 0))
+  const startOfToday = new Date(Date.now() + (live.clockOffset ?? 0))
   startOfToday.setHours(0, 0, 0, 0)
   const dayDiff = Math.floor((date.getTime() - startOfToday.getTime()) / 86_400_000)
 
