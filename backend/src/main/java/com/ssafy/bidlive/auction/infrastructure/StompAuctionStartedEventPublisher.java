@@ -20,15 +20,18 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * (`WsEvent` 주석). 그래서 `data`는 이벤트 명세가 정한 `startedAt`·`endAt` 둘뿐이다.
  */
 @Component
-@Order(StompAuctionStartedEventPublisher.LISTENER_ORDER)
 public class StompAuctionStartedEventPublisher {
 
 	/**
 	 * 입찰 실시간 상태 초기화(`RedisAuctionStateInitializer`, order 0) **뒤에** 돈다.
 	 *
-	 * <p>먼저 돌면 초기화가 실패했을 때 전원이 라이브로 넘어간 뒤 모든 입찰이
+	 * <p>먼저 돌면 전원이 라이브로 넘어간 뒤 상태 Hash가 아직 없어 그 사이 입찰이
 	 * `AUCTION_NOT_FOUND`로 거절된다 — 사용자가 이유를 알 수 없는 상태다. 순서를 명시하지 않으면
 	 * 빈 등록 순서에 달려 결정적이지 않다 (MR !204 리뷰).
+	 *
+	 * <p><b>⚠️ 애노테이션은 리스너 메서드에 붙는다.</b> 클래스에 붙이면
+	 * `ApplicationListenerMethodAdapter.resolveOrder(Method)`가 못 읽어 조용히 무시된다
+	 * (S15P11A704-537).
 	 */
 	static final int LISTENER_ORDER = 100;
 
@@ -43,6 +46,7 @@ public class StompAuctionStartedEventPublisher {
 		this.messagingTemplate = Objects.requireNonNull(messagingTemplate, "messagingTemplate");
 	}
 
+	@Order(LISTENER_ORDER)
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void onAuctionStarted(AuctionStartedEvent event) {
 		messagingTemplate.convertAndSend(
