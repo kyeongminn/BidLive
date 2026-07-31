@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -78,7 +79,25 @@ class AdminReportSecurityIntegrationTest {
 		mockMvc.perform(get(PATH)
 			.param("cursor", "not-a-cursor")
 			.header(HttpHeaders.AUTHORIZATION, bearer(MemberRole.ADMIN)))
-			.andExpect(status().isBadRequest());
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_CURSOR"));
+
+		verifyNoInteractions(queryService);
+	}
+
+	/**
+	 * `size`를 `int`로 바인딩하면 Spring 타입 변환이 먼저 터져 이 봉투를 벗어난다 —
+	 * 상태만 보면 그때도 400이라 통과해 버리므로 `code`까지 봐야 되돌림을 잡는다.
+	 */
+	@Test
+	void rejectsNonNumericSizeAsBadRequest() throws Exception {
+		mockMvc.perform(get(PATH)
+			.param("size", "abc")
+			.header(HttpHeaders.AUTHORIZATION, bearer(MemberRole.ADMIN)))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_SIZE"));
+
+		verifyNoInteractions(queryService);
 	}
 
 	private String bearer(MemberRole role) {

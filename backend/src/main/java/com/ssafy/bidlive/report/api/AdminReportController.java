@@ -1,14 +1,14 @@
 package com.ssafy.bidlive.report.api;
 
 import com.ssafy.bidlive.report.api.dto.AdminReportListResponse;
+import com.ssafy.bidlive.report.application.AdminReportException;
 import com.ssafy.bidlive.report.application.AdminReportQueryService;
+import com.ssafy.bidlive.report.domain.AdminReportErrorCode;
 import com.ssafy.bidlive.report.domain.ReportedAuctionCursor;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * ADMIN-01 운영자 신고 목록.
@@ -47,9 +47,7 @@ public class AdminReportController {
 		try {
 			return ReportedAuctionCursor.decode(cursor);
 		} catch (IllegalArgumentException exception) {
-			throw new ResponseStatusException(
-				HttpStatus.BAD_REQUEST, "INVALID_CURSOR", exception
-			);
+			throw new AdminReportException(AdminReportErrorCode.INVALID_CURSOR, exception);
 		}
 	}
 
@@ -61,9 +59,7 @@ public class AdminReportController {
 		try {
 			return Integer.parseInt(size);
 		} catch (NumberFormatException exception) {
-			throw new ResponseStatusException(
-				HttpStatus.BAD_REQUEST, "INVALID_SIZE", exception
-			);
+			throw new AdminReportException(AdminReportErrorCode.INVALID_SIZE, exception);
 		}
 	}
 }
