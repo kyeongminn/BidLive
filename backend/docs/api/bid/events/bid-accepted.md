@@ -13,6 +13,7 @@
 | Destination | `/topic/auctions/{auctionId}` |
 | 수신 대상 | 경매방 전체 |
 | 상태 | 확정 |
+| 구현 | ✅ **구현됨** — `BidAcceptedWebSocketPublisher` (`2026-07-31` 확인) |
 | 우선순위 | High |
 | 발생 시점 | 사용자의 입찰이 정상 접수된 직후 |
 | data 필드 | bidCount, participantCount, vibeMessage |
