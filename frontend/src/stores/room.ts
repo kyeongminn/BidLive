@@ -195,6 +195,20 @@ export const useRoomStore = defineStore('room', {
   getters: {
     /** 딥링크로 들어온 방의 상세. 아직 못 받았으면 undefined */
     detailOf: (state) => (auctionId: number) => state.details[auctionId],
+    /**
+     * 목록에서 받아둔 그 방의 **예정 마감 시각**(epoch ms). 모르면 null (S15P11A704-523).
+     *
+     * 소켓 `TIME_SYNC` 전 구간에 라이브·콘솔 타이머가 쓸 폴백이다. **상세(ROOM-03)에는 `endAt`이
+     * 없어서** 목록이 유일한 REST 출처다 — 목록을 거쳐 들어온 방만 값이 있고, 딥링크로 바로
+     * 들어오면 비어 있다. 그때는 `--:--`가 맞다(규칙 5 — 마감 시각을 지어내지 않는다).
+     */
+    deadlineOf:
+      (state) =>
+      (auctionId: number | null): number | null => {
+        if (auctionId === null) return null
+        const summary = state.rooms.find((r) => r.auctionId === auctionId)
+        return summary === undefined ? null : (endAtMs(summary) ?? null)
+      },
   },
   actions: {
     /**
