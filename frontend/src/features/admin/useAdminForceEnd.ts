@@ -1,0 +1,97 @@
+// DEAL-09 강제 종료의 2단계 확인 (S15P11A704-525).
+//
+// `useDealAction`(수령 확인)·`useRoomDelete`와 같은 규칙이다 — 되돌릴 수 없는 동작이라
+// 「한 번 더 눌러」를 거치고, 타임아웃과 다른 행 무장으로 자동 해제된다.
+import { onUnmounted, ref } from 'vue'
+import { forceEndAuction } from '@/shared/api/admin'
+import { extractApiErrorStatus } from '@/shared/lib/apiError'
+import type { Id } from '@/shared/api/types'
+
+/** 무장이 열려 있는 시간. `useDealAction`·`useRoomDelete`와 같은 값으로 맞춘다 */
+const CONFIRM_TIMEOUT_MS = 5_000
+
+/** 이 상태면 그 방은 이미 끝났다 — 목록에 남겨두면 눌러도 계속 같은 오류다 */
+const GONE_STATUSES = [404, 409]
+
+/**
+ * @param remove 종료됐거나 이미 끝난 것으로 확인된 경매를 목록에서 빼는 콜백.
+ *   전체 재조회를 하지 않는 이유: 운영자가 보던 자리가 밀려 다음 행을 잘못 누른다.
+ */
+export function useAdminForceEnd(remove: (auctionId: Id) => void) {
+  /** 「한 번 더 눌러」 단계에 들어간 경매. null이면 무장 없음 */
+  const armedId = ref<Id | null>(null)
+  /** 요청이 나가 있는 경매 */
+  const pendingId = ref<Id | null>(null)
+  const error = ref<string | null>(null)
+  /** 실패한 경매 — 목록에서 **그 줄 밑에** 오류를 붙이려면 어느 건인지 알아야 한다 */
+  const errorId = ref<Id | null>(null)
+
+  /** 무장한 행의 사유. 확정 시 그대로 서버로 간다 */
+  let armedReason = ''
+  let timer: ReturnType<typeof setTimeout> | null = null
+  // 응답을 기다리는 동안 화면을 떠나면 뒤늦은 remove가 다음 화면을 건드린다
+  let cancelled = false
+
+  function clearTimer() {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  function disarm() {
+    clearTimer()
+    armedId.value = null
+    armedReason = ''
+  }
+
+  /**
+   * 1단계. **다른 행이 무장돼 있으면 먼저 푼다** — 둘이 동시에 무장돼 있으면 각각 한 번씩
+   * 눌러 둘 다 끝나고, 운영자는 2단계를 거쳤다고 느끼지 못한다.
+   */
+  function arm(auctionId: Id, reason: string) {
+    disarm()
+    error.value = null
+    errorId.value = null
+    armedId.value = auctionId
+    armedReason = reason
+    timer = setTimeout(() => {
+      if (armedId.value === auctionId) disarm()
+    }, CONFIRM_TIMEOUT_MS)
+  }
+
+  /** 2단계. 무장되지 않은 행은 아무것도 하지 않는다 */
+  async function confirm(auctionId: Id) {
+    if (armedId.value !== auctionId) return
+
+    const reason = armedReason
+    disarm()
+    pendingId.value = auctionId
+    error.value = null
+    errorId.value = null
+    try {
+      await forceEndAuction(auctionId, { reason })
+      if (cancelled) return
+      remove(auctionId)
+    } catch (caught) {
+      if (cancelled) return
+      const status = extractApiErrorStatus(caught)
+      if (status !== null && GONE_STATUSES.includes(status)) {
+        error.value = '이미 종료된 경매예요.'
+        remove(auctionId)
+        return
+      }
+      error.value = '종료하지 못했어요. 잠시 후 다시 시도해 주세요.'
+      errorId.value = auctionId
+    } finally {
+      if (!cancelled) pendingId.value = null
+    }
+  }
+
+  onUnmounted(() => {
+    cancelled = true
+    clearTimer()
+  })
+
+  return { armedId, pendingId, error, errorId, arm, disarm, confirm }
+}
