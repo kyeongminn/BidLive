@@ -460,7 +460,9 @@ export const useAuthStore = defineStore('auth', {
           // 온보딩 중 새로고침하면 갇히지 않고 **튕긴다.** 그래서 아는 것만으로 회원을 세운다.
           //
           // 아는 것: 닉네임이 없거나 필수 약관이 남았다(그게 409의 정의다). 회원 번호는 응답에 없다.
-          // 상태는 ACTIVE로 둔다 — 탈퇴는 403 MEMBER_NOT_AVAILABLE로 갈라져 여기 오지 않는다.
+          // 상태는 ACTIVE로 둔다 — 탈퇴 회원은 409까지 오지 않는다. 위 `refreshAccessToken`이 먼저
+          // 403 `MEMBER_UNAVAILABLE`로 떨어지고, 거기를 통과해도 프로필 조회가 403
+          // `MEMBER_NOT_AVAILABLE`로 막는다 (같은 상황인데 엔드포인트마다 철자가 다르다, 536).
           // ⚠️ 정지(SUSPENDED) 회원이 온보딩 미완료면 여기서도 409라 잠금 판정이 한 박자 늦는다.
           //    온보딩 화면에는 잠글 대상이 없고, 완료 후 프로필 조회가 200을 주면 실제 상태로 덮인다.
           if (hasErrorCode(error, API_ERROR_CODE.ONBOARDING_NOT_COMPLETED)) {

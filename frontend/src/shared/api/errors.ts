@@ -35,11 +35,15 @@ export const API_ERROR_CODE = {
   REFRESH_TOKEN_INVALID: 'REFRESH_TOKEN_INVALID',
   REFRESH_TOKEN_EXPIRED: 'REFRESH_TOKEN_EXPIRED',
   /**
-   * 탈퇴 회원 (403). **`MEMBER_UNAVAILABLE`이었는데 서버가 보내는 값과 달랐다** —
-   * BE의 `ProfileQueryErrorCode`·로그인 교환 모두 `MEMBER_NOT_AVAILABLE`이다. 이 상수로 대조하는
-   * 코드가 아직 없어서(사용처 0건) 드러나지 않았을 뿐, 쓰는 순간 절대 안 맞는 값이었다.
-   * `features/auth/oauthErrors.ts`는 같은 코드를 문자열 리터럴로 맞게 적고 있었다.
+   * ⚠️ **같은 「쓸 수 없는 회원 403」을 서버가 엔드포인트마다 다른 철자로 보낸다.** 둘 다 필요하다 —
+   * 코드로 분기할 때 어느 API의 응답인지 보고 골라야 한다 (S15P11A704-536에서 BE 통일을 요청 중).
+   *
+   * - `MEMBER_UNAVAILABLE` — `POST /auth/refresh` (`AccessTokenRefreshErrorCode`).
+   *   바로 위 `REFRESH_TOKEN_*` 셋과 함께 그 enum 네 값을 그대로 옮긴 자리다.
+   * - `MEMBER_NOT_AVAILABLE` — `GET /members/me`(`ProfileQueryErrorCode`)와
+   *   로그인 교환(`OAuthTokenExchangeErrorCode`). `features/auth/oauthErrors.ts`가 쓰는 쪽이다.
    */
+  MEMBER_UNAVAILABLE: 'MEMBER_UNAVAILABLE',
   MEMBER_NOT_AVAILABLE: 'MEMBER_NOT_AVAILABLE',
   MEMBER_NOT_FOUND: 'MEMBER_NOT_FOUND',
   INVALID_LOGIN_CODE: 'INVALID_LOGIN_CODE',
