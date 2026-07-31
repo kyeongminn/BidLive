@@ -25,11 +25,22 @@ public class JpaAuctionForceEndAdapter implements AuctionForceEndPersistence {
 	/**
 	 * `status IN ('WAITING','LIVE')`가 중복 종료 방지의 핵심이다. 이미 `ENDED`면 0행이 되고
 	 * 서비스가 그것을 「이미 종료됨」으로 읽는다. 삭제된 방도 여기서 걸러진다.
+	 *
+	 * <p>⚠️ <b>`ended_at`이지 `ends_at`이 아니다.</b> 둘은 다른 컬럼이다 —
+	 * `ends_at`은 <b>예정</b> 마감(ROOM-05가 `startedAt + duration`으로 채운다)이고
+	 * `ended_at`은 <b>실제</b> 종료 시각이다. 바꿔 쓰면 두 가지가 한꺼번에 깨진다.
+	 * <ul>
+	 *   <li>`ended_at`이 NULL로 남아 참여·주최·낙찰 이력 어댑터의
+	 *       `COALESCE(ar.ended_at, '9999-12-31')` 정렬에서 <b>센티넬 자리로 가 목록 맨 위에
+	 *       영구 고정</b>되고, 같은 식을 쓰는 커서 페이징도 함께 어긋난다</li>
+	 *   <li>예정 마감이 실제 종료 시각으로 덮여 사라진다</li>
+	 * </ul>
+	 * 목록 응답의 `endedAt`도 「종료 전에는 null」이 계약이라 프론트가 안 끝난 방으로 읽는다.
 	 */
 	private static final String MARK_ENDED = """
 		UPDATE auction_room
 		SET status = :endedStatus,
-			ends_at = CAST(:endedAt AS TIMESTAMPTZ)
+			ended_at = CAST(:endedAt AS TIMESTAMPTZ)
 		WHERE auction_room_id = :auctionId
 			AND status IN (:waitingStatus, :liveStatus)
 			AND deleted_at IS NULL

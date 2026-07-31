@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 
@@ -14,6 +16,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /** 강제 종료 native persistence의 행 변환과 결과 행 재사용 분기를 검증한다. */
 class JpaAuctionForceEndAdapterTest {
@@ -91,5 +94,22 @@ class JpaAuctionForceEndAdapterTest {
 		when(query.getSingleResult()).thenReturn(new Object[]{3L, 5L});
 
 		assertThat(adapter.countBids(42L)).isEqualTo(new ResultCounts(3, 5));
+	}
+
+	@Test
+	void marksEndedOnActualEndColumnNotScheduledDeadline() {
+		// `ends_at`(예정 마감)과 `ended_at`(실제 종료)은 다른 컬럼이다. 실제로 바꿔 썼다가
+		// 리뷰에서 잡혔다(MR !246) — 행 수만 검증하면 안 잡히는 자리라 SQL을 직접 잠근다.
+		// 틀리면 참여·주최·낙찰 이력의 COALESCE 정렬에서 센티넬로 올라가 목록 맨 위에 박히고,
+		// 예정 마감까지 덮여 사라진다.
+		when(query.executeUpdate()).thenReturn(1);
+
+		adapter.markEnded(42L, Instant.parse("2026-07-31T06:00:00Z"));
+
+		ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+		verify(entityManager).createNativeQuery(sql.capture());
+		assertThat(sql.getValue())
+			.contains("ended_at = CAST(:endedAt AS TIMESTAMPTZ)")
+			.doesNotContain("ends_at");
 	}
 }
