@@ -31,11 +31,20 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>`WAITING`·`LIVE`만 대상 — 조건부 UPDATE가 판정과 전이 사이의 경쟁을 막는다</li>
  *   <li>결과 행 생성(`CANCELLED`/`FORCED`)</li>
  *   <li>입찰 보류금 해제 · 예측 포인트 환급</li>
- *   <li>`AUCTION_CANCELED` 발행 — 커밋 후에만(이벤트 명세 「발생 시점」)</li>
+ *   <li>`AUCTION_CANCELED` 발행 — 시청자 브로드캐스트는 커밋 후에만(이벤트 명세 「발생 시점」)</li>
  * </ol>
  *
- * <p><b>입력 차단은 상태로 이뤄진다.</b> 입찰·예측·채팅은 방이 `LIVE`일 때만 받으므로
- * `ENDED` 전이가 곧 차단이다. 별도 플래그를 두지 않는다.
+ * <p><b>입력 차단은 여기서 끝나지 않는다.</b> 입찰·예측 접수는 Postgres를 보지 않고 Redis 상태
+ * Hash의 `status`만 본다(`bid-process.lua`·`prediction-participation-process.lua`). 그래서 이
+ * 서비스의 `ENDED` 전이만으로는 차단되지 않고, `AUCTION_CANCELED`를 받은
+ * `RedisAuctionStateCloser`가 그 Hash를 닫아야 실제로 막힌다 — 그 리스너가 안 돌면 원래 `endAt`까지
+ * 입찰이 계속 접수되고 그 홀드는 여기서 이미 다 풀고 지나간 뒤라 아무도 해제하지 않는다
+ * (S15P11A704-537). Redis Key는 입찰 도메인 소유라 이 서비스는 사실만 발행한다.
+ * <b>채팅에는 아직 그런 게이트가 없다</b> — CHAT-01 전송 핸들러 자체가 구현되지 않았다.
+ *
+ * <p>그 리스너는 <b>`BEFORE_COMMIT`</b>이라 <b>이 트랜잭션 안에서</b> 돈다. Redis 차단이 실패하면
+ * 여기까지 전부 롤백되고 호출자는 500을 받는다 — 「DB만 `ENDED`」로 갈리지 않는다. 반대로
+ * `AFTER_COMMIT`이면 예외가 삼켜져 200이 나가고 아무도 모른다(그쪽 주석에 소스 근거).
  *
  * <p><b>멱등성</b>은 「두 번째 호출이 아무것도 안 한다」로 만든다. 상태 전이가 0행이면 곧바로
  * `AUCTION_NOT_ENDABLE`로 끊어서 환급 단계에 도달하지 않는다. 환급 자체도 각각

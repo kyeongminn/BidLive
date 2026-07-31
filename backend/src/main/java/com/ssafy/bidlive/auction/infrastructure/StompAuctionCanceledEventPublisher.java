@@ -14,6 +14,12 @@ import org.springframework.transaction.event.TransactionalEventListener;
  *
  * <p>이벤트 명세의 「발생 시점」이 <b>상태 반영과 포인트 환급 완료 후</b>라 `AFTER_COMMIT`이다.
  * 커밋 전에 쏘면 롤백된 종료를 화면이 확정으로 그린다.
+ *
+ * <p>실시간 입력 차단(`RedisAuctionStateCloser`)은 `BEFORE_COMMIT`이라 <b>항상 이보다 먼저</b>
+ * 돈다 — 순서는 페이즈가 보장하므로 `@Order`를 두지 않는다(클래스에 붙인 `@Order`는
+ * `ApplicationListenerMethodAdapter.resolveOrder(Method)`가 메서드만 읽어 무시된다). 차단이
+ * 먼저여야 하는 이유는 그쪽 주석에 있다: 알린 뒤에 닫으면 그 사이 들어온 입찰의 홀드를 아무도
+ * 풀지 않는다(S15P11A704-537).
  */
 @Component
 public class StompAuctionCanceledEventPublisher {

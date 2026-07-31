@@ -86,8 +86,43 @@ Authorization: Bearer {adminAccessToken}
 
 ## 구현 메모
 
-**「입력 차단」에 별도 플래그를 두지 않았다.** 입찰·예측·채팅은 방이 `LIVE`일 때만 받으므로
-`ENDED` 전이가 곧 차단이다. 플래그를 더하면 같은 사실을 두 곳이 말하게 된다.
+**「입력 차단」에 별도 플래그를 두지 않았다. 다만 `ENDED` 전이만으로는 차단되지 않는다.**
+입찰·예측 접수는 Postgres를 보지 않고 Redis 실시간 상태 Hash(`bid:{bid}:auction:{id}:state`)의
+`status`가 `LIVE`인지만 본다(`bid-process.lua`·`prediction-participation-process.lua`). 그래서
+`AUCTION_CANCELED`를 받은 `RedisAuctionStateCloser`가 그 `status`를 `ENDED`로 바꿔야 실제로 막힌다
+— ⚠️ **2026-07-31 정정(S15P11A704-537).** 원래 여기에 「입찰·예측·채팅은 방이 `LIVE`일 때만 받으므로
+`ENDED` 전이가 곧 차단이다」라고 적혀 있었으나 **사실이 아니었다.** Redis가 `LIVE`로 남아 원래
+`endAt`까지 입찰이 계속 접수됐고, 그 입찰이 새로 잡은 홀드는 홀드 해제가 이미 끝난 뒤라 아무도
+풀지 않아 **회원 잔액이 묶였다.** 플래그를 더하지 않는다는 판단 자체는 유지한다 — 차단의 근거는
+여전히 상태 하나이고, 다만 그 상태가 Postgres와 Redis 두 곳에 있어 둘 다 닫아야 한다.
+
+- 값은 `SETTLING`이 아니라 `ENDED`다. BID-07 비크리 엔진이 `SETTLING`을 「정산 선점」으로 `LIVE`에서만
+  전환해 쓰고, 「이미 `SETTLING` 또는 `ENDED`면 중복 차감하지 않는다」로 정해 뒀다. 강제 종료는
+  정산이 아니라 취소이고 환급도 이미 끝냈으므로 종착 값을 쓴다
+- `endAt`은 안 건드린다. 두 스크립트가 `status`를 먼저 보므로 당겨도 도달하지 않는 죽은 수정이고,
+  `endAt`은 **예정** 마감이라 실시간 화면·집계가 그대로 읽어야 한다
+- 차단 리스너는 **`BEFORE_COMMIT`**이다. Redis 쓰기가 실패하면 트랜잭션이 통째로 롤백되고 운영자에게
+  500이 간다 — 상태 전이·홀드 해제·예측 환급이 다 되돌아간다(둘 다 `REQUIRED`라 같은 트랜잭션).
+  남는 상태는 「DB는 아직 `LIVE`, Redis만 `ENDED`」로 **안전한 방향**이고, 방이 아직 종료 가능해
+  **force-end를 그대로 다시 부르면 복구된다**(409가 아니다)
+  - ⚠️ **`AFTER_COMMIT`이면 안 된다(2026-07-31 재정정, S15P11A704-537).** 이 자리에 한때
+    「`AFTER_COMMIT`이라 DB만 `ENDED`로 남고 브로드캐스트도 안 나가며 500이 간다」고 적었으나
+    **셋 다 틀렸다.** 스프링 6.2.19는 `AFTER_COMMIT`을 `afterCompletion`에서 처리하고
+    `TransactionSynchronizationUtils.invokeAfterCompletion`이 동기화마다 Throwable을 잡아 로그만
+    남긴다 — 예외가 삼켜져 **운영자는 200을 받고, 브로드캐스트는 그대로 나가고**, Redis만 `LIVE`로
+    남아 이 버그가 **조용히** 재현된다. `BEFORE_COMMIT`은 `triggerBeforeCommit`이 감싸지 않아
+    `processCommit`이 롤백 후 다시 던진다
+  - 시작(ROOM-05)의 초기화가 `AFTER_COMMIT`인 것과 비대칭인데 근거가 있다: **시작은 「안 열리는 쪽」이,
+    종료는 「닫히는 쪽」이 안전하다.** 시작을 `BEFORE_COMMIT`으로 하면 커밋 실패 시 시작되지도 않은
+    방이 Redis에서 `LIVE`가 돼 입찰과 홀드가 쌓인다
+  - 페이즈가 다르므로 브로드캐스트(`AFTER_COMMIT`)와의 순서는 스프링이 보장한다. `@Order`는 쓰지
+    않는다 — 애초에 **클래스에 붙인 `@Order`는 이벤트 리스너에 안 먹는다**
+    (`ApplicationListenerMethodAdapter.resolveOrder(Method)`가 메서드만 읽는다. 같은 결함이
+    `AUCTION_STARTED` 쌍에도 있어 메서드로 옮겼다)
+
+**⚠️ 「채팅 입력을 차단한다」는 아직 미이행이다.** 채팅 전송(CHAT-01 `/app/auctions/{id}/chat`)에
+해당하는 `@MessageMapping` 핸들러가 레포에 없다 — 차단할 입력 경로 자체가 아직 없어서 게이트를
+붙일 자리가 없다. CHAT-01을 구현할 때 같은 Redis `status` 게이트를 지나게 해야 한다.
 
 **멱등성은 「두 번째 호출이 아무것도 안 한다」로 만들었다.** 상태 전이가
 `status IN ('WAITING','LIVE')` 조건부 UPDATE라 재실행·동시 요청이면 0행이 되고 곧바로 409로 끊겨

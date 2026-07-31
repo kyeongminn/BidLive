@@ -28,23 +28,28 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * `member-bids` 같은 나머지 Key는 스크립트가 필요할 때 만든다.
  */
 @Component
-@Order(RedisAuctionStateInitializer.LISTENER_ORDER)
 public class RedisAuctionStateInitializer {
 
 	/**
 	 * `AUCTION_STARTED` 구독자 중 **가장 먼저** 돈다. 브로드캐스트보다 앞이어야 한다.
 	 *
-	 * <p>스프링은 커밋 후 리스너를 순차 호출하고, 앞선 리스너가 던지면 뒤는 실행되지 않는다.
-	 * 그래서 Redis가 죽었을 때 결과가 순서에 따라 갈린다.
-	 * <ul>
-	 *   <li>초기화 먼저(지금) — 실패하면 브로드캐스트도 안 나간다. DB만 `LIVE`고 대기방은 그대로라
-	 *       "시작이 안 됐다"로 보인다. 되돌릴 수 있는 쪽이다
-	 *   <li>브로드캐스트 먼저 — 전원이 라이브로 넘어갔는데 상태 Hash가 없어 **모든 입찰이
-	 *       `AUCTION_NOT_FOUND`로 거절된다.** 사용자는 이유를 알 수 없다
-	 * </ul>
+	 * <p><b>⚠️ 애노테이션은 반드시 리스너 <i>메서드</i>에 붙는다.</b> 클래스에 붙이면 조용히
+	 * 무시된다 — `ApplicationListenerMethodAdapter`가 `resolveOrder(Method)`로 메서드 애노테이션만
+	 * 읽고, 못 찾으면 `Ordered.LOWEST_PRECEDENCE`를 돌려준다. 어댑터가 `Ordered`를 구현해
+	 * non-null을 주므로 클래스 애노테이션을 보는 `AnnotationAwareOrderComparator`의 폴백은
+	 * 호출조차 되지 않는다. **원래 이 클래스에 붙어 있어 처음부터 효과가 없었다**(S15P11A704-537).
 	 *
-	 * <p>순서를 명시하지 않으면 빈 등록 순서에 달려 둘 중 어디로 떨어질지 코드로 알 수 없다.
-	 * **이 값을 브로드캐스트보다 크게 바꾸면 위 두 번째 상태가 된다** (MR !204 리뷰).
+	 * <p>순서 자체가 필요한 이유: 브로드캐스트가 먼저 나가면 전원이 라이브로 넘어간 뒤 상태 Hash가
+	 * 아직 없어 **그 사이 입찰이 전부 `AUCTION_NOT_FOUND`로 거절된다.** 초기화가 먼저면 그 창이
+	 * 없다. 순서를 명시하지 않으면 빈 등록 순서에 달려 어디로 떨어질지 코드로 알 수 없다
+	 * (MR !204 리뷰).
+	 *
+	 * <p><b>다만 「앞이 던지면 뒤가 안 돈다」는 아니다.</b> 두 리스너 다 `AFTER_COMMIT`이고,
+	 * 그 페이즈는 `TransactionSynchronizationUtils.invokeAfterCompletion`이 동기화마다 Throwable을
+	 * 잡아 로그만 남긴다. 초기화가 실패해도 브로드캐스트는 그대로 나가고 호출자는 200을 받는다 —
+	 * 순서는 창을 좁힐 뿐 실패를 막지 못한다. 막으려면 페이즈를 바꿔야 하는데, 시작은
+	 * `BEFORE_COMMIT`으로 옮길 수 없다: 커밋이 실패하면 시작되지도 않은 방이 Redis에서 `LIVE`가 돼
+	 * 입찰과 홀드가 쌓인다({@code RedisAuctionStateCloser} 주석의 비대칭 논증).
 	 */
 	static final int LISTENER_ORDER = 0;
 
@@ -56,6 +61,7 @@ public class RedisAuctionStateInitializer {
 		this.redisTemplate = Objects.requireNonNull(redisTemplate, "redisTemplate");
 	}
 
+	@Order(LISTENER_ORDER)
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void onAuctionStarted(AuctionStartedEvent event) {
 		Map<String, String> state = new LinkedHashMap<>();
