@@ -34,7 +34,13 @@ export const API_ERROR_CODE = {
   REFRESH_TOKEN_MISSING: 'REFRESH_TOKEN_MISSING',
   REFRESH_TOKEN_INVALID: 'REFRESH_TOKEN_INVALID',
   REFRESH_TOKEN_EXPIRED: 'REFRESH_TOKEN_EXPIRED',
-  MEMBER_UNAVAILABLE: 'MEMBER_UNAVAILABLE',
+  /**
+   * 탈퇴 회원 (403). **`MEMBER_UNAVAILABLE`이었는데 서버가 보내는 값과 달랐다** —
+   * BE의 `ProfileQueryErrorCode`·로그인 교환 모두 `MEMBER_NOT_AVAILABLE`이다. 이 상수로 대조하는
+   * 코드가 아직 없어서(사용처 0건) 드러나지 않았을 뿐, 쓰는 순간 절대 안 맞는 값이었다.
+   * `features/auth/oauthErrors.ts`는 같은 코드를 문자열 리터럴로 맞게 적고 있었다.
+   */
+  MEMBER_NOT_AVAILABLE: 'MEMBER_NOT_AVAILABLE',
   MEMBER_NOT_FOUND: 'MEMBER_NOT_FOUND',
   INVALID_LOGIN_CODE: 'INVALID_LOGIN_CODE',
   LOGIN_CODE_ALREADY_USED: 'LOGIN_CODE_ALREADY_USED',

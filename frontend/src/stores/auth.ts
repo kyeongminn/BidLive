@@ -6,7 +6,6 @@ import { logout as requestLogout, type AuthMemberSummary } from '@/shared/api/au
 import { getMyProfile, updateMyProfile } from '@/shared/api/members'
 import { refreshAccessToken } from '@/shared/api/http'
 import { onAuthFailure } from '@/shared/api/authToken'
-import { isMockApi } from '@/shared/api/mock'
 import type {
   MemberRole as ProfileMemberRole,
   MemberStatus as ProfileMemberStatus,
@@ -47,8 +46,14 @@ const PROFILE_ERROR_MESSAGE: Record<string, string> = {
 }
 
 export interface MemberProfile {
-  /** `member.member_id` BIGINT — 직렬화 형식 확인 전까지 number 유지 (docs/04 §6.3) */
-  id: number
+  /**
+   * `member.member_id` BIGINT — 직렬화 형식 확인 전까지 number 유지 (docs/04 §6.3).
+   *
+   * **`null`은 「아직 모른다」다.** 온보딩 미완료 회원의 세션 복원 경로가 그렇다 — 프로필 조회가
+   * 409로 거절되고 그 응답에는 `code`·`message`뿐이라 회원 번호를 알 수 없다(S15P11A704-451).
+   * 지금 이 값을 읽는 화면은 없다. 생기면 null을 먼저 처리해야 한다.
+   */
+  id: number | null
   /**
    * `member.nickname`은 nullable이다 — 카카오 로그인 직후 닉네임 미설정 = 온보딩 미완료 상태.
    * 이 필드가 null인 동안 라우터 가드가 `/onboarding`에 붙잡는다.
@@ -424,18 +429,12 @@ export const useAuthStore = defineStore('auth', {
     restoreSession(): Promise<void> {
       if (this.sessionRestored) return Promise.resolve()
       if (inFlightRestore) return inFlightRestore
-      // 목 모드에는 되살릴 서버 세션이 없다고 보고 부팅마다 실패할 refresh를 아낀다.
+      // 예전에는 여기에 「목 모드면 서버를 안 부른다」 단락이 있었다. 근거가 둘 다 무너져 지웠다
+      // (S15P11A704-535): 「목 `getMyProfile`이 항상 프로필을 준다」는 504로 목 분기가 걷히며 거짓이 됐고,
+      // 506으로 목 로그인이 없어진 뒤로는 **목 모드에도 실 세션이 생긴다**(실 카카오가 유일한 로그인 경로).
+      // 그 상태에서 단락을 두면 새로고침이 멀쩡한 세션을 로그아웃으로 만든다.
       //
-      // ⚠️ 이 단락의 원래 근거였던 「목 `getMyProfile`이 항상 프로필을 준다」는 **이미 사실이 아니다** —
-      // `shared/api/members.ts`에 목 분기가 없다(504). 그리고 506으로 목 로그인이 없어진 지금은
-      // 목 모드에서도 세션을 만드는 길이 실 카카오뿐이라, 그렇게 로그인한 뒤 새로고침하면
-      // 여기서 막혀 로그아웃으로 보인다. 지우는 게 맞아 보이는데 이 스토어의 테스트 셋이
-      // 이 분기를 통과하는 것을 전제로 서 있어 506 범위 밖으로 뒀다 — **S15P11A704-535**에서
-      // 인접 건(451, 같은 함수가 409를 비로그인으로 삼킨다)과 함께 정한다.
-      if (isMockApi()) {
-        this.sessionRestored = true
-        return Promise.resolve()
-      }
+      // 쿠키가 없으면 refresh가 401을 주고 아래 catch가 삼킨다 — 모드와 무관하게 같은 경로다.
       inFlightRestore = (async () => {
         try {
           await refreshAccessToken()
@@ -454,8 +453,26 @@ export const useAuthStore = defineStore('auth', {
             status: profile.status,
             withdrawnAt: null,
           }
-        } catch {
-          // 비로그인 방문자의 정상 경로다 — 상태를 건드리지 않는다
+        } catch (error) {
+          // 409 ONBOARDING_NOT_COMPLETED는 **실패가 아니다** — 「세션은 유효한데 온보딩만 남았다」다
+          // (S15P11A704-451). 여기서 비로그인으로 두면 `isLoggedIn`이 false로 남고, 라우터 가드의
+          // `to.path === '/onboarding' && !auth.isLoggedIn`이 온보딩 화면을 로그인으로 되돌린다 —
+          // 온보딩 중 새로고침하면 갇히지 않고 **튕긴다.** 그래서 아는 것만으로 회원을 세운다.
+          //
+          // 아는 것: 닉네임이 없거나 필수 약관이 남았다(그게 409의 정의다). 회원 번호는 응답에 없다.
+          // 상태는 ACTIVE로 둔다 — 탈퇴는 403 MEMBER_NOT_AVAILABLE로 갈라져 여기 오지 않는다.
+          // ⚠️ 정지(SUSPENDED) 회원이 온보딩 미완료면 여기서도 409라 잠금 판정이 한 박자 늦는다.
+          //    온보딩 화면에는 잠글 대상이 없고, 완료 후 프로필 조회가 200을 주면 실제 상태로 덮인다.
+          if (hasErrorCode(error, API_ERROR_CODE.ONBOARDING_NOT_COMPLETED)) {
+            this.user = {
+              id: null,
+              nickname: null,
+              role: 'USER',
+              status: 'ACTIVE',
+              withdrawnAt: null,
+            }
+          }
+          // 그 밖은 비로그인 방문자의 정상 경로다 — 상태를 건드리지 않는다
         } finally {
           this.sessionRestored = true
           inFlightRestore = null
