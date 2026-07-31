@@ -2,6 +2,7 @@ package com.ssafy.bidlive.report.infrastructure.persistence;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -124,11 +125,16 @@ public class JpaAdminReportQueryAdapter implements AdminReportQueryPersistence {
 		return grouped;
 	}
 
-	/** 드라이버가 `Timestamp`를 주기도 하고 `Instant`를 주기도 한다 — 둘 다 받는다. */
+	/** 드라이버·Hibernate 조합에 따라 `TIMESTAMPTZ`가 여러 타입으로 올 수 있어 한곳에서 흡수한다. */
 	private static Instant toInstant(Object value) {
-		if (value instanceof Timestamp timestamp) {
-			return timestamp.toInstant();
-		}
-		return (Instant) value;
+		return switch (value) {
+			case null -> null;
+			case Instant instant -> instant;
+			case Timestamp timestamp -> timestamp.toInstant();
+			case OffsetDateTime offsetDateTime -> offsetDateTime.toInstant();
+			default -> throw new IllegalStateException(
+				"지원하지 않는 시각 타입: " + value.getClass()
+			);
+		};
 	}
 }

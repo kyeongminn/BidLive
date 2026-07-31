@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 
+import com.ssafy.bidlive.report.domain.ReportedAuctionCursor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,7 +68,21 @@ class JpaAdminReportQueryAdapterTest {
 		verify(entityManager).createNativeQuery(sql.capture());
 		assertThat(sql.getValue())
 			.contains("ar.deleted_at IS NULL")
+			.contains("(:includeEnded = TRUE OR ar.status <> 'ENDED')")
 			.contains("ORDER BY MAX(r.created_at) DESC, ar.auction_room_id DESC");
+		verify(query).setParameter("includeEnded", false);
+	}
+
+	/** 커서 두 값을 바꿔 실으면 2페이지가 통째로 비거나 같은 페이지가 반복된다. */
+	@Test
+	void bindsCursorValuesToMatchingParameters() {
+		when(query.getResultList()).thenReturn(List.of());
+
+		adapter.findReportedAuctions(false, new ReportedAuctionCursor(AT, 9203L), 21);
+
+		verify(query).setParameter("cursorAt", AT.toString());
+		verify(query).setParameter("cursorAuctionId", 9203L);
+		verify(query).setParameter("limit", 21);
 	}
 
 	@Test
