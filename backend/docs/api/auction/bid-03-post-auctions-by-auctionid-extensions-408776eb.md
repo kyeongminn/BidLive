@@ -13,6 +13,7 @@
 | Method | `POST` |
 | Path / Destination | `/api/v1/auctions/{auctionId}/extensions` |
 | 상태 | 확정 |
+| 구현 | 부분 구현 — Redis 원자 연장 및 PostgreSQL 최종 상태 반영 |
 | 인증 | 필요 |
 | 공개 범위 | Seller |
 | 담당자 | 김택림 |
@@ -168,4 +169,3 @@ Authorization: Bearer {accessToken}
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [판매자 방송 연장 원본](https://app.notion.com/408776ebfd6882e4971f815e0117ca96)
-
