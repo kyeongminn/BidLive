@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -32,11 +33,31 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * Key·필드를 쓰는지, 쓰는 값이 게이트를 실제로 닫는지는 이 경로로만 증명된다 — 단위 테스트의
  * 문자열 대조로는 `KEYS[1]`이 그 Hash인지 알 수 없다.
  *
- * <p>⚠️ `redis-server` 바이너리가 필요해 로컬에서는 실행되지 않는다
- * (`RedisBidProcessorIntegrationTest` 등 기존 4개와 같은 방식·같은 한계).
+ * <p>⚠️ `redis-server` 바이너리가 있어야 돈다(`RedisBidProcessorIntegrationTest` 등 기존 4개와 같은
+ * 방식). <b>다만 형제들과 달리 바이너리가 없으면 실패가 아니라 skip이다.</b> 형제 4개는 바이너리가
+ * 없는 로컬에서 늘 빨간색이라 아무도 안 보게 됐는데, 거기 하나를 더 얹으면 이 테스트가 <b>진짜로</b>
+ * 깨졌을 때도 같은 빨간색에 묻힌다. skip이면 「환경이 없어 못 돌았다」와 「단언이 깨졌다」가 구분된다.
+ * 루트 `.gitlab-ci.yml`에 테스트 잡이 없어 CI도 이 테스트를 돌려 주지 않으므로, 지금 실제로 도는
+ * 방어선은 {@link RedisAuctionStateCloserTest}의 Lua 원문 대조다.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@EnabledIf("redisServerAvailable")
 class RedisAuctionStateCloserIntegrationTest {
+
+	static boolean redisServerAvailable() {
+		try {
+			return new ProcessBuilder("redis-server", "--version")
+				.redirectErrorStream(true)
+				.redirectOutput(ProcessBuilder.Redirect.DISCARD)
+				.start()
+				.waitFor(5, TimeUnit.SECONDS);
+		} catch (IOException exception) {
+			return false;
+		} catch (InterruptedException exception) {
+			Thread.currentThread().interrupt();
+			return false;
+		}
+	}
 
 	private static final long AUCTION_ID = 100L;
 	private static final long SELLER_ID = 999L;
