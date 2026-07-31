@@ -119,6 +119,10 @@ async function fetchPage(append: boolean) {
 let seq = 0
 
 async function load(append = false) {
+  // 서버가 `hasNext: true`인데 `nextCursor: null`을 주면 커서 없이 1페이지를 다시 받아 뒤에 붙인다 —
+  // 같은 `auctionId`가 중복 `:key`로 들어가고 `hasNext`가 계속 true라 무한 반복이다.
+  // (`stores/room.ts`의 `loadMoreRooms`와 같은 가드. 나머지 조건은 버튼의 `v-if`·`disabled`가 이미 본다.)
+  if (append && cursor.value === null) return
   const mine = ++seq
   // **맥락이 바뀌면 2단계 무장과 종료 오류를 함께 푼다** (S15P11A704-382).
   // composable은 목록을 소유하지 않아 탭·필터·페이지가 바뀐 걸 알 수 없다. 안 풀면
@@ -126,6 +130,11 @@ async function load(append = false) {
   // 남은 `errorId`는 새 목록의 같은 id 행에 엉뚱하게 붙는다.
   disarm()
   clearError()
+  // **맥락이 바뀌면 옛 목록도 즉시 버린다.** 안 버리면 탭·필터 라벨만 먼저 바뀌고 응답이 올 때까지
+  // (axios timeout 15초까지) 옛 목록이 새 라벨 밑에 남는다 — 위 `seq` 주석의 「목록 라벨이 거짓말한다」와
+  // 같은 사고고, 그 창에서 행을 두 번 누르면 다른 탭 소속 방이 강제 종료된다.
+  // 실패 경로(`catch`)도 같은 일을 한다.
+  if (!append) items.value = []
   pending.value = true
   loadError.value = null
   try {
@@ -264,13 +273,17 @@ const detachedError = computed(() => (errorId.value === null ? error.value : nul
           목록이 남아 있는데 이어받기가 실패한 경우. 전면 오류로 갈아치우면 보던 목록이
           통째로 사라지고, 「다시 시도」는 커서를 버려 1페이지부터 다시 받는다 —
           운영자는 보던 자리와 이어받은 페이지를 둘 다 잃는다. 「더 보기」가 그대로 재시도다.
+
+          재시도 안내는 `retry`일 때만 붙인다 — 401(refresh까지 실패한 죽은 세션)·403은 몇 번을
+          눌러도 같은 결과라, 전면 오류가 재시도 버튼을 감추는 것과 여기가 반대 말을 하면 안 된다.
         -->
         <p
           v-if="loadErrorInfo && items.length > 0"
           class="border-line bg-surface text-red mb-3 rounded-xl border px-4 py-2.5 text-[12.5px]"
           role="alert"
         >
-          {{ loadErrorInfo.title }} 「더 보기」로 다시 시도할 수 있어요.
+          {{ loadErrorInfo.title }}
+          <template v-if="loadErrorInfo.retry">「더 보기」로 다시 시도할 수 있어요.</template>
         </p>
 
         <div v-if="loadErrorInfo && items.length === 0" class="py-10 text-center">

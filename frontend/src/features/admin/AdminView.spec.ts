@@ -88,6 +88,17 @@ function defer<T>(mock: { mockReturnValue: (value: Promise<T>) => unknown }) {
   return (value: T) => settle(value)
 }
 
+/** 거부를 붙잡아 둔다 — 늦게 온 옛 **실패**가 새 목록을 건드리는지 보려면 필요하다 */
+function deferReject(mock: { mockReturnValue: (value: Promise<never>) => unknown }) {
+  let fail!: (reason: unknown) => void
+  mock.mockReturnValue(
+    new Promise<never>((_resolve, reject) => {
+      fail = reject
+    }),
+  )
+  return fail
+}
+
 async function mountAdmin() {
   const wrapper = mount(AdminView)
   await flushPromises()
@@ -174,6 +185,48 @@ describe('AdminView', () => {
     expect(wrapper.text()).toContain('더 보기')
   })
 
+  it('「더 보기」의 401에는 재시도 안내를 붙이지 않는다', async () => {
+    // 401은 인터셉터가 refresh까지 실패한 **죽은 세션**이라 몇 번을 눌러도 401이다.
+    // 전면 오류는 같은 상황에서 재시도 버튼을 감추는데 이 배너만 반대 말을 하면 안 된다.
+    reportsMock.mockResolvedValueOnce({
+      items: [reported(1, '빈티지 카메라')],
+      nextCursor: 'c1',
+      hasNext: true,
+    })
+    const wrapper = await mountAdmin()
+    reportsMock.mockRejectedValueOnce(apiError(401))
+
+    await wrapper
+      .findAll('button')
+      .filter((b) => b.text().includes('더 보기'))[0]
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('로그인이 필요해요')
+    expect(wrapper.text()).not.toContain('다시 시도할 수 있어요')
+  })
+
+  it('`hasNext`가 true여도 커서가 null이면 「더 보기」가 안 나간다', async () => {
+    // 커서 없이 나가면 1페이지를 다시 받아 뒤에 붙인다 — 같은 id가 중복 `:key`로 들어가고
+    // `hasNext`가 계속 true라 무한 반복이다.
+    reportsMock.mockResolvedValue({
+      items: [reported(1, '빈티지 카메라')],
+      nextCursor: null,
+      hasNext: true,
+    })
+    const wrapper = await mountAdmin()
+    expect(reportsMock).toHaveBeenCalledTimes(1)
+
+    await wrapper
+      .findAll('button')
+      .filter((b) => b.text().includes('더 보기'))[0]
+      .trigger('click')
+    await flushPromises()
+
+    expect(reportsMock).toHaveBeenCalledTimes(1)
+    expect(forceEndButtons(wrapper)).toHaveLength(1)
+  })
+
   it('늦게 온 옛 탭 응답이 새 탭 목록을 덮지 않는다', async () => {
     // 덮으면 탭은 「전체 방」인데 목록엔 신고 방이 그려진다. 되돌릴 수 없는 동작 화면에서
     // 목록 라벨이 거짓말하면 운영자는 다른 방을 끝낸다고 믿으며 이 방을 끝낸다.
@@ -192,6 +245,65 @@ describe('AdminView', () => {
 
     expect(wrapper.text()).toContain('전체 방 항목')
     expect(wrapper.text()).not.toContain('신고 방 항목')
+  })
+
+  it('탭을 바꾸는 즉시 옛 목록이 사라진다', async () => {
+    // 안 지우면 탭 라벨·`aria-selected`만 먼저 바뀌고 응답이 올 때까지(axios timeout 15초까지)
+    // 옛 목록이 새 라벨 밑에 남는다. `hasNext`가 false면 「더 보기」조차 없어 화면 어디에도
+    // 「불러오는 중」이 없고, 그 창에 행을 두 번 누르면 **다른 탭 소속 방이 강제 종료된다.**
+    defer<Awaited<ReturnType<typeof getAuctionRooms>>>(roomsMock)
+    const wrapper = await mountAdmin()
+    expect(wrapper.text()).toContain('빈티지 카메라')
+
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('빈티지 카메라')
+    expect(wrapper.text()).toContain('불러오는 중이에요')
+  })
+
+  it('늦게 온 옛 탭 실패가 새 탭 목록을 건드리지 않는다', async () => {
+    // `catch`의 세대 가드. 없으면 옛 요청의 500이 새 탭의 목록을 지우고 오류를 씌운다 —
+    // 운영자가 보는 목록과 라벨이 또 어긋난다.
+    const failReports = deferReject(reportsMock)
+    roomsMock.mockResolvedValue(roomPage([{ auctionId: 9, title: '전체 방 항목' }]))
+
+    const wrapper = mount(AdminView)
+    await flushPromises()
+
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('전체 방 항목')
+
+    failReports(apiError(500))
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('전체 방 항목')
+    expect(wrapper.text()).not.toContain('불러오지 못했어요')
+  })
+
+  it('늦게 온 옛 응답이 비행 중인 조회의 잠금을 풀지 않는다', async () => {
+    // `finally`의 세대 가드. 없으면 옛 응답이 새 조회의 `pending`을 풀어 **「더 보기」가 이중 발사**되고,
+    // 아직 아무것도 안 받았는데 「해당 상태의 방이 없어요」라는 거짓 빈 상태가 뜬다.
+    const wrapper = await mountAdmin()
+
+    const releaseLive = defer<Awaited<ReturnType<typeof getAuctionRooms>>>(roomsMock)
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    await flushPromises()
+
+    // 「대기」 필터로 갈아타 더 새로운 조회를 띄운다 (이쪽은 응답이 안 온다)
+    defer<Awaited<ReturnType<typeof getAuctionRooms>>>(roomsMock)
+    await wrapper
+      .findAll('button')
+      .filter((button) => button.text() === '대기')[0]
+      .trigger('click')
+    await flushPromises()
+
+    releaseLive(roomPage([]))
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('불러오는 중이에요')
+    expect(wrapper.text()).not.toContain('해당 상태의 방이 없어요')
   })
 
   it('탭을 바꾸면 종료 오류도 지운다', async () => {
