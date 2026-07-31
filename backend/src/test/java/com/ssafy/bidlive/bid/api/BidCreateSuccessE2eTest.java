@@ -1,7 +1,10 @@
 package com.ssafy.bidlive.bid.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,6 +22,8 @@ import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ssafy.bidlive.bid.api.dto.BidAcceptedData;
+import com.ssafy.bidlive.common.event.WsEvent;
 import com.ssafy.bidlive.common.security.JwtTokenProvider;
 import com.ssafy.bidlive.common.support.redis.RealtimeAuctionRedisKey;
 import com.ssafy.bidlive.media.application.ViewerSessionTrackingService;
@@ -26,6 +31,7 @@ import com.ssafy.bidlive.member.domain.Member;
 import com.ssafy.bidlive.member.domain.MemberRole;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +39,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -40,7 +47,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 실제 Redis와 PostgreSQL에서 BID-06 입찰·상향·멱등 저장의 전체 흐름을 검증한다. */
+/** 실제 BID-06 입찰이 Redis·DB 반영 후 공개 이벤트까지 이어지는지 검증한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class BidCreateSuccessE2eTest {
@@ -65,6 +72,9 @@ class BidCreateSuccessE2eTest {
 
 	@MockitoBean
 	private ViewerSessionTrackingService viewerSessionTrackingService;
+
+	@MockitoBean
+	private SimpMessagingTemplate messagingTemplate;
 
 	@DynamicPropertySource
 	static void redisProperties(DynamicPropertyRegistry registry) {
@@ -146,6 +156,35 @@ class BidCreateSuccessE2eTest {
 		assertThat(redisValue(redisKeys.get(0), "bidCount")).isEqualTo("2");
 		assertThat(redisValue(redisKeys.get(0), "participantCount"))
 			.isEqualTo("1");
+		assertBidAcceptedBroadcasts(fixture.auctionId());
+	}
+
+	private void assertBidAcceptedBroadcasts(Long auctionId) {
+		ArgumentCaptor<Object> payloads = ArgumentCaptor.forClass(Object.class);
+		verify(messagingTemplate, times(2)).convertAndSend(
+			eq("/topic/auctions/%d".formatted(auctionId)),
+			payloads.capture()
+		);
+
+		List<Object> messages = payloads.getAllValues();
+		assertThat(messages).hasSize(2);
+		assertBidAccepted(messages.get(0), 1L, 1L);
+		assertBidAccepted(messages.get(1), 2L, 1L);
+	}
+
+	private void assertBidAccepted(
+		Object payload,
+		long bidCount,
+		long participantCount
+	) {
+		assertThat(payload).isInstanceOf(WsEvent.class);
+		WsEvent<?> event = (WsEvent<?>) payload;
+		assertThat(event.type()).isEqualTo("BID_ACCEPTED");
+		assertThat(event.data()).isEqualTo(new BidAcceptedData(
+			bidCount,
+			participantCount,
+			"누군가 베팅을 진행 중입니다!"
+		));
 	}
 
 	private ResultActions performBid(
