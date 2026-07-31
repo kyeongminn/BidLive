@@ -7,7 +7,7 @@
 //     자동으로 넘어가면 클릭 목표가 도망간다. 원본도 티커에는 같은 이유로 hover 정지를 걸어 뒀다.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import type { HeroSlide } from '@/mocks/homeFeed'
+import type { HeroSlide } from './homeFeed'
 import { endAtMs } from '@/stores/room'
 import { formatPoint } from '@/shared/lib/point'
 import HeroTimerChip from './HeroTimerChip.vue'
@@ -136,7 +136,7 @@ function enter(slide: HeroSlide) {
             <b class="font-bold text-white" :class="flashing && 'bid-flash'">
               {{ bidCountOf(slide) }}건 </b
             >&nbsp;· 예측 {{ slide.room.predictionParticipantCount }}명 · 하한가
-            {{ formatPoint(slide.room.reservePrice) }} · 판매자 {{ slide.sellerName }}
+            {{ formatPoint(slide.room.reservePrice) }} · 판매자 {{ slide.room.sellerNickname }}
           </p>
         </div>
 

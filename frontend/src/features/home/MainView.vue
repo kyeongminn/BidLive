@@ -3,25 +3,28 @@
 // (S15P11A704-309, 화면 틀 슬라이스 2).
 //
 // 3블록이다: 예측 수익률 티커 → "지금 열려 있는 라이브" 히어로 캐러셀 → 마감 임박 컬럼.
-// 데이터는 전부 목이고 API 연동은 범위 밖이다 — `mocks/homeFeed.ts` 참조.
+// 히어로·마감 임박은 `room` 스토어(ROOM-02 실 목록)에서 파생한다 — `./homeFeed` 참조.
+// (2026-07-31까지 히어로만 목이었다. 방 id 1~4를 대조해서 실 서버에서 비었다 — 507.)
 //
 // 정본 대비 이탈은 `docs/superpowers/specs/2026-07-25-main-화면-design.md`에 근거를 남겼다.
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRoomStore, type AuctionRoomSummary } from '@/stores/room'
-import { mockEndingSoon, mockHeroSlides } from '@/mocks/homeFeed'
+import { useCategoryStore } from '@/stores/category'
+import { endingSoon as pickEndingSoon, heroSlides as pickHeroSlides } from './homeFeed'
 import HomeTicker from './HomeTicker.vue'
 import LiveHeroCarousel from './LiveHeroCarousel.vue'
 import EndingSoonCard from './EndingSoonCard.vue'
 
 const router = useRouter()
 const room = useRoomStore()
+const categoryStore = useCategoryStore()
 
-// 두 블록 모두 **`room` 스토어를 단일 소스로** 파생한다. 목을 직접 읽으면 화면이 스토어와
-// 목 두 곳에서 데이터를 가져오게 되고, 실 API 전환 때 갈라진 경로를 둘 다 고쳐야 한다.
-// 히어로의 태그·판매자명만 목의 편집 데이터다.
-const heroSlides = computed(() => mockHeroSlides(room.rooms))
-const endingSoon = computed(() => mockEndingSoon(room.rooms, 4))
+// 두 블록 모두 **`room` 스토어를 단일 소스로** 파생한다. 파생 함수가 스토어를 직접 읽으면
+// 화면이 데이터를 두 곳에서 가져오게 되므로, 여기서 쥐고 인자로 넘긴다.
+// 히어로 칩은 카테고리 표시명이다 — `RoomCard`가 배지에 쓰는 것과 같은 값(507).
+const heroSlides = computed(() => pickHeroSlides(room.rooms, categoryStore.nameByCode))
+const endingSoon = computed(() => pickEndingSoon(room.rooms, 4))
 
 /**
  * 아직 진행 중 방을 못 받은 상태. 목록 화면과 스토어를 공유하므로
@@ -35,6 +38,9 @@ onMounted(() => {
   // 예전엔 전체를 받아 화면에서 걸렀는데, 목록이 커서 페이지가 되면서 그 방식이 깨졌다.
   // `/rooms`와 같은 스토어라 목록 화면을 다녀오면 조건이 바뀌어 있다 → 매번 다시 건다.
   void room.loadRooms({ status: 'LIVE' })
+  // 히어로 칩이 쓰는 카테고리 표시명. 안 부르면 `nameByCode`가 코드(`ELECTRONICS`)를 그대로 낸다.
+  // 마스터 데이터라 스토어가 한 번만 받고 중복 호출은 single-flight가 막는다.
+  void categoryStore.loadCategories()
 })
 
 function openRoom(target: AuctionRoomSummary) {
@@ -79,11 +85,15 @@ function openRoom(target: AuctionRoomSummary) {
         </RouterLink>
       </div>
 
+      <!--
+        진행 중 방이 0개일 때도 안내를 낸다. 캐러셀은 빈 배열이어도 `bg-stage` 상자를 그리므로
+        그냥 두면 **검은 상자만 남아** 로딩 중으로 읽힌다 (507에서 실 서버가 그 상태였다).
+      -->
       <div
-        v-if="pending"
+        v-if="pending || heroSlides.length === 0"
         class="border-line bg-surface text-faint flex min-h-75 items-center justify-center rounded-2xl border text-[13px]"
       >
-        라이브를 불러오는 중이에요
+        {{ pending ? '라이브를 불러오는 중이에요' : '지금 열려 있는 라이브가 없어요' }}
       </div>
       <LiveHeroCarousel v-else :slides="heroSlides" />
 
