@@ -1,0 +1,175 @@
+package com.ssafy.bidlive.auction.infrastructure.persistence;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import com.ssafy.bidlive.auction.application.AuctionForceEndPersistence;
+import com.ssafy.bidlive.auction.domain.AuctionStatus;
+import jakarta.persistence.EntityManager;
+import org.springframework.stereotype.Repository;
+
+/** 강제 종료 대상을 조건부로 `ENDED`로 전이하고 결과 행·미해제 홀드를 다룬다. */
+@Repository
+public class JpaAuctionForceEndAdapter implements AuctionForceEndPersistence {
+
+	private static final String FIND_TARGET = """
+		SELECT
+			auction_room_id,
+			status,
+			(deleted_at IS NOT NULL)
+		FROM auction_room
+		WHERE auction_room_id = :auctionId
+		""";
+
+	/**
+	 * `status IN ('WAITING','LIVE')`가 중복 종료 방지의 핵심이다. 이미 `ENDED`면 0행이 되고
+	 * 서비스가 그것을 「이미 종료됨」으로 읽는다. 삭제된 방도 여기서 걸러진다.
+	 */
+	private static final String MARK_ENDED = """
+		UPDATE auction_room
+		SET status = :endedStatus,
+			ends_at = CAST(:endedAt AS TIMESTAMPTZ)
+		WHERE auction_room_id = :auctionId
+			AND status IN (:waitingStatus, :liveStatus)
+			AND deleted_at IS NULL
+		""";
+
+	/**
+	 * `auction_room_id`가 UNIQUE라 `DO NOTHING`이 재실행을 흡수한다.
+	 * `RETURNING`은 삽입된 행에만 나오므로, 없으면 아래 SELECT로 기존 id를 찾는다.
+	 */
+	private static final String INSERT_RESULT = """
+		INSERT INTO auction_result (
+			auction_room_id,
+			result_status,
+			termination_reason,
+			valid_bidder_count,
+			total_bid_count
+		)
+		VALUES (
+			:auctionId,
+			'CANCELLED',
+			'FORCED',
+			:validBidderCount,
+			:totalBidCount
+		)
+		ON CONFLICT (auction_room_id) DO NOTHING
+		RETURNING auction_result_id
+		""";
+
+	private static final String FIND_RESULT_ID = """
+		SELECT auction_result_id
+		FROM auction_result
+		WHERE auction_room_id = :auctionId
+		""";
+
+	private static final String COUNT_BIDS = """
+		SELECT
+			COUNT(DISTINCT b.auction_participant_id),
+			COUNT(*)
+		FROM bid b
+		JOIN auction_participant ap
+			ON ap.auction_participant_id = b.auction_participant_id
+		WHERE ap.auction_room_id = :auctionId
+		""";
+
+	/**
+	 * 이 경매의 입찰 홀드 잔액을 입찰 단위로 합산한다. 합계가 0 이하면 이미 풀렸거나 정산된
+	 * 것이라 제외한다 — `TradePointOperationService.release`가 `HOLD_NOT_FOUND`로 던지는 자리다.
+	 *
+	 * <p>입찰이 Postgres에 남기 시작한 뒤에야 성립하는 질의다(S15P11A704-402). 그 전 데이터는
+	 * `bid` 행이 없어 홀드도 잡히지 않는다.
+	 */
+	private static final String FIND_OUTSTANDING_HOLDS = """
+		SELECT
+			b.bid_id,
+			w.member_id,
+			SUM(tpl.held_delta)
+		FROM trade_point_ledger tpl
+		JOIN wallet w ON w.wallet_id = tpl.wallet_id
+		JOIN bid b ON b.bid_id = tpl.reference_id
+		JOIN auction_participant ap
+			ON ap.auction_participant_id = b.auction_participant_id
+		WHERE tpl.reference_type = 'BID'
+			AND tpl.transaction_type IN ('HOLD', 'RELEASE', 'SETTLEMENT')
+			AND ap.auction_room_id = :auctionId
+		GROUP BY b.bid_id, w.member_id
+		HAVING SUM(tpl.held_delta) > 0
+		ORDER BY b.bid_id
+		""";
+
+	private final EntityManager entityManager;
+
+	public JpaAuctionForceEndAdapter(EntityManager entityManager) {
+		this.entityManager = entityManager;
+	}
+
+	@Override
+	public Optional<ForceEndTarget> findTarget(long auctionId) {
+		List<?> rows = entityManager.createNativeQuery(FIND_TARGET)
+			.setParameter("auctionId", auctionId)
+			.getResultList();
+		if (rows.isEmpty()) {
+			return Optional.empty();
+		}
+		Object[] row = (Object[]) rows.getFirst();
+		return Optional.of(new ForceEndTarget(
+			((Number) row[0]).longValue(),
+			(String) row[1],
+			(Boolean) row[2]
+		));
+	}
+
+	@Override
+	public int markEnded(long auctionId, Instant endedAt) {
+		return entityManager.createNativeQuery(MARK_ENDED)
+			.setParameter("endedStatus", AuctionStatus.ENDED.name())
+			.setParameter("endedAt", endedAt.toString())
+			.setParameter("auctionId", auctionId)
+			.setParameter("waitingStatus", AuctionStatus.WAITING.name())
+			.setParameter("liveStatus", AuctionStatus.LIVE.name())
+			.executeUpdate();
+	}
+
+	@Override
+	public long createResultIfAbsent(long auctionId, ResultCounts counts) {
+		List<?> inserted = entityManager.createNativeQuery(INSERT_RESULT)
+			.setParameter("auctionId", auctionId)
+			.setParameter("validBidderCount", counts.validBidderCount())
+			.setParameter("totalBidCount", counts.totalBidCount())
+			.getResultList();
+		if (!inserted.isEmpty()) {
+			return ((Number) inserted.getFirst()).longValue();
+		}
+		return ((Number) entityManager.createNativeQuery(FIND_RESULT_ID)
+			.setParameter("auctionId", auctionId)
+			.getSingleResult()).longValue();
+	}
+
+	@Override
+	public ResultCounts countBids(long auctionId) {
+		Object[] row = (Object[]) entityManager.createNativeQuery(COUNT_BIDS)
+			.setParameter("auctionId", auctionId)
+			.getSingleResult();
+		return new ResultCounts(
+			((Number) row[0]).intValue(),
+			((Number) row[1]).intValue()
+		);
+	}
+
+	@Override
+	public List<OutstandingBidHold> findOutstandingBidHolds(long auctionId) {
+		List<?> rows = entityManager.createNativeQuery(FIND_OUTSTANDING_HOLDS)
+			.setParameter("auctionId", auctionId)
+			.getResultList();
+		return rows.stream()
+			.map(Object[].class::cast)
+			.map(row -> new OutstandingBidHold(
+				((Number) row[0]).longValue(),
+				((Number) row[1]).longValue(),
+				((Number) row[2]).longValue()
+			))
+			.toList();
+	}
+}
