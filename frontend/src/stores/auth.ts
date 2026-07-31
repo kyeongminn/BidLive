@@ -88,7 +88,7 @@ export type OnboardingResult = 'done' | 'terms-required' | 'failed'
  * 진행 중인 약관 조회. 로그인 화면 진입(`LoginView`)과 카카오 로그인이 겹치면 같은 조회가 두 번 나가고,
  * 먼저 끝난 쪽의 실패 메시지가 나중에 성공한 목록을 덮어써 "목록은 있는데 에러도 남는" 상태가 된다.
  * `http.ts`의 refresh와 같은 방식으로 프라미스를 공유한다 — 나중에 온 호출도 **기다릴 수 있어야** 하므로
- * (`loginWithKakao`가 await한다) 조기 return이 아니라 같은 프라미스를 돌려준다.
+ * (`restoreSession`이 await한다) 조기 return이 아니라 같은 프라미스를 돌려준다.
  */
 let inFlightTerms: Promise<void> | null = null
 
@@ -98,35 +98,6 @@ let inFlightTerms: Promise<void> | null = null
  * `inFlightTerms`와 같은 방식으로 같은 프라미스를 돌려준다.
  */
 let inFlightRestore: Promise<void> | null = null
-
-/** 카카오 로그인 목 응답 — 실제로는 서버가 카카오 계정 식별자로 신규/기존을 판별한다 */
-interface MockKakaoResult {
-  member: MemberProfile
-  agreements: TermsAgreement[]
-}
-
-// 목 시연 스위치: 첫 로그인 회원과 기존 회원을 둘 다 보여주기 위한 것.
-// 실제로는 서버가 `social_account.provider_user_id`로 판별하므로 클라이언트가 고르는 값이 아니다.
-function mockKakaoLogin(asNewMember: boolean, terms: TermsItem[]): MockKakaoResult {
-  if (asNewMember) {
-    // 신규: 닉네임 없음(온보딩 미완료), 동의 이력 없음
-    return {
-      member: { id: 1001, nickname: null, role: 'USER', status: 'ACTIVE', withdrawnAt: null },
-      agreements: [],
-    }
-  }
-  // 기존 회원: 닉네임 있고 필수 약관 동의 완료, 선택 약관은 미동의
-  const agreedAt = new Date().toISOString()
-  return {
-    member: { id: 1002, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null },
-    agreements: terms.map((t) => ({
-      termsId: t.termId,
-      isAgreed: t.required,
-      agreedAt: t.required ? agreedAt : null,
-      withdrawnAt: null,
-    })),
-  }
-}
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
@@ -230,9 +201,11 @@ export const useAuthStore = defineStore('auth', {
     },
 
     /**
-     * MEM-01 실 로그인 — 콜백이 받아 온 일회용 코드를 세션으로 바꾼다 (S15P11A704-389).
+     * MEM-01 로그인 — 콜백이 받아 온 일회용 코드를 세션으로 바꾼다 (S15P11A704-389).
      *
-     * 목 경로(`loginWithKakao`)와 나란히 둔다. 저쪽은 서버 없이 시연하는 용도라 계속 살린다.
+     * **세션을 만드는 유일한 경로다.** 예전에는 옆에 목 경로(`loginWithKakao`)가 있었는데,
+     * 토큰을 만들지 않아 「로그인된 것처럼 보이지만 이후 전부 401」인 세션을 세웠다 —
+     * 조용한 오작동이라 되살리지 않고 지웠다 (S15P11A704-506).
      *
      * 세션의 출처가 **로그인 응답 하나뿐**이라는 점이 중요하다 — 「프로필 조회」가 아직 없어서
      * `status`·`role`을 따로 받아올 데가 없다. 서버 구현이 이 응답에 두 값을 실어 준 덕에
@@ -256,24 +229,6 @@ export const useAuthStore = defineStore('auth', {
       // 위에서 비웠으므로 항상 새로 받는다(= 이 회원 기준 `agreed`).
       // `loadTerms`가 내부에서 `seedAgreementsFromTerms`까지 하므로 동의 이력도 이 회원 것으로 채워진다.
       await this.loadTerms()
-    },
-
-    /**
-     * MEM-01 카카오 로그인 (**목 전용**).
-     * `social_account`에 `CHECK (provider = 'KAKAO')`가 걸려 있어 지원 provider는 카카오뿐이다.
-     * 실 경로는 위 `establishSession`이다 — 이쪽은 서버 없이 시연할 때만 쓴다.
-     */
-    async loginWithKakao(asNewMember = true) {
-      // ⚠️ **이 경로는 이제 쓸 수 없다** — 토큰을 만들지 않아 이후 인증 API가 전부 401이다.
-      // 삭제할지 개발용 토큰 발급으로 바꿀지는 S15P11A704-506에서 정한다.
-      this.authPending = true
-      this.onboardingError = null
-      if (this.terms.length === 0) await this.loadTerms()
-      await new Promise((resolve) => setTimeout(resolve, 400))
-      const result = mockKakaoLogin(asNewMember, this.terms)
-      this.user = result.member
-      this.agreements = result.agreements
-      this.authPending = false
     },
 
     /**
@@ -469,8 +424,14 @@ export const useAuthStore = defineStore('auth', {
     restoreSession(): Promise<void> {
       if (this.sessionRestored) return Promise.resolve()
       if (inFlightRestore) return inFlightRestore
-      // 목 모드에는 되살릴 서버 세션이 없다. 그냥 두면 부팅마다 실패할 요청을 한 번 쏘고,
-      // 목 `getMyProfile`이 항상 프로필을 주므로 **시연이 늘 로그인 상태로 시작**해 버린다.
+      // 목 모드에는 되살릴 서버 세션이 없다고 보고 부팅마다 실패할 refresh를 아낀다.
+      //
+      // ⚠️ 이 단락의 원래 근거였던 「목 `getMyProfile`이 항상 프로필을 준다」는 **이미 사실이 아니다** —
+      // `shared/api/members.ts`에 목 분기가 없다(504). 그리고 506으로 목 로그인이 없어진 지금은
+      // 목 모드에서도 세션을 만드는 길이 실 카카오뿐이라, 그렇게 로그인한 뒤 새로고침하면
+      // 여기서 막혀 로그아웃으로 보인다. 지우는 게 맞아 보이는데 이 스토어의 테스트 셋이
+      // 이 분기를 통과하는 것을 전제로 서 있어 506 범위 밖으로 뒀다 — **S15P11A704-535**에서
+      // 인접 건(451, 같은 함수가 409를 비로그인으로 삼킨다)과 함께 정한다.
       if (isMockApi()) {
         this.sessionRestored = true
         return Promise.resolve()
