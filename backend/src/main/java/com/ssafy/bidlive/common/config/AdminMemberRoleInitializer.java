@@ -4,6 +4,8 @@ import java.util.Arrays;
 import java.util.List;
 
 import jakarta.persistence.EntityManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -21,11 +23,15 @@ import org.springframework.transaction.annotation.Transactional;
  * git 히스토리에 영구히 남고, <b>로컬 DB의 `member_id`는 사람마다 달라서 다른 사람 환경에서
  * 엉뚱한 회원이 ADMIN이 된다.</b>
  *
- * <p>⚠️ 이 방식은 env 파일이 곧 권한이다. 지금 규모에서는 받아들이고, 회원 관리 화면이 생기면
- * 그쪽으로 옮긴다.
+ * <p>⚠️ <b>승격 전용이다 — 회수는 하지 않는다.</b> `ADMIN_MEMBER_IDS`에서 id를 빼도 그 회원은
+ * `ADMIN`으로 남는다. 되돌리려면 `UPDATE member SET role = 'USER' WHERE member_id = ?`를 직접
+ * 쳐야 한다. 「env가 곧 권한」이 아니라 「env가 권한을 주기만 한다」로 읽어라 — 목록에 없는
+ * `ADMIN`을 강등하는 문장을 넣으면 손으로 올려 둔 계정이 배포 때마다 조용히 내려간다.
  */
 @Component
 public class AdminMemberRoleInitializer implements ApplicationRunner {
+
+	private static final Logger log = LoggerFactory.getLogger(AdminMemberRoleInitializer.class);
 
 	private static final String PROMOTE = """
 		UPDATE member
@@ -57,18 +63,38 @@ public class AdminMemberRoleInitializer implements ApplicationRunner {
 		promote();
 	}
 
-	/** 값이 비었거나 쓸 수 있는 id가 없으면 아무것도 하지 않는다. 재실행에 안전하다. */
+	/**
+	 * 값이 비었거나 쓸 수 있는 id가 없으면 아무것도 하지 않는다. 재실행에 안전하다.
+	 *
+	 * <p><b>결과를 반드시 로그로 남긴다.</b> 승격이 조용히 0건이면 운영자가 겪는 증상은
+	 * 「승격했는데 403」인데, 그건 <b>재로그인을 안 했을 때와 똑같이 생겼다</b>(JWT의 `role`
+	 * 클레임으로 판정하므로 DB만 바꿔서는 기존 토큰이 `USER`다). 로그가 없으면 오타로 id가
+	 * 버려진 것을 재로그인 문제로 오진하고 로그아웃만 반복하게 된다.
+	 * 갱신 행 수가 있으면 「id가 DB에 없음」·「이미 ADMIN」·「오타로 버려짐」이 바로 갈린다.
+	 */
 	public void promote() {
 		List<Long> memberIds = parse(configuredIds);
 		if (memberIds.isEmpty()) {
+			if (configuredIds != null && !configuredIds.isBlank()) {
+				log.warn(
+					"ADMIN_MEMBER_IDS에 쓸 수 있는 회원 id가 없어 승격을 건너뛴다: {}",
+					configuredIds
+				);
+			}
 			return;
 		}
-		entityManager.createNativeQuery(PROMOTE)
+		int promoted = entityManager.createNativeQuery(PROMOTE)
 			.setParameter("memberIds", memberIds)
 			.executeUpdate();
+		log.info(
+			"ADMIN 승격 대상 {}건 중 {}건 갱신 — 나머지는 이미 ADMIN이거나 DB에 없는 id다. {}",
+			memberIds.size(),
+			promoted,
+			memberIds
+		);
 	}
 
-	/** 숫자가 아니거나 0 이하인 항목은 조용히 버린다 — 오타 하나로 부팅을 막지 않는다. */
+	/** 숫자가 아니거나 0 이하인 항목은 버린다 — 오타 하나로 부팅을 막지 않는다. 버린 사실은 로그로 남는다. */
 	private static List<Long> parse(String raw) {
 		if (raw == null || raw.isBlank()) {
 			return List.of();
