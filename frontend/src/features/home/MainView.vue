@@ -103,6 +103,13 @@ function openRoom(target: AuctionRoomSummary) {
           마감 임박
         </h2>
         <p v-if="pending" class="text-faint text-[12.5px]">불러오는 중이에요</p>
+        <!--
+          히어로와 같은 목록을 쓰므로 **둘은 항상 같이 빈다.** 여기에만 빈 상태가 없으면
+          제목 아래가 통째로 비어 고장으로 읽힌다 — 히어로 쪽과 같은 이유다(507 리뷰).
+        -->
+        <p v-else-if="endingSoon.length === 0" class="text-faint text-[12.5px]">
+          마감을 앞둔 방이 없어요
+        </p>
         <template v-else>
           <EndingSoonCard
             v-for="target in endingSoon"
