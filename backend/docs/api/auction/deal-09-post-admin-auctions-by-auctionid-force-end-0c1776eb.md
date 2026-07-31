@@ -86,8 +86,29 @@ Authorization: Bearer {adminAccessToken}
 
 ## 구현 메모
 
-**「입력 차단」에 별도 플래그를 두지 않았다.** 입찰·예측·채팅은 방이 `LIVE`일 때만 받으므로
-`ENDED` 전이가 곧 차단이다. 플래그를 더하면 같은 사실을 두 곳이 말하게 된다.
+**「입력 차단」에 별도 플래그를 두지 않았다. 다만 `ENDED` 전이만으로는 차단되지 않는다.**
+입찰·예측 접수는 Postgres를 보지 않고 Redis 실시간 상태 Hash(`bid:{bid}:auction:{id}:state`)의
+`status`가 `LIVE`인지만 본다(`bid-process.lua`·`prediction-participation-process.lua`). 그래서
+`AUCTION_CANCELED`를 받은 `RedisAuctionStateCloser`가 그 `status`를 `ENDED`로 바꿔야 실제로 막힌다
+— ⚠️ **2026-07-31 정정(S15P11A704-537).** 원래 여기에 「입찰·예측·채팅은 방이 `LIVE`일 때만 받으므로
+`ENDED` 전이가 곧 차단이다」라고 적혀 있었으나 **사실이 아니었다.** Redis가 `LIVE`로 남아 원래
+`endAt`까지 입찰이 계속 접수됐고, 그 입찰이 새로 잡은 홀드는 홀드 해제가 이미 끝난 뒤라 아무도
+풀지 않아 **회원 잔액이 묶였다.** 플래그를 더하지 않는다는 판단 자체는 유지한다 — 차단의 근거는
+여전히 상태 하나이고, 다만 그 상태가 Postgres와 Redis 두 곳에 있어 둘 다 닫아야 한다.
+
+- 값은 `SETTLING`이 아니라 `ENDED`다. BID-07 비크리 엔진이 `SETTLING`을 「정산 선점」으로 `LIVE`에서만
+  전환해 쓰고, 「이미 `SETTLING` 또는 `ENDED`면 중복 차감하지 않는다」로 정해 뒀다. 강제 종료는
+  정산이 아니라 취소이고 환급도 이미 끝냈으므로 종착 값을 쓴다
+- `endAt`은 안 건드린다. 두 스크립트가 `status`를 먼저 보므로 당겨도 도달하지 않는 죽은 수정이고,
+  `endAt`은 **예정** 마감이라 실시간 화면·집계가 그대로 읽어야 한다
+- Redis 쓰기가 실패하면 삼키지 않고 던진다. `AFTER_COMMIT`이라 DB는 이미 커밋됐으므로
+  「DB만 `ENDED`」로 남고, 브로드캐스트는 나가지 않으며 운영자에게 500이 간다. **force-end 재호출은
+  409**라 손으로 닫아야 한다: `HSET bid:{bid}:auction:{auctionId}:state status ENDED`
+  (Hash를 지워도 스크립트가 `AUCTION_NOT_FOUND`로 막는다)
+
+**⚠️ 「채팅 입력을 차단한다」는 아직 미이행이다.** 채팅 전송(CHAT-01 `/app/auctions/{id}/chat`)에
+해당하는 `@MessageMapping` 핸들러가 레포에 없다 — 차단할 입력 경로 자체가 아직 없어서 게이트를
+붙일 자리가 없다. CHAT-01을 구현할 때 같은 Redis `status` 게이트를 지나게 해야 한다.
 
 **멱등성은 「두 번째 호출이 아무것도 안 한다」로 만들었다.** 상태 전이가
 `status IN ('WAITING','LIVE')` 조건부 UPDATE라 재실행·동시 요청이면 0행이 되고 곧바로 409로 끊겨
