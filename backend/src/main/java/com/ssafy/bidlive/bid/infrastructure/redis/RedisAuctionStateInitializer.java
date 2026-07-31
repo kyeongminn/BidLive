@@ -23,8 +23,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * 만드는** 구조다. 경매 쪽이 입찰 스크립트의 필드 이름·타입을 알게 되면, 스크립트가 바뀔 때 조용히
  * 갈린다. 커밋 이후에만 수신하므로 롤백된 시작은 Redis에도 남지 않는다.
  *
- * <p>채우는 필드는 `bid-process.lua`가 읽는 것들이다: `status`·`endAt`·`reservePrice`·`sellerId`와
- * 집계·버전 초기값. `member-bids` 같은 나머지 Key는 스크립트가 필요할 때 만든다.
+ * <p>채우는 필드는 실시간 입찰과 연장 판정이 읽는 것들이다:
+ * `status`·`endAt`·`reservePrice`·`sellerId`와 집계·연장 횟수·버전 초기값.
+ * `member-bids` 같은 나머지 Key는 스크립트가 필요할 때 만든다.
  */
 @Component
 @Order(RedisAuctionStateInitializer.LISTENER_ORDER)
@@ -65,6 +66,7 @@ public class RedisAuctionStateInitializer {
 		state.put("sellerId", String.valueOf(event.sellerId()));
 		state.put("bidCount", "0");
 		state.put("participantCount", "0");
+		state.put("extensionCount", "0");
 		state.put("version", "0");
 		state.put("updatedAt", event.startedAt().toString());
 

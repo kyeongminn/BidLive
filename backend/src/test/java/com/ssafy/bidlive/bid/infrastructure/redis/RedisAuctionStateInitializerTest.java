@@ -17,8 +17,8 @@ import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
- * 방송 시작 시 만들어지는 실시간 경매 상태 Hash가 `bid-process.lua`가 읽는 필드를 모두 갖는지
- * 검증한다. 하나라도 빠지면 시작된 방인데도 입찰이 거절되거나 잘못 판정된다.
+ * 방송 시작 시 만들어지는 실시간 경매 상태 Hash가 입찰과 연장 판정 필드를 모두 갖는지 검증한다.
+ * 하나라도 빠지면 시작된 방인데도 실시간 정책이 잘못 판정된다.
  */
 class RedisAuctionStateInitializerTest {
 
@@ -39,7 +39,7 @@ class RedisAuctionStateInitializerTest {
 	}
 
 	@Test
-	void writesEveryFieldTheBidScriptReads() {
+	void writesEveryFieldRealtimePoliciesRead() {
 		initializer.onAuctionStarted(new AuctionStartedEvent(
 			100L, 25L, 50_000L, STARTED_AT, END_AT
 		));
@@ -57,6 +57,7 @@ class RedisAuctionStateInitializerTest {
 			.containsEntry("sellerId", "25")
 			.containsEntry("bidCount", "0")
 			.containsEntry("participantCount", "0")
+			.containsEntry("extensionCount", "0")
 			.containsEntry("version", "0")
 			.containsEntry("updatedAt", "2026-07-21T11:02:13Z");
 	}
