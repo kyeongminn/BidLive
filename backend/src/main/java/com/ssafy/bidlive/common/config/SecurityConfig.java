@@ -148,6 +148,12 @@ public class SecurityConfig {
 					HttpMethod.POST,
 					"/api/v1/auctions/*/reports"
 				).authenticated()
+				// DEAL-09 운영 강제 종료. 이 레포에서 유일하게 역할까지 보는 경로다 —
+				// `JwtAuthenticationFilter`가 토큰의 role을 `ROLE_ADMIN` 권한으로 심어 둔다.
+				.requestMatchers(
+					HttpMethod.POST,
+					"/api/v1/admin/auctions/*/force-end"
+				).hasRole("ADMIN")
 				.anyRequest().permitAll()
 			)
 			.cors(Customizer.withDefaults())
@@ -183,7 +189,10 @@ public class SecurityConfig {
 					"/api/v1/deals/*/shipment-confirmation",
 					"/api/v1/deals/*/receipt-confirmation",
 					// 경매 신고 접수(DEAL-04)도 같다.
-					"/api/v1/auctions/*/reports"
+					"/api/v1/auctions/*/reports",
+					// 운영 강제 종료(DEAL-09). 빠뜨리면 CsrfFilter가 권한 판정 **전에** 403으로
+					// 끊어, ADMIN이 아닌 호출과 CSRF 누락이 구분되지 않는다.
+					"/api/v1/admin/auctions/*/force-end"
 				)
 			)
 			.exceptionHandling(exception -> exception
