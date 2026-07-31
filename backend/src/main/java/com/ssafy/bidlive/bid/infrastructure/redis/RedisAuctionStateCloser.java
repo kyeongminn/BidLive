@@ -50,9 +50,21 @@ import org.springframework.transaction.event.TransactionalEventListener;
  *       해제·예측 환급이 <b>전부 함께 되돌아간다</b>(둘 다 `REQUIRED`라 같은 트랜잭션이다)</li>
  * </ol>
  *
- * <p>롤백 후 남는 상태는 「DB는 아직 `LIVE`인데 Redis만 `ENDED`」다. <b>안전한 방향이다</b> —
+ * <p>롤백 후 남는 상태는 「DB는 아직 `LIVE`인데 Redis만 `ENDED`」다. <b>지금은</b> 안전한 방향이다 —
  * 입찰이 거절될 뿐 새는 홀드가 없고, 방이 아직 `WAITING`·`LIVE`라 <b>force-end를 그대로 다시
  * 부르면 복구된다</b>(409가 아니다). 반대 방향(DB만 `ENDED`)이 바로 537이다.
+ *
+ * <p><b>⚠️ 그 「안전하다」에는 유효기간이 있다 — BID-07 비크리 엔진이 붙으면 뒤집힌다.</b>
+ * 그 명세의 「중복 정산 방지」가 `Redis 상태 LIVE → Lua로 SETTLING 선점`이고
+ * 「이미 `SETTLING` 또는 `ENDED` 상태라면 중복 차감하지 않는다」이다. 롤백으로 Redis만 `ENDED`가
+ * 된 방은 마감 시각이 와도 <b>`LIVE → SETTLING` 선점에 실패해 정산이 통째로 건너뛰어진다.</b>
+ * 롤백이 DB 홀드 해제까지 되돌린 뒤라 결과는 <b>홀드가 묶인 채 아무도 풀지 않는 상태</b> —
+ * 537이 고치려던 그 증상이 롤백 경로로 재현된다.
+ *
+ * <p>그래서 <b>정산 엔진이 붙은 뒤에는 이 잔여 상태를 방치하면 안 된다.</b> force-end 재호출로
+ * 반드시 정리해야 하는데, 그건 <b>운영자가 500을 보고 다시 누를 때만</b> 일어난다 — 안 누르면
+ * 조용히 남는다. 엔진을 붙이는 사람은 이 조합을 감지하거나(예: DB `LIVE`인데 Redis가 `LIVE`가
+ * 아닌 방) 잔여 상태 자체가 생기지 않게 하는 쪽을 함께 정해야 한다(MR !266 리뷰).
  *
  * <p><b>{@link RedisAuctionStateInitializer}가 `AFTER_COMMIT`인 것과 비대칭인데, 근거가 있다.</b>
  * 시작은 「안 열리는 쪽」이, 종료는 「닫히는 쪽」이 안전하다. 시작을 `BEFORE_COMMIT`으로 하면
