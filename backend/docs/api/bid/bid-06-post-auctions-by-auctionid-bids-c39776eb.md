@@ -13,13 +13,14 @@
 | Method | `POST` |
 | Path / Destination | `/api/v1/auctions/{auctionId}/bids` |
 | 상태 | 확정 |
+| 구현 | 부분 구현 — REST, PostgreSQL 입찰 이력, TRADE 포인트 원장 (`BID_ACCEPTED` 발행은 후속) |
 | 인증 | 필요 |
 | 공개 범위 | User |
 | 담당자 | 김택림 |
 | 우선순위 | High |
 | 연결 구분 | Front↔BE |
 | 의존 대상 | Front, 경매, PostgreSQL |
-| 마지막 수정 | 2026-07-27 02:08:10Z |
+| 마지막 수정 | 2026-07-31 |
 
 ## 개요
 사용자가 비공개로 자신의 최대 지불 가능 금액을 직접 입력해 입찰한다. 본인의 기존 최고 입찰가보다 높은 금액만 허용하며, 모든 경매는 동일 회원의 전역 거래 포인트 가용액을 공유한다.
@@ -35,7 +36,10 @@ Idempotency-Key: {uuid}
   "amount": 82000
 }
 ```
-`Idempotency-key`: 같은 요청이 여러 번 전송돼도 서버가 실제 처리는 한 번만 하도록 구분하는 요청 고유값
+`Idempotency-Key`: 같은 요청이 여러 번 전송돼도 서버가 실제 처리는 한 번만 하도록 구분하는 요청 고유값이다.
+동일 키와 동일한 회원·경매·금액으로 재요청하면 기존 입찰 결과를 `201 Created`로 반환하고 입찰 이력과
+포인트 원장을 다시 생성하지 않는다. 동일 키를 다른 요청에 재사용하면 `IDEMPOTENCY_KEY_REUSED`로
+거절한다.
 ## Request Body
 <table>
 <tr>
@@ -126,6 +130,11 @@ Idempotency-Key: {uuid}
 <td>해당 방에서 예측 베팅에 이미 참여함</td>
 </tr>
 <tr>
+<td>409</td>
+<td>`IDEMPOTENCY_KEY_REUSED`</td>
+<td>동일 Idempotency-Key를 다른 회원·경매·금액 요청에 재사용함</td>
+</tr>
+<tr>
 <td>422</td>
 <td>`INSUFFICIENT_AVAILABLE_BALANCE`</td>
 <td>가용 거래 포인트 부족</td>
@@ -142,8 +151,12 @@ Controller 인증 사용자 확인
 
 ## 현재 구현 범위
 
-- 이번 단계에서는 Redis 입찰 처리에서 회원 전역 가용액과 홀드액을 사용해 여러 경매의 잔액 중복 사용을 방지한다.
-- 충전·출금·환불·정산에 따른 DB와 Redis 동기화, Redis Stream과 비동기 DB 영속화는 후속 범위다.
+- Redis Lua가 경매 상태, 상향 입찰, 참여 유형과 회원 전역 가용액을 원자적으로 검증하고 갱신한다.
+- Redis 승인 후 같은 PostgreSQL 트랜잭션에서 `BIDDER` 참여자와 모든 상향 입찰 이력을 저장하고,
+  `TradePointOperationService`로 추가 홀드 금액만 TRADE 지갑과 불변 원장에 반영한다.
+- PostgreSQL advisory lock으로 Idempotency-Key와 경매·회원별 입찰 순서를 직렬화한다.
+- `BID_ACCEPTED` WebSocket 발행, 충전·출금·환불·정산에 따른 DB와 Redis 동기화, Redis Stream 기반
+  재처리와 비동기 영속화는 후속 범위다.
 
 ## 공개 원칙
 REST 응답에는 본인의 입찰 금액과 홀드 정보만 포함한다. 다른 입찰자의 금액, 최고가, 2등가 및 순위는 반환하지 않는다.

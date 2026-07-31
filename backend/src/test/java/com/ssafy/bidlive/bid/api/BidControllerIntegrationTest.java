@@ -153,6 +153,7 @@ class BidControllerIntegrationTest {
 			Arguments.of(BidFailureCode.BID_BELOW_RESERVE_PRICE, 409),
 			Arguments.of(BidFailureCode.BID_NOT_HIGHER_THAN_PREVIOUS, 409),
 			Arguments.of(BidFailureCode.PREDICTION_ALREADY_JOINED, 409),
+			Arguments.of(BidFailureCode.IDEMPOTENCY_KEY_REUSED, 409),
 			Arguments.of(BidFailureCode.DUPLICATE_REQUEST, 409),
 			Arguments.of(BidFailureCode.INSUFFICIENT_AVAILABLE_BALANCE, 422)
 		);
