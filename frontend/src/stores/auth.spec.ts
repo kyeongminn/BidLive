@@ -7,7 +7,6 @@ import * as httpApi from '@/shared/api/http'
 import * as membersApi from '@/shared/api/members'
 import * as termsApi from '@/shared/api/terms'
 import { resetWalletServer, walletHttpStub } from '@/mocks/walletServer'
-import * as mockApi from '@/shared/api/mock'
 import { getAccessToken, reportAuthFailure, setAccessToken } from '@/shared/api/authToken'
 import { API_ERROR_CODE, ApiError } from '@/shared/api/errors'
 import type { AuthMemberSummary } from '@/shared/api/auth'
@@ -307,9 +306,12 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
     stubSessionApis()
   })
 
-  it('목 모드에서는 서버를 부르지 않고 판정만 끝낸다', async () => {
-    // 되살릴 서버 세션이 없다. 그냥 두면 부팅마다 실패할 요청이 나가고,
-    // 목 프로필이 항상 응답하므로 시연이 늘 로그인 상태로 시작해 버린다
+  // 예전에는 「목 모드에서는 서버를 부르지 않는다」를 잠갔다. 그 단락이 없어져(535) 모드와 무관하게
+  // refresh를 한 번 시도하고, 쿠키가 없으면 401을 삼켜 비로그인으로 판정한다.
+  it('쿠키가 없으면 비로그인으로 판정한다 — 첫 방문자의 정상 경로다', async () => {
+    vi.spyOn(httpApi, 'refreshAccessToken').mockRejectedValue(
+      new ApiError('no cookie', { status: 401 }),
+    )
     const auth = useAuthStore()
 
     await auth.restoreSession()
@@ -319,6 +321,9 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
   })
 
   it('두 번 불러도 한 번만 판정한다 — 가드가 내비게이션마다 부른다', async () => {
+    const refresh = vi
+      .spyOn(httpApi, 'refreshAccessToken')
+      .mockRejectedValue(new ApiError('no cookie', { status: 401 }))
     const auth = useAuthStore()
 
     await auth.restoreSession()
@@ -327,6 +332,7 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
 
     expect(first).toBe(true)
     expect(auth.sessionRestored).toBe(true)
+    expect(refresh).toHaveBeenCalledTimes(1) // 두 번째는 판정이 끝난 걸 보고 즉시 돌아간다
   })
 
   it('프로필과 약관을 동시에 받는다 — 직렬이면 왕복이 하나 더 늘어난다', async () => {
@@ -335,7 +341,6 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
     //
     // 판정은 **호출 순서**로 한다. 병렬이면 약관 조회가 먼저 출발하고 프로필이 나중에 끝나
     // `['terms', 'profile']`이 되지만, 직렬이면 프로필이 끝난 **뒤에야** 약관이 출발한다.
-    vi.spyOn(mockApi, 'isMockApi').mockReturnValue(false)
     vi.spyOn(httpApi, 'refreshAccessToken').mockResolvedValue('token')
 
     const order: string[] = []
@@ -362,7 +367,6 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
   })
 
   it('약관 조회가 실패해도 세션은 복원된다 — loadTerms는 실패를 삼킨다', async () => {
-    vi.spyOn(mockApi, 'isMockApi').mockReturnValue(false)
     vi.spyOn(httpApi, 'refreshAccessToken').mockResolvedValue('token')
     vi.spyOn(termsApi, 'getTerms').mockRejectedValue(new Error('boom'))
     vi.spyOn(membersApi, 'getMyProfile').mockResolvedValue({
@@ -380,8 +384,13 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
   })
 
   it('겹쳐 불러도 같은 프라미스를 공유한다 — 판정 전에 두 번째 이동이 들어온다', async () => {
-    // 가드가 매 내비게이션마다 부르므로, 첫 판정이 끝나기 전 두 번째가 들어오면
-    // 목 모드가 아닌 실 모드에서 refresh가 두 번 나간다
+    // 가드가 매 내비게이션마다 부르므로, 첫 판정이 끝나기 전 두 번째가 들어오면 refresh가 두 번 나간다.
+    // refresh를 **느리게** 만들어 두 호출이 실제로 겹치게 한다 — 즉시 끝나면 두 번째는 이미
+    // `sessionRestored`를 보고 돌아가서 이 가드를 안 거친다.
+    const refresh = vi.spyOn(httpApi, 'refreshAccessToken').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+      throw new ApiError('no cookie', { status: 401 })
+    })
     const auth = useAuthStore()
 
     const a = auth.restoreSession()
@@ -389,6 +398,62 @@ describe('useAuthStore.restoreSession — S15P11A704-223', () => {
     await Promise.all([a, b])
 
     expect(auth.sessionRestored).toBe(true)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  // 온보딩 미완료 회원은 프로필 조회가 409로 거절된다 — 실패가 아니라 「세션은 유효하다」는 신호다.
+  // 예전에는 `catch`가 전부 삼켜 비로그인이 됐고, 가드가 /onboarding을 /login으로 되돌려
+  // **온보딩 중 새로고침하면 튕겼다** (S15P11A704-451).
+  describe('온보딩 미완료 회원 (S15P11A704-451)', () => {
+    function stubProfile(error: unknown) {
+      vi.spyOn(httpApi, 'refreshAccessToken').mockResolvedValue('token')
+      vi.spyOn(membersApi, 'getMyProfile').mockRejectedValue(error)
+    }
+
+    it('409면 로그인 상태로 두고 온보딩으로 보낸다', async () => {
+      stubProfile(
+        new ApiError('온보딩을 완료해 주세요', {
+          status: 409,
+          code: API_ERROR_CODE.ONBOARDING_NOT_COMPLETED,
+        }),
+      )
+      const auth = useAuthStore()
+
+      await auth.restoreSession()
+
+      expect(auth.isLoggedIn).toBe(true) // 가드의 `/onboarding` 진입 조건이 이 값이다
+      expect(auth.needsOnboarding).toBe(true)
+      expect(auth.user?.nickname).toBeNull()
+    })
+
+    it('회원 번호는 지어내지 않는다 — 409 응답에 없다', async () => {
+      stubProfile(
+        new ApiError('온보딩을 완료해 주세요', {
+          status: 409,
+          code: API_ERROR_CODE.ONBOARDING_NOT_COMPLETED,
+        }),
+      )
+      const auth = useAuthStore()
+
+      await auth.restoreSession()
+
+      expect(auth.user?.id).toBeNull()
+    })
+
+    it('403 탈퇴는 여전히 비로그인이다 — 409만 갈라낸다', async () => {
+      stubProfile(
+        new ApiError('탈퇴한 회원', {
+          status: 403,
+          code: API_ERROR_CODE.MEMBER_NOT_AVAILABLE,
+        }),
+      )
+      const auth = useAuthStore()
+
+      await auth.restoreSession()
+
+      expect(auth.isLoggedIn).toBe(false)
+      expect(auth.sessionRestored).toBe(true)
+    })
   })
 })
 
