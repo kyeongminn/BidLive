@@ -5,22 +5,78 @@
 //
 // ⚠️ 경로 리소스명 주의: 미디어는 `/rooms/{roomId}/live/*` 다 —
 //    입찰(`/auctions/{id}`)·방 CRUD(`/auction-rooms/{id}`)와 리소스명이 다르므로 섞지 않는다.
-// ⚠️ 응답 필드는 명세에 상세가 없어 OpenVidu 연결 토큰(클라 SDK가 세션 연결에 쓰는 `token`) 기준
-//    **FE 가정**이다 — BE가 세션 URL 등 추가 필드를 확정하면 이 타입만 고친다.
+//    **경로 자체는 BE와 일치한다**(`LiveTokenController` 대조, S15P11A704-439). 다만 BE는 `roomId`를
+//    DB에서 찾지 않고 OpenVidu 세션 이름으로 그대로 쓰므로 **없는 id를 넣어도 404가 아니라 빈 세션**이
+//    만들어진다 — 「토큰은 받았는데 영상이 없다」로 보인다. publisher·subscriber가 같은 값을 쓰는 한
+//    auctionId를 넣는 현재 방식은 안전하다.
 //
 // 이 모듈의 범위는 **토큰 발급·세션 종료까지**다. 실제 OpenVidu SDK 연결·스트림 바인딩(#video 슬롯)은
 // 후속(시청자 수신 뷰·송출 프리뷰) 티켓이 이 토큰을 받아 수행한다.
 
+import { ApiError } from '@/shared/api/errors'
 import { http } from '@/shared/api/http'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
+import type { IsoDateTime } from '@/shared/api/types'
 
-/** OpenVidu 미디어 세션 토큰. `token`은 클라 SDK가 세션 연결에 쓰는 값(FE 가정, BE 확정 대기) */
+/**
+ * 호출부 계약 — `LiveStage`·`PublisherPreview`가 `const { token } = await ...`로 받는 모양이다.
+ * 서버 응답이 봉투로 바뀌어도 **이 계약은 유지**한다(S15P11A704-521).
+ */
 export interface LiveMediaToken {
   token: string
 }
 
+/** 봉투 `type` — 발급된 토큰의 종류. FE는 분기에 쓰지 않고 계약 변화를 눈에 보이게만 한다. */
+export type LiveTokenEventType = 'LIVE_PUBLISHER_TOKEN_ISSUED' | 'LIVE_SUBSCRIBER_TOKEN_ISSUED'
+
+/** OpenVidu Connection role. BE `LiveSessionRole`이 그대로 직렬화된다. */
+export type LiveSessionRole = 'PUBLISHER' | 'SUBSCRIBER'
+
+/**
+ * 봉투 `data`. **`roomId`는 숫자가 아니라 문자열이다** — BE가 PathVariable을 그대로 되돌려 주며
+ * "확장성을 고려해 String으로 확정"했다고 DTO 주석에 적혀 있다(`LiveTokenResponse`).
+ *
+ * `sessionId`·`role`·`createdAt`은 **FE가 소비하지 않는다.** 타입에만 남겨 계약이 바뀌면
+ * 컴파일 단계에서 드러나게 한다.
+ */
+export interface LiveTokenData {
+  roomId: string
+  sessionId: string
+  token: string
+  role: LiveSessionRole
+  createdAt: IsoDateTime
+}
+
+/**
+ * ⚠️ **미디어 토큰 응답은 프로젝트 공통 `{ type, data }` 봉투다** (S15P11A704-521).
+ * 소켓 이벤트와 같은 규격(AGENTS.md 규칙 9)이지만 이쪽은 REST 응답이다.
+ *
+ * 봉투를 벗기는 공용 인터셉터는 없다 — `shared/api/http.ts`의 응답 인터셉터는 401 재발급만 하고,
+ * 봉투를 쓰는 다른 도메인도 각자 `*Envelope` 타입을 명시해 직접 벗긴다
+ * (`shared/api/rooms.ts`의 카테고리, `shared/api/wallets.ts`의 정산 계좌).
+ */
+export interface LiveTokenEnvelope {
+  type: LiveTokenEventType
+  data: LiveTokenData
+}
+
 /** 미디어 경로 베이스 — `/api/v1` 기준 상대경로(shared/api 규약과 동일, `/v1` 프리픽스 없음) */
 const liveBasePath = (roomId: number): string => `/rooms/${roomId}/live`
+
+/**
+ * 봉투에서 토큰만 꺼낸다.
+ *
+ * 옛 모양(최상위 `token`)을 받으면 **조용히 통과시키지 않고 던진다.** 이 버그가 실서버에서만
+ * 터졌던 이유가 정확히 그것이다 — 타입만 `{ token }`으로 붙어 있어 컴파일은 통과하고
+ * `session.connect(undefined)`에서야 죽었다. 여기서 막으면 「영상 연결에 실패했어요」로 표면화된다.
+ */
+function unwrapToken(payload: LiveTokenEnvelope): LiveMediaToken {
+  const token = payload?.data?.token
+  if (typeof token !== 'string' || token.length === 0) {
+    throw new ApiError('영상 토큰 응답에 data.token이 없어요', { details: payload })
+  }
+  return { token }
+}
 
 /** LIVE-01 판매자 발행 토큰 (Seller) — 방송 시작 시 OpenVidu 세션·송출 토큰을 발급받는다 */
 export async function issuePublisherToken(roomId: number): Promise<LiveMediaToken> {
@@ -28,8 +84,8 @@ export async function issuePublisherToken(roomId: number): Promise<LiveMediaToke
     await mockDelay(300)
     return { token: `mock-publisher-token-${roomId}` }
   }
-  const { data } = await http.post<LiveMediaToken>(`${liveBasePath(roomId)}/publisher`)
-  return data
+  const { data } = await http.post<LiveTokenEnvelope>(`${liveBasePath(roomId)}/publisher`)
+  return unwrapToken(data)
 }
 
 /** LIVE-01 시청자 수신 토큰 (User) — 입장 시 영상 수신용 토큰을 발급받는다 */
@@ -38,8 +94,8 @@ export async function issueSubscriberToken(roomId: number): Promise<LiveMediaTok
     await mockDelay(300)
     return { token: `mock-subscriber-token-${roomId}` }
   }
-  const { data } = await http.post<LiveMediaToken>(`${liveBasePath(roomId)}/subscriber`)
-  return data
+  const { data } = await http.post<LiveTokenEnvelope>(`${liveBasePath(roomId)}/subscriber`)
+  return unwrapToken(data)
 }
 
 /** LIVE-02 방송 종료 (Seller) — 미디어 세션·방 상태를 정리한다 */
