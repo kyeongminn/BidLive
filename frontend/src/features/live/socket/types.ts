@@ -98,7 +98,10 @@ export interface AuctionNoSaleData {
 }
 export type AuctionNoSaleEvent = SocketEvent<'AUCTION_NO_SALE', AuctionNoSaleData>
 
-/** AUCTION_CANCELED (BID-07·DEAL-09, 상태: 예정) — 강제 종료 + 환급 완료 */
+/**
+ * AUCTION_CANCELED (BID-07·DEAL-09) — 강제 종료 + 환급 완료.
+ * 서버가 `AdminAuctionForceEndController`로 붙었다(S15P11A704-522) — 아래 3필드가 발행되는 값이다.
+ */
 export interface AuctionCanceledData {
   reason: string
   endedAt: IsoDateTime

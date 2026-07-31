@@ -16,7 +16,7 @@
 | 인증 | 필요 |
 | 공개 범위 | Admin |
 | 담당자 | 신희원 |
-| 구현 | ❌ **미구현** — 관리자 강제 종료. 대응 화면도 없다 (`2026-07-30` 확인) |
+| 구현 | ✅ **구현됨** — `AdminAuctionForceEndController` (S15P11A704-522). 아래 「구현 메모」 참조 (`2026-07-31` 확인) |
 | 우선순위 | Medium |
 | 연결 구분 | Front↔BE, BE↔BE, BE↔Redis, BE 내부 |
 | 의존 대상 | 경매, 포인트, Redis, PostgreSQL |
@@ -83,6 +83,28 @@ Authorization: Bearer {adminAccessToken}
 - `auction_room.status`: 최종적으로 `ENDED`
 - `auction_result.result_status`: `CANCELLED`
 - `auction_result.termination_reason`: `FORCED`
+
+## 구현 메모
+
+**「입력 차단」에 별도 플래그를 두지 않았다.** 입찰·예측·채팅은 방이 `LIVE`일 때만 받으므로
+`ENDED` 전이가 곧 차단이다. 플래그를 더하면 같은 사실을 두 곳이 말하게 된다.
+
+**멱등성은 「두 번째 호출이 아무것도 안 한다」로 만들었다.** 상태 전이가
+`status IN ('WAITING','LIVE')` 조건부 UPDATE라 재실행·동시 요청이면 0행이 되고 곧바로 409로 끊겨
+**환급 단계에 도달하지 못한다.** 방송 시작(ROOM-05)이 쓰는 방식과 같다.
+
+**`ended_at`을 세운다. `ends_at`이 아니다.** 둘은 다른 컬럼이다 — `ends_at`은 **예정** 마감이고
+`ended_at`이 **실제** 종료 시각이다. 바꿔 쓰면 참여·주최·낙찰 이력 어댑터의
+`COALESCE(ar.ended_at, '9999-12-31')` 정렬에서 센티넬 자리로 올라가 목록 맨 위에 영구 고정되고,
+커서 페이징도 함께 어긋난다. 실제로 한 번 밟았다(MR !246 리뷰).
+
+**⚠️ `ADMIN` 계정이 아직 하나도 없다.** 카카오 가입은 전부 기본값 `USER`로 들어가고 role을
+올리는 코드가 없다. 그래서 **실서버에서 호출해 본 적이 없고**, 권한 게이트는
+`AdminAuctionForceEndSecurityIntegrationTest`(ADMIN 200 / USER 403 / 비로그인 401)로만 담보된다.
+확보 방법은 별도 티켓(`525`)에서 정한다.
+
+**응답의 `resultType`은 `FORCED` 고정이다.** 요청 본문의 `adminNote`는 받되 쓰지 않는다 —
+명세 예시에만 있고 처리 규칙이 없다. 감사 로그 자리가 정해지면 그때 소비한다.
 
 ## 출처
 

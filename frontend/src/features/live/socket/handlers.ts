@@ -95,7 +95,7 @@ function handleAuctionNoSale(store: LiveStore, _data: AuctionNoSaleData): void {
   store.auctionStatus = 'NO_SALE'
 }
 
-/** 강제 종료 (BID-07·DEAL-09, 상태: 예정) — 오버레이·라우팅은 EP7에서 이 상태를 구독해 처리 */
+/** 강제 종료 (BID-07·DEAL-09) — 오버레이·라우팅은 이 상태를 구독해 처리한다. 서버 구현 완료(522) */
 function handleAuctionCanceled(store: LiveStore, _data: AuctionCanceledData): void {
   store.auctionStatus = 'CANCELED'
 }

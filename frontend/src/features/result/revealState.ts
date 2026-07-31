@@ -33,7 +33,7 @@ export interface AuctionNoSaleEvent {
   data: { reason: NoSaleReason; endedAt: string }
 }
 
-/** DEAL-09 — 운영 강제 종료 + 환급 완료 (명세 상태: 예정) */
+/** DEAL-09 — 운영 강제 종료 + 환급 완료. 서버 구현 완료(S15P11A704-522) */
 export interface AuctionCanceledEvent {
   type: 'AUCTION_CANCELED'
   data: { reason: string; endedAt: string; resultPath: string }

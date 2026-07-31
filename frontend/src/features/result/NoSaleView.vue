@@ -59,9 +59,13 @@ const REASON_COPY: Record<
 
 const reason = computed<NoSaleReason>(() => result.value?.resultType ?? 'NO_BID')
 /**
- * `resultType` 값 목록은 아직 서버 확인 전이고, DEAL-09 강제 종료는 WS에서 `AUCTION_CANCELED`인데
- * REST `NoSaleReason`에는 대응 값이 없다. 유니온 밖 값이 오면 인덱싱이 `undefined`가 되어
- * 템플릿의 `copy.badgeClass`에서 화면 전체가 죽으므로 기본 사유로 떨어뜨린다.
+ * ⚠️ 이 주석은 「강제 종료는 REST `NoSaleReason`에 대응 값이 없다」고 적고 있었는데 **틀렸다**
+ * (S15P11A704-524에서 정정). WS 이벤트 타입이 `AUCTION_CANCELED`라 이름은 다르지만,
+ * REST 쪽 사유는 `FORCED`로 내려온다 — `AuctionResultQueryService`가 `termination_reason`을
+ * `NO_BID`·`HOST_LEFT`·`FORCED`로 좁혀 보내고, 강제 종료(DEAL-09)가 그 컬럼에 `FORCED`를 쓴다.
+ *
+ * 폴백은 그대로 둔다. 유니온 밖 값이 오면 인덱싱이 `undefined`가 되어 템플릿의
+ * `copy.badgeClass`에서 화면 전체가 죽는다 — 값 목록이 늘어날 때를 막는 방어다.
  */
 const copy = computed(() => REASON_COPY[reason.value] ?? REASON_COPY.NO_BID)
 const isForced = computed(() => reason.value === 'FORCED')
