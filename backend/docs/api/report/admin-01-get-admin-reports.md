@@ -14,7 +14,7 @@
 | 상태 | 확정 (로컬) |
 | 인증 | 필요 |
 | 공개 범위 | Admin |
-| 구현 | ⏳ **구현 중** — 이 브랜치(S15P11A704-525)에서 붙이는 중이다 |
+| 구현 | ✅ **구현됨** — `AdminReportController` (S15P11A704-525) |
 
 ## 요약
 
@@ -39,7 +39,7 @@
     "thumbnailUrl": "https://...",
     "sellerNickname": "서연***",
     "status": "LIVE",
-    "reportCount": 7,
+    "reportCount": 8,
     "reasonCounts": [
       { "reasonCode": "PROHIBITED_ITEM", "count": 5 },
       { "reasonCode": "FALSE_LISTING", "count": 3 }
