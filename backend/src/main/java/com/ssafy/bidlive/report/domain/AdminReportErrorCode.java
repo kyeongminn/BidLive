@@ -4,5 +4,6 @@ package com.ssafy.bidlive.report.domain;
 public enum AdminReportErrorCode {
 
 	INVALID_CURSOR,
-	INVALID_SIZE
+	INVALID_SIZE,
+	INVALID_INCLUDE_ENDED
 }

@@ -7,6 +7,10 @@ public class AdminReportException extends RuntimeException {
 
 	private final AdminReportErrorCode errorCode;
 
+	public AdminReportException(AdminReportErrorCode errorCode) {
+		this(errorCode, null);
+	}
+
 	public AdminReportException(AdminReportErrorCode errorCode, Throwable cause) {
 		super(errorCode.name(), cause);
 		this.errorCode = errorCode;

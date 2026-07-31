@@ -26,7 +26,7 @@ public class AdminReportExceptionHandler {
 
 	private static HttpStatus statusOf(AdminReportErrorCode errorCode) {
 		return switch (errorCode) {
-			case INVALID_CURSOR, INVALID_SIZE -> HttpStatus.BAD_REQUEST;
+			case INVALID_CURSOR, INVALID_SIZE, INVALID_INCLUDE_ENDED -> HttpStatus.BAD_REQUEST;
 		};
 	}
 
@@ -34,6 +34,7 @@ public class AdminReportExceptionHandler {
 		return switch (errorCode) {
 			case INVALID_CURSOR -> "커서가 올바르지 않습니다.";
 			case INVALID_SIZE -> "조회 개수가 올바르지 않습니다.";
+			case INVALID_INCLUDE_ENDED -> "종료 포함 여부가 올바르지 않습니다.";
 		};
 	}
 }

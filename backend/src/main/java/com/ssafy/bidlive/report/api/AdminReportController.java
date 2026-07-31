@@ -25,19 +25,34 @@ public class AdminReportController {
 		this.queryService = queryService;
 	}
 
+	// 파라미터를 전부 `String`으로 받는다. `boolean`·`int`로 바인딩하면 Spring 타입 변환이
+	// 먼저 터져 이 봉투를 벗어나고, 코드도 메시지도 없는 빈 400이 나간다.
 	@GetMapping
 	public AdminReportListResponse getReports(
-		@RequestParam(required = false, defaultValue = "false") boolean includeEnded,
+		@RequestParam(required = false) String includeEnded,
 		@RequestParam(required = false) String cursor,
-		// int로 받으면 `size=abc`가 Spring 타입 변환에서 터져 이 봉투를 벗어난다.
-		// 문자열로 받아 다른 파라미터와 같은 경로로 400을 낸다.
 		@RequestParam(required = false) String size
 	) {
 		return AdminReportListResponse.from(queryService.getReportedAuctions(
-			includeEnded,
+			parseIncludeEnded(includeEnded),
 			parseCursor(cursor),
 			parseSize(size)
 		));
+	}
+
+	/** `Boolean.parseBoolean`은 아무 문자열이나 `false`로 삼켜 오타를 조용히 통과시킨다. */
+	private static boolean parseIncludeEnded(String includeEnded) {
+		if (includeEnded == null || includeEnded.isBlank()) {
+			return false;
+		}
+		String value = includeEnded.trim();
+		if ("true".equalsIgnoreCase(value)) {
+			return true;
+		}
+		if ("false".equalsIgnoreCase(value)) {
+			return false;
+		}
+		throw new AdminReportException(AdminReportErrorCode.INVALID_INCLUDE_ENDED);
 	}
 
 	private static ReportedAuctionCursor parseCursor(String cursor) {

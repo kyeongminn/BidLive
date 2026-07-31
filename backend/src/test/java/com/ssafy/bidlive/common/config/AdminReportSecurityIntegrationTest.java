@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -96,6 +97,27 @@ class AdminReportSecurityIntegrationTest {
 			.header(HttpHeaders.AUTHORIZATION, bearer(MemberRole.ADMIN)))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("INVALID_SIZE"));
+
+		verifyNoInteractions(queryService);
+	}
+
+	/** `boolean`으로 바인딩하면 Spring 타입 변환이 먼저 터져 코드도 메시지도 없는 빈 400이 나간다. */
+	@Test
+	void rejectsNonBooleanIncludeEndedAsBadRequest() throws Exception {
+		mockMvc.perform(get(PATH)
+			.param("includeEnded", "abc")
+			.header(HttpHeaders.AUTHORIZATION, bearer(MemberRole.ADMIN)))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_INCLUDE_ENDED"));
+
+		verifyNoInteractions(queryService);
+	}
+
+	/** 매처를 `HttpMethod.GET`으로 좁히면 HEAD가 `anyRequest().permitAll()`로 새어 인증 없이 쿼리가 돈다. */
+	@Test
+	void rejectsUnauthenticatedHeadAsUnauthorized() throws Exception {
+		mockMvc.perform(head(PATH))
+			.andExpect(status().isUnauthorized());
 
 		verifyNoInteractions(queryService);
 	}

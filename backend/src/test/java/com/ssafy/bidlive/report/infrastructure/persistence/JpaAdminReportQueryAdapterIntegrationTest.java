@@ -81,29 +81,31 @@ class JpaAdminReportQueryAdapterIntegrationTest {
 				(9105, 9105, 50000, 15, 'IMMEDIATE', 'LIVE', NULL)
 			""");
 		// 같은 경매를 같은 사람이 두 번 신고할 수 없다(uq_report_auction_room_reporter) — 신고자를 나눈다
+		// `status`는 프로덕션 접수 경로(`JpaAuctionReportAdapter`)와 같은 `RECEIVED`다. 지금 쿼리는
+		// 읽지 않지만, 나중에 필터를 붙이는 사람이 이 픽스처를 근거로 삼는다
 		execute("""
 			INSERT INTO report (
 				report_id, reporter_member_id, target_type, reported_member_id,
 				auction_room_id, reason_code, description, status, created_at
 			)
 			VALUES
-				(9101, 9102, 'AUCTION_ROOM', NULL, 9101, 'PROHIBITED_ITEM', NULL, 'PENDING',
+				(9101, 9102, 'AUCTION_ROOM', NULL, 9101, 'PROHIBITED_ITEM', NULL, 'RECEIVED',
 					'2026-07-31T10:00:00Z'),
-				(9102, 9103, 'AUCTION_ROOM', NULL, 9101, 'PROHIBITED_ITEM', NULL, 'PENDING',
+				(9102, 9103, 'AUCTION_ROOM', NULL, 9101, 'PROHIBITED_ITEM', NULL, 'RECEIVED',
 					'2026-07-31T10:01:00Z'),
-				(9103, 9104, 'AUCTION_ROOM', NULL, 9101, 'FALSE_LISTING', NULL, 'PENDING',
+				(9103, 9104, 'AUCTION_ROOM', NULL, 9101, 'FALSE_LISTING', NULL, 'RECEIVED',
 					'2026-07-31T10:05:00Z'),
-				(9104, 9102, 'AUCTION_ROOM', NULL, 9102, 'OTHER', '기타 사유', 'PENDING',
+				(9104, 9102, 'AUCTION_ROOM', NULL, 9102, 'OTHER', '기타 사유', 'RECEIVED',
 					'2026-07-31T10:03:00Z'),
-				(9105, 9103, 'AUCTION_ROOM', NULL, 9102, 'FALSE_LISTING', NULL, 'PENDING',
+				(9105, 9103, 'AUCTION_ROOM', NULL, 9102, 'FALSE_LISTING', NULL, 'RECEIVED',
 					'2026-07-31T09:00:00Z'),
-				(9106, 9102, 'AUCTION_ROOM', NULL, 9105, 'INAPPROPRIATE_BROADCAST', NULL, 'PENDING',
+				(9106, 9102, 'AUCTION_ROOM', NULL, 9105, 'INAPPROPRIATE_BROADCAST', NULL, 'RECEIVED',
 					'2026-07-31T10:03:00Z'),
-				(9107, 9102, 'AUCTION_ROOM', NULL, 9103, 'OTHER', '기타 사유', 'PENDING',
+				(9107, 9102, 'AUCTION_ROOM', NULL, 9103, 'OTHER', '기타 사유', 'RECEIVED',
 					'2026-07-31T10:02:00Z'),
-				(9108, 9102, 'AUCTION_ROOM', NULL, 9104, 'OTHER', '기타 사유', 'PENDING',
+				(9108, 9102, 'AUCTION_ROOM', NULL, 9104, 'OTHER', '기타 사유', 'RECEIVED',
 					'2026-07-31T10:10:00Z'),
-				(9109, 9102, 'MEMBER', 9101, NULL, 'OTHER', '기타 사유', 'PENDING',
+				(9109, 9102, 'MEMBER', 9101, NULL, 'OTHER', '기타 사유', 'RECEIVED',
 					'2026-07-31T10:20:00Z')
 			""");
 		entityManager.flush();

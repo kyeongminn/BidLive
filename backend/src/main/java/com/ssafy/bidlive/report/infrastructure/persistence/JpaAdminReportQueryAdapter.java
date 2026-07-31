@@ -24,6 +24,9 @@ import org.springframework.stereotype.Repository;
  *
  * <p>커서 조건이 {@code WHERE}가 아니라 {@code HAVING}인 이유: 정렬 키가 집계값
  * {@code MAX(r.created_at)}이라 그룹화 전에는 값이 없다.
+ *
+ * <p>상태 필터는 {@code <> 'ENDED'}가 아니라 <b>화이트리스트</b>다. {@code auction_room.status}에는
+ * DB 제약이 없어, 네 번째 상태가 생기면 블랙리스트는 계약에 없는 방을 조용히 흘린다.
  */
 @Repository
 public class JpaAdminReportQueryAdapter implements AdminReportQueryPersistence {
@@ -50,7 +53,10 @@ public class JpaAdminReportQueryAdapter implements AdminReportQueryPersistence {
 		JOIN member m ON m.member_id = p.seller_member_id
 		WHERE r.auction_room_id IS NOT NULL
 			AND ar.deleted_at IS NULL
-			AND (:includeEnded = TRUE OR ar.status <> 'ENDED')
+			AND (
+					ar.status IN ('WAITING', 'LIVE')
+					OR (:includeEnded = TRUE AND ar.status = 'ENDED')
+				)
 		GROUP BY ar.auction_room_id, p.product_id, p.title, m.nickname, ar.status
 		HAVING (
 			CAST(:cursorAt AS TIMESTAMPTZ) IS NULL

@@ -68,7 +68,9 @@ class JpaAdminReportQueryAdapterTest {
 		verify(entityManager).createNativeQuery(sql.capture());
 		assertThat(sql.getValue())
 			.contains("ar.deleted_at IS NULL")
-			.contains("(:includeEnded = TRUE OR ar.status <> 'ENDED')")
+			// 블랙리스트(`<> 'ENDED'`)로 되돌리면 계약에 없는 네 번째 상태가 목록에 샌다
+			.contains("ar.status IN ('WAITING', 'LIVE')")
+			.contains("(:includeEnded = TRUE AND ar.status = 'ENDED')")
 			.contains("ORDER BY MAX(r.created_at) DESC, ar.auction_room_id DESC");
 		verify(query).setParameter("includeEnded", false);
 	}
