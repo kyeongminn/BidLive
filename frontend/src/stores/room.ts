@@ -198,6 +198,20 @@ export const useRoomStore = defineStore('room', {
   },
   actions: {
     /**
+     * 서버 시각을 받았다고 알린다 — `serverOffset`을 쓰는 **유일한** 자리다 (S15P11A704-265).
+     *
+     * `serverTime`은 목록·상세 응답 모두에서 **선택 필드**다(배포 시점이 엇갈리면 빠질 수 있다).
+     * 없을 때 `null`로 덮으면 이미 갖고 있던 멀쩡한 오프셋이 지워져 화면 전체가 `--:--`가 된다 —
+     * 30초 전 값이 부정확한 것보다 나쁘다. 그래서 **없으면 유지**한다.
+     *
+     * 상세를 스토어 밖에서 받는 화면(콘솔의 `getAuctionRoom` 직접 호출)도 이 액션으로 들어온다.
+     * 판정식을 호출부마다 다시 적으면 「없으면 유지」가 한쪽에서만 바뀐다.
+     */
+    noteServerTime(serverTime: string | undefined): void {
+      this.serverOffset = offsetFrom(serverTime) ?? this.serverOffset
+    },
+
+    /**
      * ROOM-02 방 목록 **첫 페이지** (`GET /auction-rooms`).
      * 조건이 바뀔 때마다(탭·칩·검색어) 부른다 — 목록을 갈아엎는 조회다.
      *
@@ -234,7 +248,7 @@ export const useRoomStore = defineStore('room', {
         this.hasNext = page.hasNext
         // 서버가 안 주면 null로 남긴다 — 화면은 숫자를 안 그린다
         this.counts = page.counts ?? null
-        this.serverOffset = offsetFrom(page.serverTime)
+        this.noteServerTime(page.serverTime)
         this.loaded = true
       } catch (error) {
         if (token !== requestSeq) return
@@ -265,7 +279,7 @@ export const useRoomStore = defineStore('room', {
         this.nextCursor = page.nextCursor
         this.hasNext = page.hasNext
         // 매 응답이 자기 시점의 `serverTime`을 주므로 최신 값으로 갱신한다 (오프셋 드리프트 보정)
-        this.serverOffset = offsetFrom(page.serverTime)
+        this.noteServerTime(page.serverTime)
         // `counts`는 **전체** 개수라 페이지를 더 받아도 그대로다 — 덮어쓰지 않는다
       } catch (error) {
         if (token !== requestSeq) return
@@ -287,7 +301,7 @@ export const useRoomStore = defineStore('room', {
         this.details[auctionId] = detail
         // 딥링크로 상세만 받은 화면(라이브·결과·유찰)은 목록을 거치지 않아 오프셋이 비어 있다.
         // 그대로 두면 카운트다운이 `--:--`가 된다 — 상세 응답의 `serverTime`이 그 자리를 채운다.
-        this.serverOffset = offsetFrom(detail.serverTime) ?? this.serverOffset
+        this.noteServerTime(detail.serverTime)
       } catch (error) {
         this.detailError = toApiError(error).message
       }
