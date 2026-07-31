@@ -281,12 +281,15 @@ export const useLiveStore = defineStore('live', {
     // (DEAL-06 GET /auction-rooms/{id}/result)로 가져가 표시하고, 스토어는 상태 전이만 추적한다.
     endsAt: null as number | null, // 서버 권위 마감 시각 (epoch ms, BID-05)
     /**
-     * 서버-클라이언트 시각 보정값 (ms). TIME_SYNC로만 갱신.
-     * null = TIME_SYNC 미수신 — 이때 남은 시간을 계산하면 Date.now() 단독이 되어 규칙 5 위반이므로,
-     * useCountdown이 null이면 표시를 비운다('--:--').
+     * 서버-클라이언트 시각 보정값 (ms). null이면 아직 서버 시각을 못 받았다는 뜻이고,
+     * 그때 남은 시간을 계산하면 Date.now() 단독이 되어 규칙 5 위반이라 표시를 비운다('--:--').
+     *
+     * 쓰는 곳은 셋이다 — `socket/handlers.ts`의 `handleTimeSync`(TIME_SYNC),
+     * `WaitingRoomView`의 join 응답 `serverTime`, 목 대기방의 `seedMockServerClock`.
+     * (예전 주석은 「TIME_SYNC로만 갱신」이었는데 뒤의 둘이 붙으면서 사실이 아니게 됐다.)
      *
      * ⚠️ 화면이 카운트다운에 넘길 값은 이게 아니라 **`clockOffset` 게터**다 —
-     * TIME_SYNC 도착 전 구간을 REST 응답의 `serverTime`으로 메운다 (S15P11A704-265).
+     * 셋 다 없는 구간을 REST 응답의 `serverTime`으로 메운다 (S15P11A704-265).
      */
     serverOffset: null as number | null,
     extensionCount: 0, // 판매자 연장 횟수 (BID-03)
@@ -327,12 +330,12 @@ export const useLiveStore = defineStore('live', {
     /**
      * 카운트다운이 쓸 서버 시각 보정값 (BID-05, S15P11A704-265).
      *
-     * `serverOffset`(TIME_SYNC)이 **우선**이고, 아직 안 왔으면 REST가 준 값(`room.serverOffset` —
-     * 목록·상세 응답의 `serverTime`)으로 대신한다. 소켓이 서는 데 걸리는 동안 라이브·콘솔의
-     * 타이머가 `--:--`로 굳어 있던 구간을 메우는 게 전부다.
+     * 이 방에서 얻은 `serverOffset`이 **우선**이고, 아직 없으면 REST가 준 값
+     * (`room.serverOffset` — 목록·상세 응답의 `serverTime`)으로 대신한다. 소켓이 서는 데 걸리는
+     * 동안 라이브·콘솔의 타이머가 `--:--`로 굳어 있던 구간을 메우는 게 전부다.
      *
      * 둘 다 없으면 여전히 null이고, 그때 useCountdown은 남은 시간을 지어내지 않는다(규칙 5).
-     * `serverOffset`의 **쓰기** 주체는 여전히 TIME_SYNC 하나다 — 여기서는 읽기만 폴백한다.
+     * 이 게터는 **쓰지 않는다** — `serverOffset`의 쓰기 경로(위 세 곳)는 그대로 두고 읽기만 폴백한다.
      */
     clockOffset: (state): number | null => state.serverOffset ?? useRoomStore().serverOffset,
     /**

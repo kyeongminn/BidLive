@@ -77,7 +77,7 @@ export function startMockLiveFeed(
     type: 'AUCTION_STARTED',
     data: { startedAt: iso(), endAt: toIsoDateTime(endAtMs) },
   })
-  // TIME_SYNC — serverOffset은 이 이벤트가 소유. 목은 서버 시각이 곧 로컬 시각이라 offset ≈ 0(데모상 무방).
+  // TIME_SYNC — 라이브에서 serverOffset을 세우는 건 이 이벤트다. 목은 서버 시각이 곧 로컬 시각이라 offset ≈ 0(데모상 무방).
   dispatchAuctionTopic(store, {
     type: 'TIME_SYNC',
     data: { serverTime: iso(), endAt: toIsoDateTime(endAtMs) },
