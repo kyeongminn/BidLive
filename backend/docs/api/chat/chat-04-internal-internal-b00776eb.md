@@ -30,7 +30,11 @@
 한 사용자의 연속 전송이 채팅 품질과 WebSocket 처리량을 떨어뜨리지 않도록 제한한다.
 ## 호출 위치
 ```java
-void checkAndConsume(Long auctionId, Long memberId)
+ChatSlowModeResult checkAndConsume(
+    long auctionId,
+    long memberId,
+    Instant requestedAt
+)
 ```
 ## 입력
 ```json
@@ -41,9 +45,11 @@ void checkAndConsume(Long auctionId, Long memberId)
 }
 ```
 ## 처리 규칙
-- 키: `chat:slow:{auctionId}:{memberId}`
-- 정책 시간 내 첫 요청만 `SET NX EX`로 허용
-- 제한 시간은 설정값으로 관리
+- 키: `bidlive:chat:{auctionId}:slow-mode:{memberId}`
+- 정책 시간 내 첫 요청만 `SET NX PX`로 허용
+- 기본 제한 시간은 3초이며 `app.chat.slow-mode.interval` 설정으로 관리
+- 환경변수로 재정의할 때는 `APP_CHAT_SLOW_MODE_INTERVAL=3s` 형식을 사용
+- 남은 대기 시간은 Redis `PTTL`을 기준으로 초 단위 올림하여 반환
 - 제한 검사는 메시지 저장·브로드캐스트보다 먼저 실행
 ## 결과 예시
 ```json
