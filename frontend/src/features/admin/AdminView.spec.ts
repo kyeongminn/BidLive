@@ -4,8 +4,9 @@ import { ref } from 'vue'
 
 // 운영자 콘솔 화면 (S15P11A704-525).
 //
-// 렌더 스냅샷을 늘리지 않는다 — 여기서 잡는 건 **깨져도 조용한 것** 셋이다:
-// 행이 사라진 뒤의 종료 오류, 탭 전환 시 무장 해제, 403의 정상 안내.
+// 렌더 스냅샷을 늘리지 않는다 — 여기서 잡는 건 **깨져도 조용한 것**뿐이다:
+// 행이 사라진 뒤의 종료 오류, 맥락 전환 시 무장·오류 해제, 403의 정상 안내,
+// 이어받기 실패가 목록을 지우지 않는 것, 응답 역전, 비행 중 다른 행 잠금.
 
 vi.mock('@/shared/api/admin', () => ({
   getAdminReports: vi.fn(),
@@ -57,9 +58,34 @@ function reported(auctionId: number, title: string) {
   }
 }
 
+/** 「전체 방」 응답 1건. 화면이 읽는 필드만 채운다 */
+function roomPage(items: { auctionId: number; title: string }[]) {
+  return {
+    items: items.map((item) => ({
+      ...item,
+      thumbnailUrl: null,
+      sellerNickname: '서연***',
+      status: 'LIVE',
+    })),
+    nextCursor: null,
+    hasNext: false,
+  } as unknown as Awaited<ReturnType<typeof getAuctionRooms>>
+}
+
 /** 인터셉터를 거치지 않은 raw axios 모양 — `extractApiErrorStatus`가 이것도 읽는다 */
 function apiError(status: number) {
   return { response: { status } }
+}
+
+/** 응답을 붙잡아 둔다. 응답 역전·비행 중 상태를 검사하려면 필요하다 */
+function defer<T>(mock: { mockReturnValue: (value: Promise<T>) => unknown }) {
+  let settle!: (value: T) => void
+  mock.mockReturnValue(
+    new Promise<T>((resolve) => {
+      settle = resolve
+    }),
+  )
+  return (value: T) => settle(value)
 }
 
 async function mountAdmin() {
@@ -82,11 +108,7 @@ describe('AdminView', () => {
       nextCursor: null,
       hasNext: false,
     })
-    roomsMock.mockResolvedValue({
-      items: [],
-      nextCursor: null,
-      hasNext: false,
-    } as unknown as Awaited<ReturnType<typeof getAuctionRooms>>)
+    roomsMock.mockResolvedValue(roomPage([]))
   })
 
   it('행이 사라지는 409 오류를 목록 바깥에 그린다', async () => {
@@ -106,19 +128,7 @@ describe('AdminView', () => {
   it('탭을 바꾸면 2단계 무장이 풀린다', async () => {
     // 안 풀면 한 탭에서 1회 + 다른 탭에서 1회로 두 번째 클릭이 곧바로 강제 종료가 된다
     // (`useDealAction`이 S15P11A704-382에서 겪은 사고).
-    roomsMock.mockResolvedValue({
-      items: [
-        {
-          auctionId: 1,
-          title: '빈티지 카메라',
-          thumbnailUrl: null,
-          sellerNickname: '서연***',
-          status: 'LIVE',
-        },
-      ],
-      nextCursor: null,
-      hasNext: false,
-    } as unknown as Awaited<ReturnType<typeof getAuctionRooms>>)
+    roomsMock.mockResolvedValue(roomPage([{ auctionId: 1, title: '빈티지 카메라' }]))
     const wrapper = await mountAdmin()
 
     await forceEndButtons(wrapper)[0].trigger('click')
@@ -139,5 +149,88 @@ describe('AdminView', () => {
     expect(wrapper.text()).toContain('운영자 계정으로 로그인해 주세요')
     // 다시 눌러도 같은 결과라 재시도 버튼을 두지 않는다
     expect(wrapper.text()).not.toContain('다시 시도')
+  })
+
+  it('「더 보기」가 실패해도 보던 목록이 남는다', async () => {
+    // 전면 오류로 갈아치우면 보던 20건이 사라지고, 「다시 시도」는 커서를 버려 1페이지부터
+    // 다시 받는다 — 보던 자리와 이어받은 페이지를 둘 다 잃는다.
+    reportsMock.mockResolvedValueOnce({
+      items: [reported(1, '빈티지 카메라')],
+      nextCursor: 'c1',
+      hasNext: true,
+    })
+    const wrapper = await mountAdmin()
+    reportsMock.mockRejectedValueOnce(apiError(500))
+
+    await wrapper
+      .findAll('button')
+      .filter((b) => b.text().includes('더 보기'))[0]
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('빈티지 카메라')
+    expect(wrapper.text()).toContain('불러오지 못했어요')
+    // 재시도 자리는 「더 보기」 그대로다 — 커서를 버리지 않는다
+    expect(wrapper.text()).toContain('더 보기')
+  })
+
+  it('늦게 온 옛 탭 응답이 새 탭 목록을 덮지 않는다', async () => {
+    // 덮으면 탭은 「전체 방」인데 목록엔 신고 방이 그려진다. 되돌릴 수 없는 동작 화면에서
+    // 목록 라벨이 거짓말하면 운영자는 다른 방을 끝낸다고 믿으며 이 방을 끝낸다.
+    const releaseReports = defer<Awaited<ReturnType<typeof getAdminReports>>>(reportsMock)
+    roomsMock.mockResolvedValue(roomPage([{ auctionId: 9, title: '전체 방 항목' }]))
+
+    const wrapper = mount(AdminView)
+    await flushPromises()
+
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('전체 방 항목')
+
+    releaseReports({ items: [reported(1, '신고 방 항목')], nextCursor: null, hasNext: false })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('전체 방 항목')
+    expect(wrapper.text()).not.toContain('신고 방 항목')
+  })
+
+  it('탭을 바꾸면 종료 오류도 지운다', async () => {
+    // `errorId`는 `auctionId`일 뿐이라, 남겨 두면 새 탭의 같은 id 행에
+    // 아무 조작도 안 했는데 「종료하지 못했어요」가 붙는다.
+    forceEndMock.mockRejectedValue(apiError(500))
+    roomsMock.mockResolvedValue(roomPage([{ auctionId: 1, title: '빈티지 카메라' }]))
+    const wrapper = await mountAdmin()
+
+    await forceEndButtons(wrapper)[0].trigger('click')
+    await forceEndButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('종료하지 못했어요')
+
+    await wrapper.findAll('[role="tab"]')[1].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('종료하지 못했어요')
+  })
+
+  it('종료 요청이 나가 있으면 다른 행 버튼도 비활성이다', async () => {
+    // 안전은 composable이 지키지만 피드백이 없다 — 눌러도 아무 일이 없는 버튼은 고장처럼 보인다
+    const releaseForceEnd = defer<Awaited<ReturnType<typeof forceEndAuction>>>(forceEndMock)
+    const wrapper = await mountAdmin()
+
+    await forceEndButtons(wrapper)[0].trigger('click')
+    await forceEndButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(forceEndButtons(wrapper)[1].attributes('disabled')).toBeDefined()
+
+    releaseForceEnd({
+      auctionId: 1,
+      status: 'ENDED',
+      resultType: 'FORCED',
+      endedAt: '2026-07-31T10:40:00Z',
+    })
+    await flushPromises()
+
+    expect(forceEndButtons(wrapper)[0].attributes('disabled')).toBeUndefined()
   })
 })

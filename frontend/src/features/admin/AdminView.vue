@@ -97,6 +97,7 @@ function fromRoom(room: AuctionRoomSummary): ReportedAuctionItem {
     status: room.status,
     reportCount: 0,
     reasonCounts: [],
+    // 타입을 맞추는 채움값이다 — 이 화면은 어디서도 읽지 않는다(방 목록에 신고 시각이 없다)
     latestReportedAt: '',
   }
 }
@@ -109,33 +110,47 @@ async function fetchPage(append: boolean) {
   return { items: page.items.map(fromRoom), nextCursor: page.nextCursor, hasNext: page.hasNext }
 }
 
+/**
+ * 요청 세대. **탭·필터가 배열 하나를 공유해서 필요하다** — 늦게 온 옛 응답이 그냥 덮으면
+ * 「대기」 필터 밑에 진행 중인 방이 그려지고, 운영자는 대기 방을 끝낸다고 믿으며 라이브를 끝낸다.
+ * 되돌릴 수 없는 동작 화면이라 목록 라벨이 거짓말하면 안 된다.
+ * (`features/console/useQuestionQueue.ts`·`features/auth/OnboardingStep.vue`가 같은 가드를 쓴다.)
+ */
+let seq = 0
+
 async function load(append = false) {
-  // **맥락이 바뀌면 2단계 무장을 푼다** (S15P11A704-382).
+  const mine = ++seq
+  // **맥락이 바뀌면 2단계 무장과 종료 오류를 함께 푼다** (S15P11A704-382).
   // composable은 목록을 소유하지 않아 탭·필터·페이지가 바뀐 걸 알 수 없다. 안 풀면
-  // 한 탭에서 1회 + 다른 탭에서 1회로 두 번째 클릭이 곧바로 강제 종료가 된다 —
-  // 각 화면에서 한 번씩 눌렀을 뿐이라 운영자는 되돌릴 수 없는 동작을 한 것을 모른다.
+  // 한 탭에서 1회 + 다른 탭에서 1회로 두 번째 클릭이 곧바로 강제 종료가 되고,
+  // 남은 `errorId`는 새 목록의 같은 id 행에 엉뚱하게 붙는다.
   disarm()
+  clearError()
   pending.value = true
   loadError.value = null
   try {
     const page = await fetchPage(append)
+    if (mine !== seq) return
     // 「더 보기」는 **뒤에 붙인다.** 다시 조회하면 보던 자리가 밀려 다음 행을 잘못 누른다
     items.value = append ? [...items.value, ...page.items] : page.items
     cursor.value = page.nextCursor
     hasNext.value = page.hasNext
   } catch (error) {
+    if (mine !== seq) return
     loadError.value = error
-    // 이어받기 실패는 이미 본 목록을 지우지 않는다
+    // 이어받기 실패는 이미 본 목록을 지우지 않는다 —
+    // 템플릿의 전면 오류도 `items.length === 0`일 때만 뜬다(둘이 어긋나면 이 가드가 죽는다).
     if (!append) {
       items.value = []
       hasNext.value = false
     }
   } finally {
-    pending.value = false
+    // 더 새로운 조회가 이미 돌고 있으면 그쪽이 주인이다 — 여기서 풀면 비행 중인 쪽 잠금까지 푼다
+    if (mine === seq) pending.value = false
   }
 }
 
-const { armedId, pendingId, error, errorId, arm, disarm, confirm } = useAdminForceEnd(
+const { armedId, pendingId, error, errorId, arm, disarm, clearError, confirm } = useAdminForceEnd(
   (auctionId: Id) => {
     items.value = items.value.filter((item) => item.auctionId !== auctionId)
   },
@@ -212,22 +227,28 @@ const detachedError = computed(() => (errorId.value === null ? error.value : nul
         class="mt-4"
       >
         <!-- 상태 필터는 「전체 방」 탭에만 있다 — 신고 목록은 서버가 이미 진행 중·대기만 준다 -->
-        <div v-if="activeTab === 'rooms'" class="mb-3.5 flex gap-1.5">
-          <button
-            v-for="filter in ROOM_FILTERS"
-            :key="filter.key"
-            type="button"
-            class="rounded-full border px-3 py-1 text-[11.5px] font-medium transition"
-            :class="
-              roomStatus === filter.key
-                ? 'bg-ink text-on-dark border-ink'
-                : 'border-line text-dim bg-surface'
-            "
-            :aria-pressed="roomStatus === filter.key"
-            @click="roomStatus = filter.key"
-          >
-            {{ filter.label }}
-          </button>
+        <div v-if="activeTab === 'rooms'" class="mb-3.5">
+          <div class="flex gap-1.5">
+            <button
+              v-for="filter in ROOM_FILTERS"
+              :key="filter.key"
+              type="button"
+              class="rounded-full border px-3 py-1 text-[11.5px] font-medium transition"
+              :class="
+                roomStatus === filter.key
+                  ? 'bg-ink text-on-dark border-ink'
+                  : 'border-line text-dim bg-surface'
+              "
+              :aria-pressed="roomStatus === filter.key"
+              @click="roomStatus = filter.key"
+            >
+              {{ filter.label }}
+            </button>
+          </div>
+          <!-- 「전체 방」이라는 탭 이름이 없는 걸 약속하지 않게 한 줄로 밝힌다 -->
+          <p class="text-faint mt-1.5 text-[11.5px]">
+            종료된 방은 강제 종료할 수 없어 목록에 없어요.
+          </p>
         </div>
 
         <!-- 행이 사라진 뒤에도 보여야 하는 종료 오류 (409·404) -->
@@ -239,7 +260,20 @@ const detachedError = computed(() => (errorId.value === null ? error.value : nul
           {{ detachedError }}
         </p>
 
-        <div v-if="loadErrorInfo" class="py-10 text-center">
+        <!--
+          목록이 남아 있는데 이어받기가 실패한 경우. 전면 오류로 갈아치우면 보던 목록이
+          통째로 사라지고, 「다시 시도」는 커서를 버려 1페이지부터 다시 받는다 —
+          운영자는 보던 자리와 이어받은 페이지를 둘 다 잃는다. 「더 보기」가 그대로 재시도다.
+        -->
+        <p
+          v-if="loadErrorInfo && items.length > 0"
+          class="border-line bg-surface text-red mb-3 rounded-xl border px-4 py-2.5 text-[12.5px]"
+          role="alert"
+        >
+          {{ loadErrorInfo.title }} 「더 보기」로 다시 시도할 수 있어요.
+        </p>
+
+        <div v-if="loadErrorInfo && items.length === 0" class="py-10 text-center">
           <p class="text-ink text-[14px] font-semibold" role="alert">{{ loadErrorInfo.title }}</p>
           <p v-if="loadErrorInfo.hint" class="text-faint mt-1 text-[12.5px]">
             {{ loadErrorInfo.hint }}
@@ -272,13 +306,14 @@ const detachedError = computed(() => (errorId.value === null ? error.value : nul
             :item="item"
             :armed="armedId === item.auctionId"
             :pending="pendingId === item.auctionId"
+            :busy="pendingId !== null"
             :error="errorId === item.auctionId ? error : null"
             @arm="arm"
             @confirm="confirm"
           />
         </ul>
 
-        <div v-if="hasNext && !loadErrorInfo" class="pt-4 text-center">
+        <div v-if="hasNext" class="pt-4 text-center">
           <button
             type="button"
             class="border-line text-dim bg-surface hover:bg-cream rounded-full border px-5 py-2 text-[12.5px] font-medium transition disabled:opacity-45"

@@ -8,7 +8,14 @@ import type { Id } from '@/shared/api/types'
 const props = defineProps<{
   item: ReportedAuctionItem
   armed: boolean
+  /** 이 행의 종료 요청이 나가 있다 */
   pending: boolean
+  /**
+   * 목록 어딘가에 종료 요청이 나가 있다. 안전장치가 아니라 **피드백**이다 —
+   * 비행 중에는 composable이 다른 행의 `arm()`을 조용히 무시하므로, 눌러도 아무 일이
+   * 없는 버튼을 활성으로 두면 고장처럼 보인다.
+   */
+  busy: boolean
   /** 이 행에서 난 오류. 다른 행 것이면 null */
   error: string | null
 }>()
@@ -42,11 +49,11 @@ const reasonSummary = computed(() =>
   props.item.reasonCounts.map((r) => `${reasonLabel(r.reasonCode)} ${r.count}`).join(' · '),
 )
 
-// 진행 중은 레드(지금 벌어지는 일), 대기는 슬레이트(예정된 일) — AGENTS.md 규칙 1의 기능색 구분
+// 진행 중은 레드(지금 벌어지는 일), 대기는 슬레이트(예정된 일) — AGENTS.md 규칙 1의 기능색 구분.
+// `ENDED`는 없다 — 두 탭 모두 종료된 방을 배제하므로 그리는 자리가 없고, 그래도 오면 아래 폴백이 받는다.
 const STATUS_STYLES: Record<string, { label: string; class: string }> = {
   LIVE: { label: '진행 중', class: 'bg-terra text-on-dark' },
   WAITING: { label: '대기', class: 'bg-slate-tint text-slate-tint-text' },
-  ENDED: { label: '종료', class: 'bg-line text-dim' },
 }
 
 const status = computed(
@@ -100,7 +107,7 @@ function press() {
       <button
         type="button"
         class="bg-terra text-on-dark hover:bg-terra-d flex-none rounded-full px-3 py-1.5 text-[12px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-        :disabled="pending"
+        :disabled="pending || busy"
         :aria-label="`${item.title} ${buttonLabel}`"
         @click="press"
       >

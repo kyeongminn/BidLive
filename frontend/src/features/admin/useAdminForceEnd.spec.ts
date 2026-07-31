@@ -137,10 +137,12 @@ describe('useAdminForceEnd', () => {
     await action.confirm(1)
 
     expect(removed).toEqual([1])
-    expect(action.error.value).toContain('이미')
+    expect(action.error.value).toBe('이미 종료된 경매예요.')
   })
 
-  it('404도 행을 지운다', async () => {
+  it('404도 행을 지우되 **다른 문구**를 쓴다', async () => {
+    // 「이미 끝났다」와 「그런 경매가 없다」는 운영자의 다음 행동이 다르다 —
+    // 한 문구로 합치면 목록이 낡은 것을 이미 종료된 것으로 오인한다 (디자인 목업 「오류 처리」 표).
     forceEndMock.mockRejectedValue(apiError(404))
     const removed: number[] = []
     const { action } = setup((id) => removed.push(Number(id)))
@@ -149,6 +151,22 @@ describe('useAdminForceEnd', () => {
     await action.confirm(1)
 
     expect(removed).toEqual([1])
+    expect(action.error.value).toBe('경매를 찾을 수 없어요.')
+  })
+
+  it('맥락이 바뀌면 화면이 오류를 지울 수 있다', async () => {
+    // 안 지우면 `errorId`(=auctionId)가 남아 **다른 목록의 같은 id 행**에 잘못 붙는다.
+    forceEndMock.mockRejectedValue(apiError(500))
+    const { action } = setup()
+
+    action.arm(1, 'PROHIBITED_ITEM')
+    await action.confirm(1)
+    expect(action.errorId.value).toBe(1)
+
+    action.clearError()
+
+    expect(action.error.value).toBeNull()
+    expect(action.errorId.value).toBeNull()
   })
 
   it('그 밖의 실패는 행을 남기고 무장만 푼다', async () => {

@@ -10,8 +10,17 @@ import type { Id } from '@/shared/api/types'
 /** 무장이 열려 있는 시간. `useDealAction`·`useRoomDelete`와 같은 값으로 맞춘다 */
 const CONFIRM_TIMEOUT_MS = 5_000
 
-/** 이 상태면 그 방은 이미 끝났다 — 목록에 남겨두면 눌러도 계속 같은 오류다 */
-const GONE_STATUSES = [404, 409]
+/**
+ * 이 상태면 그 방은 목록에 남아 있을 이유가 없다 — 눌러도 계속 같은 오류다.
+ *
+ * **둘을 한 문구로 합치지 않는다.** 운영자에게 「이미 끝났다」(다른 운영자가 먼저 눌렀거나
+ * 정상 종료됐다)와 「그런 경매가 없다」(목록이 낡았거나 id가 틀렸다)는 다음 행동이 다르다.
+ * 디자인 목업 「오류 처리」 표가 정한 두 문구다.
+ */
+const GONE_MESSAGES: Record<number, string> = {
+  409: '이미 종료된 경매예요.',
+  404: '경매를 찾을 수 없어요.',
+}
 
 /**
  * @param remove 종료됐거나 이미 끝난 것으로 확인된 경매를 목록에서 빼는 콜백.
@@ -46,6 +55,18 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
   }
 
   /**
+   * 맥락이 바뀌면 화면이 부른다(탭·필터·페이지 전환).
+   *
+   * **오류를 남기면 다른 맥락의 다른 행에 잘못 붙는다** — `errorId`는 `auctionId`일 뿐이라,
+   * 실패한 방과 같은 id가 새 목록에도 있으면 아무 조작도 안 한 행에 「종료하지 못했어요」가 그려진다.
+   * 맥락 전환이 무장을 푸는 것과 같은 이유다.
+   */
+  function clearError() {
+    error.value = null
+    errorId.value = null
+  }
+
+  /**
    * 1단계. **다른 행이 무장돼 있으면 먼저 푼다** — 둘이 동시에 무장돼 있으면 각각 한 번씩
    * 눌러 둘 다 끝나고, 운영자는 2단계를 거쳤다고 느끼지 못한다.
    */
@@ -58,8 +79,7 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
     // (`useDealAction`·`useRoomDelete`도 같은 가드를 composable 안에 둔다)
     if (pendingId.value !== null) return
     disarm()
-    error.value = null
-    errorId.value = null
+    clearError()
     armedId.value = auctionId
     armedReason = reason
     timer = setTimeout(() => {
@@ -74,8 +94,7 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
     const reason = armedReason
     disarm()
     pendingId.value = auctionId
-    error.value = null
-    errorId.value = null
+    clearError()
     try {
       await forceEndAuction(auctionId, { reason })
       if (cancelled) return
@@ -83,8 +102,9 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
     } catch (caught) {
       if (cancelled) return
       const status = extractApiErrorStatus(caught)
-      if (status !== null && GONE_STATUSES.includes(status)) {
-        error.value = '이미 종료된 경매예요.'
+      const gone = status === null ? undefined : GONE_MESSAGES[status]
+      if (gone !== undefined) {
+        error.value = gone
         remove(auctionId)
         return
       }
@@ -100,5 +120,5 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
     clearTimer()
   })
 
-  return { armedId, pendingId, error, errorId, arm, disarm, confirm }
+  return { armedId, pendingId, error, errorId, arm, disarm, clearError, confirm }
 }
