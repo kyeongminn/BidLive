@@ -21,8 +21,12 @@ const props = defineProps<{
 }>()
 
 // `Id`를 쓴다 — `number`로 좁히면 `useAdminForceEnd`·`admin.ts`와 타입이 갈린다.
+//
+// **사유를 실어 보내지 않는다.** 서버로 나가는 `reason`은 `useAdminForceEnd`의 운영 고정값이다 —
+// 신고 사유는 `AUCTION_CANCELED`로 그 방 시청자 전원에게 브로드캐스트되기 때문이다(그쪽 주석).
+// 아래 `topReason()`은 이 화면 안에서만 쓰는 표시값이다.
 const emit = defineEmits<{
-  arm: [auctionId: Id, reason: string]
+  arm: [auctionId: Id]
   confirm: [auctionId: Id]
 }>()
 
@@ -41,8 +45,16 @@ const REASON_LABELS: Record<ReportReasonCode, string> = {
 /** 모르는 코드가 와도 칸이 비지 않게 코드를 그대로 보여준다 */
 const reasonLabel = (code: string) => REASON_LABELS[code as ReportReasonCode] ?? code
 
-/** 서버가 건수 내림차순으로 정렬해 보낸다 — 첫 항목이 최빈 사유다 */
+/**
+ * 서버가 건수 내림차순으로 정렬해 보낸다 — 첫 항목이 최빈 사유다.
+ * **운영자에게 보이는 표시 전용**이다. 종료 요청에는 실리지 않는다(위 emits 주석).
+ */
 const topReason = () => props.item.reasonCounts[0]?.reasonCode ?? 'OTHER'
+
+/** 신고가 없는 방(「전체 방」 탭)은 붙일 사유가 없다 — 2단계 안내에서 그 절을 뺀다 */
+const topReasonLabel = computed(() =>
+  props.item.reasonCounts.length > 0 ? reasonLabel(topReason()) : null,
+)
 
 /** 「전체 방」 탭은 신고 정보가 없어 빈 문자열이 되고, 그러면 이 줄 자체를 그리지 않는다 */
 const reasonSummary = computed(() =>
@@ -68,7 +80,7 @@ const buttonLabel = computed(() => {
 /** 1단계·2단계를 버튼 하나가 겸한다 — 무장 여부는 부모가 판정해 내려준다 */
 function press() {
   if (props.armed) emit('confirm', props.item.auctionId)
-  else emit('arm', props.item.auctionId, topReason())
+  else emit('arm', props.item.auctionId)
 }
 </script>
 
@@ -115,13 +127,18 @@ function press() {
       </button>
     </div>
 
-    <!-- 2단계 안내. 되돌릴 수 없는 동작이라 무엇이 일어나는지와 어떤 사유로 나가는지를 함께 둔다 -->
+    <!--
+      2단계 안내. 되돌릴 수 없는 동작이라 무엇이 일어나는지를 먼저 둔다.
+      「사유」는 이 방에 접수된 최빈 신고 사유이고 **운영자만 본다** — 종료 요청에는 실리지 않는다.
+    -->
     <p
       v-if="armed"
       class="bg-terra-tint text-terra-tint-text mt-2.5 rounded-xl px-3 py-2 text-[12px]"
       role="status"
     >
-      입찰·예측 전액 환급됩니다 · 사유: {{ reasonLabel(topReason()) }}
+      입찰·예측 전액 환급됩니다<template v-if="topReasonLabel">
+        · 사유: {{ topReasonLabel }}</template
+      >
     </p>
 
     <p v-if="error" class="text-red mt-2 text-[11.5px]" role="alert">{{ error }}</p>

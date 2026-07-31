@@ -11,14 +11,32 @@ import type { Id } from '@/shared/api/types'
 const CONFIRM_TIMEOUT_MS = 5_000
 
 /**
+ * 서버로 보내는 종료 사유. **운영 고정값이고, 신고 사유를 넣지 않는다.**
+ *
+ * 이 값은 `AuctionForceEndService` → `AUCTION_CANCELED` 이벤트를 타고
+ * `/topic/auctions/{auctionId}`로 나가고, 그 토픽은 **그 방에 있던 시청자 전원이 구독한다**
+ * (`features/live/socket/liveSocket.ts`). `PROHIBITED_ITEM`·`FALSE_LISTING` 같은 신고 사유를
+ * 실으면 판매자에 대한 혐의가 방 전체 브라우저에 도착한다 — 화면에 안 그려도 페이로드에는 있다.
+ * AGENTS.md 절대 규칙 6(시청자에게 새는 값을 만들지 않는다)이 걸리는 자리다.
+ *
+ * 운영자가 보는 「사유: 금지 품목」은 `ReportedAuctionRow`가 자기 `reasonCounts`로 로컬 계산한다 —
+ * 그건 이 화면 밖으로 나가지 않는다.
+ */
+const FORCE_END_REASON = 'ADMIN_FORCE_END'
+
+/**
  * 이 상태면 그 방은 목록에 남아 있을 이유가 없다 — 눌러도 계속 같은 오류다.
  *
- * **둘을 한 문구로 합치지 않는다.** 운영자에게 「이미 끝났다」(다른 운영자가 먼저 눌렀거나
- * 정상 종료됐다)와 「그런 경매가 없다」(목록이 낡았거나 id가 틀렸다)는 다음 행동이 다르다.
+ * **둘을 한 문구로 합치지 않는다.** 운영자에게 「이미 끝났거나 삭제됐다」와
+ * 「그런 경매가 없다」(목록이 낡았거나 id가 틀렸다)는 다음 행동이 다르다.
  * 디자인 목업 「오류 처리」 표가 정한 두 문구다.
+ *
+ * 409가 삭제까지 덮는 이유: BE가 `target.deleted() || !endable(status)`를 한 코드로 묶었다
+ * (운영자용이라 존재를 숨길 이유가 없어 404 대신 409, MR !246). 「이미 종료된」만 쓰면
+ * 삭제된 방을 눌렀을 때 문구가 사실과 어긋난다.
  */
 const GONE_MESSAGES: Record<number, string> = {
-  409: '이미 종료된 경매예요.',
+  409: '이미 종료됐거나 삭제된 경매예요.',
   404: '경매를 찾을 수 없어요.',
 }
 
@@ -35,8 +53,6 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
   /** 실패한 경매 — 목록에서 **그 줄 밑에** 오류를 붙이려면 어느 건인지 알아야 한다 */
   const errorId = ref<Id | null>(null)
 
-  /** 무장한 행의 사유. 확정 시 그대로 서버로 간다 */
-  let armedReason = ''
   let timer: ReturnType<typeof setTimeout> | null = null
   // 응답을 기다리는 동안 화면을 떠나면 뒤늦은 remove가 다음 화면을 건드린다
   let cancelled = false
@@ -51,7 +67,6 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
   function disarm() {
     clearTimer()
     armedId.value = null
-    armedReason = ''
   }
 
   /**
@@ -70,7 +85,7 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
    * 1단계. **다른 행이 무장돼 있으면 먼저 푼다** — 둘이 동시에 무장돼 있으면 각각 한 번씩
    * 눌러 둘 다 끝나고, 운영자는 2단계를 거쳤다고 느끼지 못한다.
    */
-  function arm(auctionId: Id, reason: string) {
+  function arm(auctionId: Id) {
     // 비행 중에는 무장 자체를 막는다. `confirm()`이 무장된 행에서만 통과하므로
     // 여기 한 줄이 「같은 행 재발신」과 「다른 행 동시 발신」을 둘 다 닫는다.
     //
@@ -81,7 +96,6 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
     disarm()
     clearError()
     armedId.value = auctionId
-    armedReason = reason
     timer = setTimeout(() => {
       if (armedId.value === auctionId) disarm()
     }, CONFIRM_TIMEOUT_MS)
@@ -91,12 +105,11 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
   async function confirm(auctionId: Id) {
     if (armedId.value !== auctionId) return
 
-    const reason = armedReason
     disarm()
     pendingId.value = auctionId
     clearError()
     try {
-      await forceEndAuction(auctionId, { reason })
+      await forceEndAuction(auctionId, { reason: FORCE_END_REASON })
       if (cancelled) return
       remove(auctionId)
     } catch (caught) {

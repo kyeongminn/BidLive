@@ -122,9 +122,24 @@ describe('AdminView', () => {
     roomsMock.mockResolvedValue(roomPage([]))
   })
 
+  it('신고 사유가 보이는 행에서도 서버로는 고정값만 나간다', async () => {
+    // 행은 `reasonCounts`로 「사유: 금지 품목」을 그리지만 그건 운영자 화면 안에서 끝난다.
+    // 요청의 `reason`은 `AUCTION_CANCELED`로 그 방 시청자 전원에게 브로드캐스트되므로
+    // 판매자 혐의(`PROHIBITED_ITEM`)가 실리면 안 된다.
+    forceEndMock.mockResolvedValue({} as Awaited<ReturnType<typeof forceEndAuction>>)
+    const wrapper = await mountAdmin()
+
+    await forceEndButtons(wrapper)[0].trigger('click')
+    expect(wrapper.text()).toContain('사유: 금지 품목')
+    await forceEndButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(forceEndMock).toHaveBeenCalledWith(1, { reason: 'ADMIN_FORCE_END' })
+  })
+
   it('행이 사라지는 409 오류를 목록 바깥에 그린다', async () => {
     // 409는 그 행을 목록에서 지우므로 `errorId`가 null이다. 행 밑에만 그리면
-    // 「이미 종료된 경매예요」가 **영영 렌더되지 않는다**.
+    // 「이미 종료됐거나 삭제된 경매예요」가 **영영 렌더되지 않는다**.
     forceEndMock.mockRejectedValue(apiError(409))
     const wrapper = await mountAdmin()
 
@@ -132,7 +147,7 @@ describe('AdminView', () => {
     await forceEndButtons(wrapper)[0].trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('이미 종료된 경매예요')
+    expect(wrapper.text()).toContain('이미 종료됐거나 삭제된 경매예요')
     expect(wrapper.text()).not.toContain('빈티지 카메라')
   })
 

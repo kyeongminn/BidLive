@@ -4,8 +4,9 @@
 // **라우터 가드가 없다.** 서버가 403을 주므로 화면이 그걸 그린다 — 가드를 두면 role 판정이
 // 서버와 라우터 두 곳에 생기고, 둘이 어긋나면 조용히 갈린다.
 //
-// 보내는 `reason`은 그 방의 **최빈 신고 사유**이고 운영자가 고르지 않는다. 서버는 받지만
-// 저장하지 않으므로(`admin.ts`의 `adminNote` 주석) **감사 기록이 아니다** — 화면도 그렇게 말하지 않는다.
+// 보내는 `reason`은 운영 고정값이고 운영자가 고르지 않는다 — 신고 사유를 실으면
+// `AUCTION_CANCELED`로 그 방 시청자 전원에게 브로드캐스트된다(`useAdminForceEnd`의 근거 주석).
+// 서버는 받지만 저장하지 않으므로(`admin.ts`의 `adminNote` 주석) **감사 기록도 아니다**.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAdminReports, type ReportedAuctionItem } from '@/shared/api/admin'

@@ -71,7 +71,7 @@ describe('useAdminForceEnd', () => {
   it('첫 클릭은 무장만 하고 서버를 부르지 않는다', () => {
     const { action } = setup()
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
 
     expect(action.armedId.value).toBe(1)
     expect(forceEndMock).not.toHaveBeenCalled()
@@ -81,10 +81,25 @@ describe('useAdminForceEnd', () => {
     forceEndMock.mockResolvedValue(ok())
     const { action } = setup()
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     await action.confirm(1)
 
-    expect(forceEndMock).toHaveBeenCalledWith(1, { reason: 'PROHIBITED_ITEM' })
+    expect(forceEndMock).toHaveBeenCalledWith(1, { reason: 'ADMIN_FORCE_END' })
+  })
+
+  it('서버로 나가는 사유는 운영 고정값이다 — 신고 사유가 실리지 않는다', async () => {
+    // 이 값은 `AUCTION_CANCELED`로 `/topic/auctions/{id}`에 실려 **그 방 시청자 전원**에게 간다.
+    // `PROHIBITED_ITEM` 같은 신고 사유가 들어가면 판매자 혐의가 시청자 브라우저에 도착한다.
+    forceEndMock.mockResolvedValue(ok())
+    const { action } = setup()
+
+    action.arm(1)
+    await action.confirm(1)
+
+    const [, request] = forceEndMock.mock.calls[0]!
+    expect(request.reason).toBe('ADMIN_FORCE_END')
+    // 신고 사유 코드가 어떤 경로로도 섞이지 않는지 값 전체로 확인한다
+    expect(JSON.stringify(request)).not.toMatch(/PROHIBITED_ITEM|FALSE_LISTING|INAPPROPRIATE/)
   })
 
   it('무장되지 않은 행은 confirm으로도 종료되지 않는다', async () => {
@@ -100,8 +115,8 @@ describe('useAdminForceEnd', () => {
     // 운영자는 2단계를 거쳤다고 느끼지 못한다 (useDealAction I-382와 같은 사고).
     const { action } = setup()
 
-    action.arm(1, 'PROHIBITED_ITEM')
-    action.arm(2, 'FALSE_LISTING')
+    action.arm(1)
+    action.arm(2)
 
     expect(action.armedId.value).toBe(2)
   })
@@ -109,7 +124,7 @@ describe('useAdminForceEnd', () => {
   it('5초가 지나면 무장이 자동으로 풀린다', () => {
     const { action } = setup()
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     vi.advanceTimersByTime(5_000)
 
     expect(action.armedId.value).toBeNull()
@@ -120,24 +135,26 @@ describe('useAdminForceEnd', () => {
     const removed: number[] = []
     const { action } = setup((id) => removed.push(Number(id)))
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     await action.confirm(1)
 
     expect(removed).toEqual([1])
     expect(action.armedId.value).toBeNull()
   })
 
-  it('409면 이미 끝난 방이라 행을 지운다', async () => {
-    // 다른 운영자가 먼저 눌렀거나 정상 종료됐다. 목록에 남겨두면 계속 눌러도 계속 409다.
+  it('409면 이미 끝났거나 삭제된 방이라 행을 지운다', async () => {
+    // 다른 운영자가 먼저 눌렀거나, 정상 종료됐거나, 방이 삭제됐다 —
+    // BE가 `deleted() || !endable(status)`를 한 코드로 묶어 셋이 다 409로 온다(MR !246).
+    // 목록에 남겨두면 계속 눌러도 계속 409다.
     forceEndMock.mockRejectedValue(apiError(409))
     const removed: number[] = []
     const { action } = setup((id) => removed.push(Number(id)))
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     await action.confirm(1)
 
     expect(removed).toEqual([1])
-    expect(action.error.value).toBe('이미 종료된 경매예요.')
+    expect(action.error.value).toBe('이미 종료됐거나 삭제된 경매예요.')
   })
 
   it('404도 행을 지우되 **다른 문구**를 쓴다', async () => {
@@ -147,7 +164,7 @@ describe('useAdminForceEnd', () => {
     const removed: number[] = []
     const { action } = setup((id) => removed.push(Number(id)))
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     await action.confirm(1)
 
     expect(removed).toEqual([1])
@@ -159,7 +176,7 @@ describe('useAdminForceEnd', () => {
     forceEndMock.mockRejectedValue(apiError(500))
     const { action } = setup()
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     await action.confirm(1)
     expect(action.errorId.value).toBe(1)
 
@@ -174,7 +191,7 @@ describe('useAdminForceEnd', () => {
     const removed: number[] = []
     const { action } = setup((id) => removed.push(Number(id)))
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     await action.confirm(1)
 
     expect(removed).toEqual([])
@@ -189,13 +206,13 @@ describe('useAdminForceEnd', () => {
     const settle = deferForceEnd()
     const { action } = setup()
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     const inFlight = action.confirm(1)
     expect(action.pendingId.value).toBe(1)
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     expect(action.armedId.value).toBeNull()
-    action.arm(2, 'FALSE_LISTING')
+    action.arm(2)
     expect(action.armedId.value).toBeNull()
 
     settle()
@@ -209,7 +226,7 @@ describe('useAdminForceEnd', () => {
     const removed: number[] = []
     const { action, wrapper } = setup((id) => removed.push(Number(id)))
 
-    action.arm(1, 'PROHIBITED_ITEM')
+    action.arm(1)
     const inFlight = action.confirm(1)
     wrapper.unmount()
     settle()
