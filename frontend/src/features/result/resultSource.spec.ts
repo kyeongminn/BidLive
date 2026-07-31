@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// `loadAuctionResult`의 **목 단락**을 잠근다 (S15P11A704-518).
+// `loadAuctionResult`·`loadPredictionResults`의 **목 단락**을 잠근다 (S15P11A704-518·520).
 //
-// `shared/api/results.ts`의 목 분기를 걷어낼 수 있었던 근거가 바로 이 단락이다 — 목 모드에서
-// 여기가 fixture를 먼저 돌려주므로 그 아래 API 함수까지 내려가지 않는다. 그래서 이 분기를
-// 지우면 **목 모드가 조용히 실 서버를 때리고** 역할 4분기·유찰 3분기 데모가 통째로 사라진다.
-// 폴백이 없는 자리라 실패가 눈에 안 띈다(PRED-02는 `predictions.ts`에 목이 하나 더 있어 덜하다).
+// `shared/api/results.ts`·`predictions.ts`의 목 분기를 걷어낼 수 있었던 근거가 바로 이 단락이다 —
+// 목 모드에서 여기가 fixture를 먼저 돌려주므로 그 아래 API 함수까지 내려가지 않는다. 그래서 이
+// 분기를 지우면 **목 모드가 조용히 실 서버를 때리고** 역할 4분기·유찰 3분기 데모가 통째로 사라진다.
+// 둘 다 아래에 폴백이 없는 자리라 실패가 눈에 안 띈다.
 
 vi.mock('@/shared/api/mock', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/api/mock')>()),
@@ -18,12 +18,19 @@ vi.mock('@/shared/api/results', async (importOriginal) => ({
   getAuctionResult: vi.fn(),
 }))
 
+vi.mock('@/shared/api/predictions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/api/predictions')>()),
+  getPredictionResults: vi.fn(),
+}))
+
 import { isMockApi } from '@/shared/api/mock'
 import { getAuctionResult } from '@/shared/api/results'
-import { loadAuctionResult } from './resultSource'
+import { getPredictionResults } from '@/shared/api/predictions'
+import { loadAuctionResult, loadPredictionResults } from './resultSource'
 
 const isMockApiMock = vi.mocked(isMockApi)
 const getAuctionResultMock = vi.mocked(getAuctionResult)
+const getPredictionResultsMock = vi.mocked(getPredictionResults)
 
 describe('loadAuctionResult', () => {
   beforeEach(() => {
@@ -52,6 +59,33 @@ describe('loadAuctionResult', () => {
     const result = await loadAuctionResult(1)
 
     expect(getAuctionResultMock).toHaveBeenCalledWith(1)
+    expect(result).toBe(fromServer)
+  })
+})
+
+describe('loadPredictionResults', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('목 모드에서는 fixture를 돌려주고 API를 부르지 않는다', async () => {
+    isMockApiMock.mockReturnValue(true)
+
+    const result = await loadPredictionResults(1)
+
+    expect(getPredictionResultsMock).not.toHaveBeenCalled()
+    // 인원 3/8/12/27은 디자인 원본 `result` 화면의 요약 줄과 맞춘 값이다
+    expect(result.bands.map((band) => band.participantCount)).toEqual([3, 8, 12, 27])
+  })
+
+  it('실 모드에서는 fixture를 건너뛰고 getPredictionResults로 내려간다', async () => {
+    isMockApiMock.mockReturnValue(false)
+    const fromServer = { auctionId: 1, settlementStatus: 'COMPLETED', bands: [] }
+    getPredictionResultsMock.mockResolvedValue(fromServer)
+
+    const result = await loadPredictionResults(1)
+
+    expect(getPredictionResultsMock).toHaveBeenCalledWith(1)
     expect(result).toBe(fromServer)
   })
 })
