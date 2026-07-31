@@ -272,7 +272,8 @@ export interface AuctionRoomDestinations {
 export interface JoinAuctionRoomResponse {
   /**
    * 입장 판정 후 응답을 만든 **서버** 시각 (명세 2026-07-29 개정으로 추가).
-   * 대기방 카운트다운의 기준이다 — 소켓 `TIME_SYNC`가 오기 전까지 유일한 서버 시각 출처다.
+   * 대기방 카운트다운의 기준이다 — 소켓 `TIME_SYNC`가 오기 전 가장 정확한 서버 시각 출처다
+   * (없으면 목록·상세에서 받아둔 `room.serverOffset`이 대신 선다, S15P11A704-265).
    */
   serverTime?: IsoDateTime
   auctionId: Id

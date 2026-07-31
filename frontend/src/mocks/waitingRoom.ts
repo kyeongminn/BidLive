@@ -189,9 +189,10 @@ export function subscribeMockWaitingRoom(
  * 목 대기방 서버 시계 시드 (S15P11A704-448).
  *
  * 대기방 카운트다운(`시작까지`)은 `useCountdown`이 `serverOffset` 없이는 계산하지 않는다 —
- * 규칙 5(서버 기준 없이 남은 시간을 지어내지 않는다)를 지키는 정상 동작이다. 그런데 실 모드에서 그 값을
+ * 규칙 5(서버 기준 없이 남은 시간을 지어내지 않는다)를 지키는 정상 동작이다. 그런데 `serverOffset`을
  * 세우는 것은 `TIME_SYNC` 하나뿐이고(handlers: 「serverOffset은 TIME_SYNC가 소유한다」), **목 대기방은
  * 소켓이 없어 그 이벤트가 오지 않는다.** 그래서 오프셋이 영구히 null이고 칩이 빈 값으로 남았다.
+ * (실 모드는 join 응답의 `serverTime`과 `clockOffset`의 REST 폴백이 이 자리를 메운다, S15P11A704-265.)
  *
  * 목에서는 서버 시각이 곧 로컬 시각이므로 오프셋 0이 **지어낸 값이 아니라 사실**이다
  * (목 라이브 피드도 같은 근거로 `TIME_SYNC`에 offset ≈ 0을 싣는다).

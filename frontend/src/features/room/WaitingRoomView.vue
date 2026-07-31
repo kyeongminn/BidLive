@@ -235,8 +235,9 @@ async function enter() {
   join.value = joined
 
   // 대기방 카운트다운의 서버 시각 기준 (명세 2026-07-29 개정으로 join이 `serverTime`을 준다).
-  // **실 모드에서 소켓 TIME_SYNC가 오기 전까지 유일한 출처**다 — 없으면 첫 렌더의 '시작까지'가
-  // `--:--`로 뜬다. TIME_SYNC가 도착하면 더 최신 값으로 덮인다.
+  // 실 모드에서 소켓 TIME_SYNC가 오기 전 **가장 정확한** 출처다 — TIME_SYNC가 도착하면 더 최신
+  // 값으로 덮인다. join이 이 필드를 빼고 오면(선택 필드다) 목록에서 받아둔 `room.serverOffset`이
+  // `live.clockOffset`의 폴백으로 서고, 그것마저 없을 때만 '시작까지'가 `--:--`다(S15P11A704-265).
   // (목 모드는 아래 `seedMockServerClock`이 0으로 채운다 — 목엔 TIME_SYNC가 아예 없다.)
   const joinOffset = offsetFrom(joined.serverTime)
   if (joinOffset !== null) live.$patch({ serverOffset: joinOffset })

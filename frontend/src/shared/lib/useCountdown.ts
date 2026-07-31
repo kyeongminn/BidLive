@@ -32,8 +32,9 @@ function unsubscribeTicker() {
 
 export interface UseCountdownOptions {
   /**
-   * 서버-클라이언트 시각 보정값 (ms). 라이브 화면은 live 스토어의 serverOffset을 넘긴다.
-   * null이면 TIME_SYNC 수신 전이라 서버 기준이 없으므로 남은 시간을 계산하지 않는다(규칙 5 — 클라 시계 단독 금지).
+   * 서버-클라이언트 시각 보정값 (ms). 라이브·대기방·콘솔은 live 스토어의 `clockOffset`
+   * (TIME_SYNC 우선, 없으면 REST의 serverTime)을, 목록·홈은 `room.serverOffset`을 넘긴다.
+   * null이면 서버 기준이 하나도 없다는 뜻이라 남은 시간을 계산하지 않는다(규칙 5 — 클라 시계 단독 금지).
    */
   serverOffset?: MaybeRefOrGetter<number | null>
   /** 마감 임박으로 볼 남은 시간 임계값 (ms). 기본 60초 */
@@ -59,7 +60,7 @@ export function useCountdown(
     const end = toValue(endsAt)
     if (end === null || end === undefined) return null
     const offset = toValue(serverOffset)
-    if (offset === null) return null // TIME_SYNC 미수신 — 서버 기준 없이 남은 시간을 지어내지 않는다(규칙 5)
+    if (offset === null) return null // 서버 시각 출처 없음 — 기준 없이 남은 시간을 지어내지 않는다(규칙 5)
     return Math.max(0, end - (sharedNow.value + offset))
   })
 
