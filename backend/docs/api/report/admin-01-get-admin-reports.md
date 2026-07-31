@@ -60,6 +60,8 @@
 - `reasonCounts`는 건수 내림차순, **동수면 `reasonCode` 사전순**으로 고정한다. 순서가 흔들리면
   화면의 「금지 품목 5 · 허위 3」이 새로고침마다 뒤바뀐다
 - `sellerNickname`은 서버가 마스킹해 보낸다 (`SellerNicknameMask`)
+- `thumbnailUrl`은 **null일 수 있다.** 이미지가 없거나 전부 `BLOCKED`인 상품이면 그대로 `null`이
+  나간다 — 프론트가 대체 이미지를 그려야 한다
 - `report.status`는 **읽지도 쓰지도 않는다.** 접수 시 항상 `RECEIVED`라 필터로서 의미가 없다
 
 ## 오류 응답
@@ -68,6 +70,7 @@
 | --- | --- | --- |
 | 400 | `INVALID_CURSOR` | 커서 형식이 깨졌다 |
 | 400 | `INVALID_SIZE` | `size`가 숫자가 아니다 |
+| 400 | `INVALID_INCLUDE_ENDED` | `includeEnded`가 `true`·`false`가 아니다 |
 | 401 | — | 비로그인 (Security가 낸다) |
 | 403 | — | `ADMIN`이 아니다 (Security가 낸다) |
 
@@ -76,5 +79,10 @@
 **`ADMIN` 계정은 `ADMIN_MEMBER_IDS` 환경변수로 만든다.** 카카오 OAuth가 유일한 로그인 경로라
 시드로 계정을 만들 수 없다 — 이미 가입한 회원을 승격하는 것만 가능하다.
 
-절차: 카카오로 로그인 → 본인 `member_id` 확인 → `ADMIN_MEMBER_IDS=42`를 env에 → 재기동.
-`AdminMemberRoleInitializer`가 부팅 시 1회 올린다. 멱등이다.
+절차: 카카오로 로그인 → 본인 `member_id` 확인 → `ADMIN_MEMBER_IDS=42`를 env에 → 재기동 →
+**재로그인(또는 토큰 갱신)**. `AdminMemberRoleInitializer`가 부팅 시 1회 올린다. 멱등이다.
+
+⚠️ **마지막 단계를 빠뜨리면 DB는 `ADMIN`인데 화면은 계속 403이다.** 권한 판정은 JWT의 `role`
+클레임에서 나오고(`JwtAuthenticationFilter`), 승격 전에 발급된 액세스 토큰에는 `USER`가 박혀 있다.
+재로그인하거나 `POST /api/v1/auth/refresh`로 갱신해야 DB의 `Member`로 토큰이 다시 발급된다
+(`AccessTokenRefreshService`).
