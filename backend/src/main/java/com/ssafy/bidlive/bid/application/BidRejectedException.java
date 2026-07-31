@@ -12,6 +12,14 @@ public class BidRejectedException extends RuntimeException {
 		this.failureCode = failureCode;
 	}
 
+	public BidRejectedException(
+		BidFailureCode failureCode,
+		Throwable cause
+	) {
+		super(failureCode.name(), cause);
+		this.failureCode = failureCode;
+	}
+
 	public BidFailureCode getFailureCode() {
 		return failureCode;
 	}

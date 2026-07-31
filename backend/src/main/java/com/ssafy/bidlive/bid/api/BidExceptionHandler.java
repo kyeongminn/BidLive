@@ -46,6 +46,7 @@ public class BidExceptionHandler {
 				BID_BELOW_RESERVE_PRICE,
 				BID_NOT_HIGHER_THAN_PREVIOUS,
 				PREDICTION_ALREADY_JOINED,
+				IDEMPOTENCY_KEY_REUSED,
 				DUPLICATE_REQUEST -> HttpStatus.CONFLICT;
 		};
 	}
@@ -60,6 +61,7 @@ public class BidExceptionHandler {
 			case SELLER_CANNOT_BID -> "판매자는 자신의 경매에 입찰할 수 없습니다.";
 			case PREDICTION_ALREADY_JOINED -> "예측에 참여한 경매에는 입찰할 수 없습니다.";
 			case INSUFFICIENT_AVAILABLE_BALANCE -> "사용 가능한 거래 포인트가 부족합니다.";
+			case IDEMPOTENCY_KEY_REUSED -> "Idempotency-Key가 다른 입찰 요청에 사용되었습니다.";
 			case DUPLICATE_REQUEST -> "이미 처리된 입찰 요청입니다.";
 		};
 	}
