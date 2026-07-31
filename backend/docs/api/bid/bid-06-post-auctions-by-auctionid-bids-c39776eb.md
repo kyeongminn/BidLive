@@ -13,7 +13,7 @@
 | Method | `POST` |
 | Path / Destination | `/api/v1/auctions/{auctionId}/bids` |
 | 상태 | 확정 |
-| 구현 | 부분 구현 — REST, PostgreSQL 입찰 이력, TRADE 포인트 원장 (`BID_ACCEPTED` 발행은 후속) |
+| 구현 | ✅ **구현됨** — `BidController`, `BidCommandService`, `BidAcceptedWebSocketPublisher` (`2026-07-31` 확인) |
 | 인증 | 필요 |
 | 공개 범위 | User |
 | 담당자 | 김택림 |
@@ -155,8 +155,10 @@ Controller 인증 사용자 확인
 - Redis 승인 후 같은 PostgreSQL 트랜잭션에서 `BIDDER` 참여자와 모든 상향 입찰 이력을 저장하고,
   `TradePointOperationService`로 추가 홀드 금액만 TRADE 지갑과 불변 원장에 반영한다.
 - PostgreSQL advisory lock으로 Idempotency-Key와 경매·회원별 입찰 순서를 직렬화한다.
-- `BID_ACCEPTED` WebSocket 발행, 충전·출금·환불·정산에 따른 DB와 Redis 동기화, Redis Stream 기반
-  재처리와 비동기 영속화는 후속 범위다.
+- 신규 입찰 트랜잭션이 커밋되면 `BID_ACCEPTED`를 경매방 토픽에 발행한다. 동일 Idempotency-Key의
+  멱등 재요청과 실패하거나 롤백된 입찰에는 발행하지 않는다.
+- 충전·출금·환불·정산에 따른 DB와 Redis 동기화, Redis Stream 기반 재처리와 비동기 영속화는
+  후속 범위다.
 
 ## 공개 원칙
 REST 응답에는 본인의 입찰 금액과 홀드 정보만 포함한다. 다른 입찰자의 금액, 최고가, 2등가 및 순위는 반환하지 않는다.
