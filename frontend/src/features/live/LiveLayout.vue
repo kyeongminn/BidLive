@@ -29,10 +29,11 @@ const emit = defineEmits<{
   back: []
 }>()
 
-// BID-05 서버 권위 타이머 — live 스토어 endsAt + serverOffset 기준 표시 전용 (임박 기준 60초)
+// BID-05 서버 권위 타이머 — live 스토어 endsAt + clockOffset 기준 표시 전용 (임박 기준 60초).
+// clockOffset은 TIME_SYNC 우선, 도착 전에는 LiveView가 받아둔 방 상세의 serverTime이다(S15P11A704-265).
 const live = useLiveStore()
 const { display, urgent } = useCountdown(() => live.endsAt, {
-  serverOffset: () => live.serverOffset,
+  serverOffset: () => live.clockOffset,
 })
 </script>
 

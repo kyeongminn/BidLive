@@ -294,7 +294,7 @@ export function dispatchModeration(store: LiveStore, event: RawEvent): void {
 
 /**
  * 서버 권위 스냅샷으로 스토어를 복원한다. 재접속 시 버퍼 재생 절차의 마지막 단계이며,
- * serverOffset은 TIME_SYNC가 소유하므로 여기서 건드리지 않는다(스냅샷엔 serverTime이 없다).
+ * serverOffset은 여기서 건드리지 않는다 — 스냅샷엔 serverTime이 아예 없어 세울 근거가 없다.
  */
 export function applySnapshot(store: LiveStore, snapshot: RealtimeState): void {
   store.stateVersion = snapshot.stateVersion

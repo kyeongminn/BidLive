@@ -500,6 +500,26 @@ describe('useRoomStore serverOffset', () => {
 
     expect(store.serverOffset).not.toBeNull()
   })
+
+  // 목록의 `serverTime`도 상세와 같은 선택 필드다(배포 시점이 엇갈리면 빠진다). 예전에는 목록만
+  // 무조건 대입이라 그런 응답 하나가 이미 갖고 있던 오프셋을 지웠다 — 화면 전체가 `--:--`가 된다.
+  // 상세 쪽 같은 이름의 테스트와 규칙이 갈리지 않게 `noteServerTime` 한 곳으로 모았다(S15P11A704-265).
+  it('목록에 serverTime이 없어도 기존 오프셋을 지우지 않는다', async () => {
+    const store = useRoomStore()
+    await store.loadRooms({ status: 'LIVE' })
+    const before = store.serverOffset
+    expect(before).not.toBeNull()
+
+    vi.spyOn(roomsApi, 'getAuctionRooms').mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      hasNext: false,
+    })
+
+    await store.loadRooms({ status: 'ENDED' })
+
+    expect(store.serverOffset).toBe(before)
+  })
 })
 
 // 딥링크 진입(라이브·결과·유찰)은 목록을 거치지 않아 `serverOffset`이 비어 있었다.
