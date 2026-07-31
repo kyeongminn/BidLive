@@ -20,10 +20,11 @@ import com.ssafy.bidlive.wallet.application.WalletQueryResult;
 import com.ssafy.bidlive.wallet.application.WalletQueryService;
 import com.ssafy.bidlive.wallet.domain.PointLedgerReferenceType;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Redis 승인 입찰을 PostgreSQL 이력과 TRADE 지갑 원장에 함께 반영한다. */
+/** Redis 승인 입찰을 DB·지갑에 반영하고 공개 집계값 이벤트를 발행한다. */
 @Service
 public class BidCommandService {
 
@@ -33,6 +34,7 @@ public class BidCommandService {
 	private final BidPersistence persistence;
 	private final TradePointOperationService tradePointOperationService;
 	private final WalletQueryService walletQueryService;
+	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
@@ -40,13 +42,15 @@ public class BidCommandService {
 		BidProcessor bidProcessor,
 		BidPersistence persistence,
 		TradePointOperationService tradePointOperationService,
-		WalletQueryService walletQueryService
+		WalletQueryService walletQueryService,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this(
 			bidProcessor,
 			persistence,
 			tradePointOperationService,
 			walletQueryService,
+			eventPublisher,
 			Clock.systemDefaultZone()
 		);
 	}
@@ -56,12 +60,14 @@ public class BidCommandService {
 		BidPersistence persistence,
 		TradePointOperationService tradePointOperationService,
 		WalletQueryService walletQueryService,
+		ApplicationEventPublisher eventPublisher,
 		Clock clock
 	) {
 		this.bidProcessor = bidProcessor;
 		this.persistence = persistence;
 		this.tradePointOperationService = tradePointOperationService;
 		this.walletQueryService = walletQueryService;
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 	}
 
@@ -115,6 +121,11 @@ public class BidCommandService {
 			stored,
 			processingResult.additionalHoldAmount()
 		);
+		eventPublisher.publishEvent(new BidAcceptedEvent(
+			auctionId,
+			processingResult.bidCount(),
+			processingResult.participantCount()
+		));
 
 		return new BidResult(
 			auctionId,
