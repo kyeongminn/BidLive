@@ -35,8 +35,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** BID-06 승인 입찰의 DB 저장, 멱등 처리와 TRADE 차액 홀드를 검증한다. */
+/** BID-06 승인 입찰의 저장·홀드와 공개 집계 이벤트 발행을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class BidCommandServiceTest {
 
@@ -57,6 +58,9 @@ class BidCommandServiceTest {
 	@Mock
 	private WalletQueryService walletQueryService;
 
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
+
 	private BidCommandService service;
 
 	@BeforeEach
@@ -70,6 +74,7 @@ class BidCommandServiceTest {
 			persistence,
 			tradePointOperationService,
 			walletQueryService,
+			eventPublisher,
 			clock
 		);
 	}
@@ -112,6 +117,12 @@ class BidCommandServiceTest {
 			IDEMPOTENCY_KEY.toString(),
 			REQUESTED_AT
 		));
+		ArgumentCaptor<BidAcceptedEvent> eventCaptor =
+			ArgumentCaptor.forClass(BidAcceptedEvent.class);
+		verify(eventPublisher).publishEvent(eventCaptor.capture());
+		assertThat(eventCaptor.getValue()).isEqualTo(
+			new BidAcceptedEvent(100L, 13L, 9L)
+		);
 	}
 
 	@Test
