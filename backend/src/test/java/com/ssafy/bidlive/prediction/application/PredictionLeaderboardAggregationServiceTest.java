@@ -15,6 +15,7 @@ import java.time.ZoneId;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 /** 일일 집계 서비스가 서울 날짜 경계와 계산 시각을 Port에 전달하는지 검증한다. */
 class PredictionLeaderboardAggregationServiceTest {
@@ -23,6 +24,8 @@ class PredictionLeaderboardAggregationServiceTest {
 
 	private final PredictionLeaderboardAggregationPersistence persistence =
 		mock(PredictionLeaderboardAggregationPersistence.class);
+	private final ApplicationEventPublisher eventPublisher =
+		mock(ApplicationEventPublisher.class);
 
 	@Test
 	void aggregatesOneSeoulCalendarDay() {
@@ -33,6 +36,7 @@ class PredictionLeaderboardAggregationServiceTest {
 		PredictionLeaderboardAggregationService service =
 			new PredictionLeaderboardAggregationService(
 				persistence,
+				eventPublisher,
 				clock
 			);
 		LocalDate rankingDate = LocalDate.of(2026, 7, 18);
@@ -62,6 +66,12 @@ class PredictionLeaderboardAggregationServiceTest {
 			OffsetDateTime.parse("2026-07-19T00:00:00+09:00"),
 			calculatedAt
 		);
+		verify(eventPublisher).publishEvent(
+			new PredictionLeaderboardAggregatedEvent(
+				rankingDate,
+				calculatedAt
+			)
+		);
 	}
 
 	@Test
@@ -69,6 +79,7 @@ class PredictionLeaderboardAggregationServiceTest {
 		PredictionLeaderboardAggregationService service =
 			new PredictionLeaderboardAggregationService(
 				persistence,
+				eventPublisher,
 				Clock.system(SEOUL_ZONE)
 			);
 
@@ -76,5 +87,6 @@ class PredictionLeaderboardAggregationServiceTest {
 			.isInstanceOf(IllegalArgumentException.class)
 			.hasMessage("rankingDate must not be null");
 		verifyNoInteractions(persistence);
+		verifyNoInteractions(eventPublisher);
 	}
 }
