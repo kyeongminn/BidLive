@@ -59,6 +59,7 @@ Authorization: Bearer {accessToken}
     "productId": 501,
     "title": "키크론 Q1 Pro",
     "description": "상품 설명",
+    "categoryCode": "ELECTRONICS",
     "imageUrl": "https://cdn.example.com/products/501.png"
   },
   "seller": {
@@ -76,6 +77,7 @@ Authorization: Bearer {accessToken}
 | `serverTime` | DateTime | 응답 생성 시점의 서버 시각. UTC 오프셋을 포함한 ISO 8601 문자열 |
 | `isSeller` | Boolean | 현재 인증 회원이 이 경매방의 판매자인지 여부. 비로그인 또는 다른 회원은 `false` |
 | `notificationCount` | Integer / null | 중복 제거된 활성 알림 신청자 수. 판매자 또는 관리자에게만 반환하고 그 외에는 `null` |
+| `product.categoryCode` | String | 상품 카테고리의 표준 코드. ROOM-02 목록의 `categoryCode`와 같은 값 |
 | `seller.rating` | Double / null | 판매자 평점. 평점 산정 데이터가 제공되기 전까지 `null` |
 
 ## 검증 규칙
@@ -91,6 +93,10 @@ Authorization: Bearer {accessToken}
 - `viewerCount`는 경매 공개 STOMP 토픽을 구독 중인 세션 수를 반환한다.
 - Redis에서 접속자 수를 읽을 수 없으면 상세 조회 자체를 실패시키지 않고
   `viewerCount=0`으로 반환한다.
+- `product.categoryCode`는 ROOM-02 목록과 같은 `product_category.code` 값을 반환한다. 방 수정
+  화면이 딥링크·새로고침으로 열려도 현재 카테고리를 채울 수 있어야 하므로 목록 경유 여부와
+  무관하게 항상 포함한다. 카테고리 ID·이름 매핑은 `GET /api/v1/auctions/categories`를 사용하고
+  상세 응답에 `category` 객체를 중복해서 반환하지 않는다.
 - `WAITING`, `LIVE` 상태는 `canEnter=true`, `ENDED`는 `canEnter=false`다.
 - 진행 중에도 개별 입찰 금액·순위·입찰자 식별 정보는 반환하지 않는다.
 - `serverTime`은 상세 조회 처리가 완료된 뒤 응답을 생성하는 시점의 서버 시각이다.
@@ -112,7 +118,7 @@ Authorization: Bearer {accessToken}
 ```text
 auctionId 검증
 → 선택적 Access Token 검증 및 현재 memberId 확인
-→ AuctionRoom과 Product 조회
+→ AuctionRoom과 Product·카테고리 조회
 → 판매자 공개 정보 조회
 → isSeller와 notificationCount 계산
 → Redis 활성 접속 세션 수 조회

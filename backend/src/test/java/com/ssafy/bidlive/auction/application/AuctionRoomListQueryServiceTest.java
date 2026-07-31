@@ -187,6 +187,7 @@ class AuctionRoomListQueryServiceTest {
 			sellerNickname,
 			50_000L,
 			7L,
+			5L,
 			15L,
 			null,
 			Instant.parse("2026-07-21T11:15:00Z"),

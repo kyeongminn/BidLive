@@ -36,17 +36,22 @@ P1, AUCTION_ENDED 후 결과 이벤트 전까지
 - **진행 이벤트**: `SETTLEMENT_PROGRESS`
 - **종료 이벤트**: `AUCTION_SETTLED` 또는 `AUCTION_NO_SALE`
 ## 시작 메시지
+`AUCTION_ENDED`의 정본 계약은 [이벤트 명세](../auction/events/auction-ended.md)이며 `data`는
+`status`와 `endedAt`만 갖는다. `auctionId`는 Destination에 있으므로 본문에서 제외하고,
+`totalBidCount`는 `SETTLEMENT_PROGRESS`가 매 진행 메시지에 담으므로 여기서 중복해 보내지 않는다.
+
 ```json
 {
   "type": "AUCTION_ENDED",
   "data": {
-    "auctionId": 100,
     "status": "SETTLING",
-    "totalBidCount": 13
+    "endedAt": "2026-07-20T21:30:00+09:00"
   }
 }
 ```
 ## 진행 메시지
+독립 이벤트 계약은 [SETTLEMENT_PROGRESS 이벤트 명세](./events/settlement-progress.md)를 따른다.
+
 ```json
 {
   "type": "SETTLEMENT_PROGRESS",
@@ -72,7 +77,7 @@ P1, AUCTION_ENDED 후 결과 이벤트 전까지
 ```
 ## 장애 처리
 - 집계 실패 시 성공 결과를 임의로 공개하지 않는다.
-- 재시도 중에도 상태는 `SETTLEMENT_PROGRESS`으로 유지한다.
+- 재시도 중에도 경매 상태는 `SETTLING`으로 유지하고 `SETTLEMENT_PROGRESS`만 다시 발행한다.
 - 중복 실행은 BID-07의 멱등 정산 키로 차단한다.
 
 ## 출처

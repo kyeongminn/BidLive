@@ -30,6 +30,7 @@ public class JpaAuctionRoomDetailQueryAdapter
 			p.product_id,
 			p.title,
 			p.description,
+			pc.code,
 			(
 				SELECT image.image_url
 				FROM product_image image
@@ -48,6 +49,7 @@ public class JpaAuctionRoomDetailQueryAdapter
 			)
 		FROM auction_room ar
 		JOIN product p ON p.product_id = ar.product_id
+		JOIN product_category pc ON pc.category_id = p.category_id
 		JOIN member seller ON seller.member_id = p.seller_member_id
 		WHERE ar.auction_room_id = :auctionId
 		""";
@@ -86,7 +88,8 @@ public class JpaAuctionRoomDetailQueryAdapter
 			(String) row[12],
 			(String) row[13],
 			(String) row[14],
-			Math.toIntExact(((Number) row[15]).longValue())
+			(String) row[15],
+			Math.toIntExact(((Number) row[16]).longValue())
 		);
 	}
 

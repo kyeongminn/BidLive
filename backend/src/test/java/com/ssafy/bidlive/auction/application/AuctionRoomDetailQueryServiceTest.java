@@ -170,6 +170,7 @@ class AuctionRoomDetailQueryServiceTest {
 			501L,
 			"키크론 Q1 Pro",
 			"상품 설명",
+			"ELECTRONICS",
 			"https://cdn.example.com/products/501.png",
 			moderationStatus,
 			"판매왕",

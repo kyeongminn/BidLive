@@ -301,6 +301,16 @@ export const useLiveStore = defineStore('live', {
     /** 배타 잠금(규칙 7) 복원 근거 — WS-03 스냅샷 myParticipationType. 첫 액션 시 확정, 이후 불변 */
     myParticipationType: 'NONE' as ParticipationType,
 
+    // ── 내 예측 (PRED-01) — 재접속 복원 전용 (S15P11A704-388) ──
+    //
+    // 필드명을 스냅샷 와이어명 그대로 둔 이유: 이 둘은 여기서 소비되지 않고
+    // `prediction.restoreSubmitted(...)`로 그대로 넘어가는 통과값이다. 이름을 줄이면
+    // (myBid처럼) 스냅샷→스토어→prediction 경로에 매핑표가 하나 생긴다.
+    // 제출 직후의 값은 prediction 스토어(myPrediction·myStake)가 소유하고, 여기 두 값은
+    // **스냅샷이 유일한 갱신 주체**다 — 제출 시 여기를 patch하지 않는다.
+    myPredictedPrice: null as number | null,
+    myStakeAmount: null as number | null,
+
     // ── Vibe (BID-04) ──
     vibeFeed: [] as string[], // "누군가 베팅 중...🔥". 상한 유지는 핸들러(202)가 한다 — 실소켓이면 무한 증가 주의
 

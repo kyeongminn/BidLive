@@ -309,6 +309,10 @@ export function applySnapshot(store: LiveStore, snapshot: RealtimeState): void {
   store.participantCount = snapshot.bidParticipantCount
   store.viewerCount = snapshot.viewerCount
   store.myBid = snapshot.myBidAmount
+  // 내 예측 금액·스테이크 복원 — 이게 없으면 잠금만 살아나고 "얼마에 걸었는지"가 빈칸으로 남는다
+  // (S15P11A704-388). 예측 미참여면 서버가 null을 주므로 입찰자·미참여자는 영향받지 않는다.
+  store.myPredictedPrice = snapshot.myPredictedPrice
+  store.myStakeAmount = snapshot.myStakeAmount
   // 배타 잠금(규칙 7) 복원 근거 — S15P11A704-201에서 store.myParticipationType으로 이관됨
   store.myParticipationType = snapshot.myParticipationType
   // 스냅샷·소켓·스토어 모두 messageId가 ULID 문자열이라 변환 없이 그대로 복원한다(S15P11A704-416, 구 Number() 제거)

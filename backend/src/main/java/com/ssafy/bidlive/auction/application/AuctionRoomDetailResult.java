@@ -25,6 +25,7 @@ public record AuctionRoomDetailResult(
 		long productId,
 		String title,
 		String description,
+		String categoryCode,
 		String imageUrl
 	) {
 	}

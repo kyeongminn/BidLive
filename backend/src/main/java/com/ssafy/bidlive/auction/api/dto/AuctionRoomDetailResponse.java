@@ -51,10 +51,15 @@ public record AuctionRoomDetailResponse(
 			: instant.atZone(KOREA_ZONE).toOffsetDateTime();
 	}
 
+	/**
+	 * `categoryCode`는 ROOM-02 목록과 같은 `product_category.code` 값이다. 방 수정 폼이
+	 * 딥링크·새로고침으로 열려도 현재 카테고리를 채울 수 있게 상세 응답에 포함한다.
+	 */
 	public record ProductResponse(
 		long productId,
 		String title,
 		String description,
+		String categoryCode,
 		String imageUrl
 	) {
 
@@ -65,6 +70,7 @@ public record AuctionRoomDetailResponse(
 				product.productId(),
 				product.title(),
 				product.description(),
+				product.categoryCode(),
 				product.imageUrl()
 			);
 		}

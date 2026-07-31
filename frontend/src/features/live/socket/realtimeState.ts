@@ -4,6 +4,7 @@
 // 스냅샷에서 복원하는 값(applySnapshot, handlers.ts):
 //   - `myParticipationType` → 입찰↔예측 배타 잠금 복원 (S15P11A704-62, docs/03 §4-1)
 //   - `myBidAmount`         → 내 입찰가 복원 (본인 값만, 미입찰이면 null)
+//   - `myPredictedPrice` / `myStakeAmount` → 내 예측 금액·스테이크 복원 (S15P11A704-388)
 //   - `bidCount` / `bidParticipantCount` → 비크리에서 공개 가능한 집계값
 //   - `pinnedNotice`·`amIMuted`·`endAt`·`stateVersion` 등 나머지 라이브 상태
 //
@@ -37,6 +38,13 @@ export interface RealtimeState {
   viewerCount: number
   /** **본인** 최종 입찰가. 미입찰이면 null (비크리 — 타인 값은 오지 않는다) */
   myBidAmount: number | null
+  /**
+   * **본인** 예측 금액. 예측 미참여면 null.
+   * 재접속 시 "얼마에 걸었는지"를 복원하는 값이다 — 없으면 잠금만 복원되고 금액이 빈칸으로 남는다.
+   */
+  myPredictedPrice: number | null
+  /** **본인** 예측 스테이크. 예측 미참여면 null */
+  myStakeAmount: number | null
   /** 배타 잠금 복원 근거값 */
   myParticipationType: ParticipationType
   pinnedNotice: PinnedNotice | null

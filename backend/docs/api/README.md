@@ -5,7 +5,7 @@
 
 - 동기화 기준일: 2026-07-27
 - API·내부·WS 계약: 81개
-- 별도 WebSocket 이벤트 계약: 11개
+- 별도 WebSocket 이벤트 계약: 12개
 
 ## 사용 원칙
 
@@ -101,7 +101,7 @@
 
 ### `bid`
 
-- [도메인 명세 목록](./bid/README.md) — API·내부 계약 6개, WebSocket 이벤트 1개
+- [도메인 명세 목록](./bid/README.md) — API·내부 계약 6개, WebSocket 이벤트 2개
 
 ### `chat`
 

@@ -15,6 +15,7 @@ public record AuctionRoomRow(
 	String sellerNickname,
 	long reservePrice,
 	long bidCount,
+	long bidParticipantCount,
 	long predictionParticipantCount,
 	Instant scheduledAt,
 	Instant endAt,

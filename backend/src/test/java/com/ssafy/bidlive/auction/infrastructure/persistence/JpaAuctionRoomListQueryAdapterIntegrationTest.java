@@ -173,6 +173,21 @@ class JpaAuctionRoomListQueryAdapterIntegrationTest {
 		assertThat(withActivity.predictionParticipantCount()).isEqualTo(1L);
 		assertThat(withoutActivity.bidCount()).isZero();
 		assertThat(withoutActivity.predictionParticipantCount()).isZero();
+		assertThat(withoutActivity.bidParticipantCount()).isZero();
+	}
+
+	/** 같은 회원이 두 번 입찰한 방에서 건수는 2, 참여 인원은 1이어야 두 축이 구분된다. */
+	@Test
+	void countsRepeatedBidsFromSameMemberAsSingleParticipant() {
+		AuctionRoomRow withActivity = adapter.findRooms(criteria(AuctionStatus.LIVE, null, 8))
+			.rows()
+			.stream()
+			.filter(row -> row.auctionId() == 9001L)
+			.findFirst()
+			.orElseThrow();
+
+		assertThat(withActivity.bidCount()).isEqualTo(2L);
+		assertThat(withActivity.bidParticipantCount()).isEqualTo(1L);
 	}
 
 	@Test

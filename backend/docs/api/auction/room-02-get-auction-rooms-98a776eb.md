@@ -36,7 +36,7 @@
 
 ## 개요
 
-진행 중·예정·종료 상태와 카테고리·검색어 조건으로 경매방 목록을 조회한다. 각 방 카드에 카테고리 코드, 공개 하한가, 누적 입찰 건수, 예측 베팅 참여 인원과 종료 결과를 포함하며 커서 기반 페이징을 사용한다.
+진행 중·예정·종료 상태와 카테고리·검색어 조건으로 경매방 목록을 조회한다. 각 방 카드에 카테고리 코드, 공개 하한가, 누적 입찰 건수, 입찰 참여 인원, 예측 베팅 참여 인원과 종료 결과를 포함하며 커서 기반 페이징을 사용한다.
 
 프론트의 진행 중·대기 탭에 표시할 방 개수를 위해 `LIVE`, `WAITING` 상태별 전체 개수를 함께 반환한다. 상태별 개수에는 요청의 `categoryId`와 `keyword` 조건을 적용하지만 `status`, `cursor`, `size`는 적용하지 않는다.
 
@@ -84,6 +84,7 @@ GET /api/v1/auction-rooms?status=LIVE&size=20
       "sellerNickname": "서연***",
       "reservePrice": 50000,
       "bidCount": 7,
+      "bidParticipantCount": 5,
       "predictionParticipantCount": 15,
       "scheduledAt": "2026-07-21T20:00:00+09:00",
       "endAt": "2026-07-21T20:15:00+09:00",
@@ -108,6 +109,9 @@ GET /api/v1/auction-rooms?status=LIVE&size=20
 | --- | --- | --- |
 | `serverTime` | DateTime | 응답 생성 시점의 서버 시각. UTC 오프셋을 포함한 ISO 8601 문자열 |
 | `categoryCode` | String | 프론트 카테고리 배지에 사용하는 표준 카테고리 코드 |
+| `bidCount` | Long | 누적 입찰 **건수**. 같은 회원의 다중·상향 입찰을 모두 센다 |
+| `bidParticipantCount` | Long | 입찰한 고유 **회원 수**. 다중·상향 입찰은 한 명으로 집계한다. WS-03의 동일 필드와 같은 정의다 |
+| `predictionParticipantCount` | Long | 예측 베팅 참여 인원 |
 | `soldPrice` | Long / null | 낙찰된 종료 경매의 최종 낙찰가. 진행 중·대기·유찰 경매는 `null` |
 | `endedAt` | DateTime / null | 경매가 실제 종료된 시각. 종료 전에는 `null` |
 | `counts` | Object | 현재 카테고리·검색어 조건에 해당하는 상태별 방 개수 |
@@ -124,6 +128,8 @@ GET /api/v1/auction-rooms?status=LIVE&size=20
 - 비로그인 사용자도 공개 경매방 목록을 조회할 수 있다.
 - 진행 중에도 입찰 금액, 최고가, 2등가와 입찰자 정보는 반환하지 않는다.
 - `categoryCode`는 서버의 표준 카테고리 enum 문자열을 반환한다.
+- 카드의 「참여 N명」은 `bidParticipantCount`로 그린다. `bidCount`는 건수이고 `predictionParticipantCount`는 예측 참여 인원이므로 이 자리에 대신 쓰지 않는다.
+- `bidParticipantCount`는 진행 중에도 공개한다. 인원 집계이며 개별 입찰 금액·순위·신원을 드러내지 않는다.
 - 카테고리 ID·코드·이름은 `GET /api/v1/auctions/categories` 응답으로 매핑하며,
   목록 항목에 별도 `category` 객체를 중복해서 반환하지 않는다.
 - `soldPrice`는 `status=ENDED`이면서 낙찰된 경매에만 값을 반환하고, 유찰 또는 종료 전에는 `null`이다.
@@ -169,7 +175,7 @@ GET /api/v1/auction-rooms?status=LIVE&size=20
 → cursor 디코딩
 → status·categoryId·keyword 조건으로 경매방 size+1건 조회
 → categoryId·keyword 조건만 적용하여 LIVE·WAITING 전체 개수 집계
-→ Redis 또는 집계 저장소에서 입찰 건수·예측 참여 인원·시청자 수 결합
+→ Redis 또는 집계 저장소에서 입찰 건수·입찰 참여 인원·예측 참여 인원·시청자 수 결합
 → nextCursor와 hasNext 계산
 → 응답 생성 시점의 serverTime 계산
 → serverTime, items, counts를 포함한 공개 목록 정보 반환
@@ -177,7 +183,7 @@ GET /api/v1/auction-rooms?status=LIVE&size=20
 
 ## 공개 원칙
 
-경매 진행 중에는 공개 하한가, 누적 입찰 건수, 예측 베팅 참여 인원, 시청자 수와 같은 집계 정보만 공개할 수 있다. 개별 입찰 금액, 최고가, 2등가, 예측 금액과 참여자 식별 정보는 종료 전까지 공개하지 않는다.
+경매 진행 중에는 공개 하한가, 누적 입찰 건수, 입찰 참여 인원, 예측 베팅 참여 인원, 시청자 수와 같은 집계 정보만 공개할 수 있다. 개별 입찰 금액, 최고가, 2등가, 예측 금액과 참여자 식별 정보는 종료 전까지 공개하지 않는다.
 
 ## 구현 메모 (2026-07-30, S15P11A704-457)
 
@@ -197,6 +203,8 @@ GET /api/v1/auction-rooms?status=LIVE&size=20
 - **`viewerCount`는 아직 항상 `0`이다.** 접속자 수는 STOMP 세션 기반 실시간 값이라 DB에 없고,
   ROOM-07 입장이 Redis에 접속을 등록하기 전까지는 결합할 소스가 없다.
 - `auction_room.status`에는 DB CHECK 제약이 없어 조회 시 `WAITING`·`LIVE`·`ENDED`만 받는다.
+- `bidParticipantCount`는 `COUNT(DISTINCT auction_participant.member_id)`다. `auction_participant`가 `(auction_room_id, member_id)` 유일 제약을 가지므로 이 값이 곧 참여 인원이며,
+  같은 회원이 여러 번 입찰해도 1로 집계된다. `bidCount`(행 수)와 축이 달라 하나로 합치지 않는다.
 
 ## 출처
 
