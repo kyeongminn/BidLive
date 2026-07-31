@@ -20,3 +20,4 @@ deploy-prod:
   script:
     - cd /home/ubuntu/S15P11A704
     - ./deploy.sh master
+ 
