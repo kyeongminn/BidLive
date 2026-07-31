@@ -45,13 +45,19 @@ public class AdminMemberRoleInitializer implements ApplicationRunner {
 		this.configuredIds = configuredIds;
 	}
 
+	/**
+	 * ⚠️ `@Transactional`은 <b>반드시 여기</b>에 있어야 한다. 스프링이 호출하는 진입점이 `run()`이라
+	 * 트랜잭션 인터셉터도 이 메서드에만 걸린다 — `promote()`에만 달면 `this.promote()` 자기 호출이
+	 * 프록시를 건너뛰어 트랜잭션이 없고, 공유 `EntityManager`의 `executeUpdate()`가
+	 * `TransactionRequiredException`으로 부팅을 통째로 깬다.
+	 */
 	@Override
+	@Transactional
 	public void run(ApplicationArguments args) {
 		promote();
 	}
 
 	/** 값이 비었거나 쓸 수 있는 id가 없으면 아무것도 하지 않는다. 재실행에 안전하다. */
-	@Transactional
 	public void promote() {
 		List<Long> memberIds = parse(configuredIds);
 		if (memberIds.isEmpty()) {
