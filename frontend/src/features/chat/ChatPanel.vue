@@ -111,7 +111,7 @@ const loginPromptId = `${useId()}-chat-login`
 function promptLogin(): void {
   if (!needsLogin.value) return
   loginPromptShown.value = true
-  srAnnouncement.value = '채팅을 보내려면 로그인이 필요해요'
+  announce('채팅을 보내려면 로그인이 필요해요')
 }
 
 // 빈 목록 문구 (S15P11A704-428) — 잠긴 방에서 "먼저 인사를 건네보세요"를 권하면 바로 아래 입력창이
@@ -138,6 +138,30 @@ const emptyText = computed(() =>
 const srAnnouncement = ref('')
 
 /**
+ * 통지 리전에 문구를 쓴다 (S15P11A704-516).
+ *
+ * 라이브 리전은 **텍스트가 바뀔 때만** 낭독된다. 같은 문구를 두 번 쓰면 값이 같아서 Vue가 DOM을 갱신조차
+ * 하지 않고, 그러면 리더에게 알릴 변경이 없어 **두 번째가 통째로 유실된다.** 같은 사람이 같은 말을 두 번
+ * 하거나(「ㅋㅋㅋ」) 「이전 메시지를 불러왔어요」를 연달아 겪는 경로가 그것이다.
+ *
+ * 그래서 보이지 않는 토글 문자(U+200B, zero-width space)를 번갈아 붙여 값이 항상 바뀌게 한다.
+ * 422는 이 우회를 「실측 없이 넣으면 잡음만 는다」며 보류했는데, 447에서 **리더 종류와 무관한 확정**으로
+ * 판정됐다(Vue가 DOM을 안 건드리는 것이라 낭독 엔진 문제가 아니다). 그래서 넣을 근거가 생겼다.
+ *
+ * 공백이 아니라 U+200B인 이유: 리더·브라우저가 텍스트를 비교할 때 공백은 정규화로 접힐 수 있어
+ * 「바뀌지 않았다」로 판정될 여지가 남는다. U+200B는 공백이 아니어서 접히지 않고, 화면·낭독 어디에도
+ * 나타나지 않는다.
+ *
+ * 리전이 하나라 **같은 tick에 두 통지가 겹치면 먼저 것은 여전히 유실된다** — 그건 큐가 필요해
+ * 516에서 별개로 판단한다. 이 함수는 「같은 문구」 경로만 막는다.
+ */
+let announceToggle = false
+function announce(text: string): void {
+  announceToggle = !announceToggle
+  srAnnouncement.value = announceToggle ? `${text}\u200B` : text
+}
+
+/**
  * 실시간 연결 상태 안내 (S15P11A704-425).
  *
  * 스토어에 connectionStatus가 있었는데 템플릿 어디에도 렌더되지 않아, 소켓이 끊겨 채팅·입찰 건수·타이머
@@ -160,7 +184,7 @@ const connectionNote = computed(() => {
 // 시각 요소는 v-if로 나타나므로 통지는 상주 리전이 맡는다(S15P11A704-422). 값이 사라질 때(연결 복구)는
 // 리전을 비우지 않는다 — 직전 안내를 지우려고 빈 문자열을 넣으면 리더가 그것도 변경으로 읽을 수 있다.
 watch(connectionNote, (note) => {
-  if (note) srAnnouncement.value = note
+  if (note) announce(note)
 })
 
 // 과거 조회 진행·완료 통지(S15P11A704-422). 새 메시지 통지가 꼬리 추가만 대상이라 prepend는 조용한데,
@@ -168,11 +192,9 @@ watch(connectionNote, (note) => {
 watch(
   () => live.chatLoadingOlder,
   (loading, before) => {
-    if (loading) srAnnouncement.value = '이전 메시지 불러오는 중'
+    if (loading) announce('이전 메시지 불러오는 중')
     else if (before)
-      srAnnouncement.value = live.chatHasMore
-        ? '이전 메시지를 불러왔어요'
-        : '이전 메시지를 모두 불러왔어요'
+      announce(live.chatHasMore ? '이전 메시지를 불러왔어요' : '이전 메시지를 모두 불러왔어요')
   },
 )
 
@@ -180,7 +202,7 @@ watch(
 // 실패는 재시도·닫기 조치가 필요한 상태라 통지 가치가 있고, 인라인 표식은 시각 사용자용으로 남는다.
 const failedCount = computed(() => messages.value.filter((m) => m.failed === true).length)
 watch(failedCount, (now, before) => {
-  if (now > before) srAnnouncement.value = '보낸 메시지가 전송되지 않았어요. 다시 시도할 수 있어요.'
+  if (now > before) announce('보낸 메시지가 전송되지 않았어요. 다시 시도할 수 있어요.')
 })
 
 const draft = ref('')
@@ -348,7 +370,7 @@ function announceAppended(count: number, rows: ChatMessage[]): void {
   if (!last) return
   const who = last.nickname ?? '탈퇴한 사용자'
   const body = `${who}: ${last.text}`
-  srAnnouncement.value = count === 1 ? body : `새 메시지 ${count}개. 마지막 ${body}`
+  announce(count === 1 ? body : `새 메시지 ${count}개. 마지막 ${body}`)
 }
 
 // 상단 근처에 닿으면 이전 메시지를 불러온다(과거 조회, S15P11A704-379). 중복은 store가 loadingOlder로 막는다.
