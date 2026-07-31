@@ -279,7 +279,18 @@ export const useLiveStore = defineStore('live', {
     // 소켓 SETTLED/NO_SALE 이벤트는 winner·finalPrice·secondHighestBidAmount·resultType을 실어오지만
     // (socket/types.ts) 스토어엔 보관하지 않는다 — 결과 화면(FE1)이 종료 후 REST 결과 조회
     // (DEAL-06 GET /auction-rooms/{id}/result)로 가져가 표시하고, 스토어는 상태 전이만 추적한다.
-    endsAt: null as number | null, // 서버 권위 마감 시각 (epoch ms, BID-05)
+    /**
+     * 서버 권위 마감 시각 (epoch ms, BID-05).
+     *
+     * 쓰는 곳은 다섯이다. `socket/handlers.ts`의 넷 — `handleTimeSync`(BID-05),
+     * `handleAuctionStarted`(ROOM-05), `handleAuctionExtended`(+5분, BID-03), `applySnapshot`(WS-03) —
+     * 과 **콘솔의 방송 시작 응답**(`ConsoleView.startNow`, ROOM-05가 `startedAt + durationMinutes`를
+     * 계산해 준다). 마지막 하나가 소켓 밖이라 「소켓이 세운다」로 적으면 안 된다 (S15P11A704-523).
+     *
+     * ⚠️ 화면이 카운트다운에 넘길 값은 이게 아니라 **`deadlineAt` 게터**다 —
+     * 셋 다 없는 구간을 목록 응답의 `endAt`으로 메운다.
+     */
+    endsAt: null as number | null,
     /**
      * 서버-클라이언트 시각 보정값 (ms). null이면 아직 서버 시각을 못 받았다는 뜻이고,
      * 그때 남은 시간을 계산하면 Date.now() 단독이 되어 규칙 5 위반이라 표시를 비운다('--:--').
@@ -340,7 +351,7 @@ export const useLiveStore = defineStore('live', {
     clockOffset: (state): number | null => state.serverOffset ?? useRoomStore().serverOffset,
     /**
      * 카운트다운이 쓸 마감 시각 (BID-05, S15P11A704-523). `clockOffset`과 같은 모양이다 —
-     * 소켓이 준 `endsAt`이 우선이고, 아직 없으면 목록에서 받아둔 `endAt`으로 대신한다.
+     * 이 방에서 얻은 `endsAt`(위 다섯 경로)이 우선이고, 아직 없으면 목록에서 받아둔 `endAt`으로 대신한다.
      *
      * 이게 없으면 `clockOffset`만 채워도 소용이 없다: `useCountdown`은 마감 시각이 없으면
      * 오프셋과 무관하게 `--:--`를 낸다. 265에서 오프셋만 메웠을 때 라이브 칩이 그대로였던 이유다.

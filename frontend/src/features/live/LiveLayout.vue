@@ -29,9 +29,10 @@ const emit = defineEmits<{
   back: []
 }>()
 
-// BID-05 서버 권위 타이머 — 표시 전용 (임박 기준 60초). 둘 다 소켓 값이 우선이고,
-// TIME_SYNC 전에는 REST에서 받아둔 값이 선다 — 마감 시각은 목록의 endAt(S15P11A704-523),
+// BID-05 서버 권위 타이머 — 표시 전용 (임박 기준 60초). 둘 다 이 방에서 얻은 값이 우선이고,
+// 아직 없으면 REST에서 받아둔 값이 선다 — 마감 시각은 목록의 endAt(S15P11A704-523),
 // 오프셋은 목록·상세의 serverTime(S15P11A704-265). 둘 중 하나만 채워도 칩은 `--:--`다.
+// (「이 방에서 얻은 값」의 출처는 소켓만이 아니다 — 쓰기 경로는 stores/live.ts의 두 필드 주석에 있다.)
 const live = useLiveStore()
 const { display, urgent } = useCountdown(() => live.deadlineAt, {
   serverOffset: () => live.clockOffset,
