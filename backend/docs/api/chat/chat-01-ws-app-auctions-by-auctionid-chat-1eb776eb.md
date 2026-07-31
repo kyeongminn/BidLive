@@ -13,10 +13,11 @@
 | Method | `WS` |
 | Path / Destination | `/app/auctions/{auctionId}/chat` |
 | 상태 | 확정 |
-| 인증 | 불필요 |
+| 인증 | 필수 (`SecurityPrincipal`) |
 | 공개 범위 | 미지정 |
 | 담당자 | 김경민 |
 | 우선순위 | High |
+| 구현 | ✅ `StompChatSendController` |
 | 연결 구분 | 미지정 |
 | 의존 대상 | 미지정 |
 | 마지막 수정 | 2026-07-27 02:08:12Z |
