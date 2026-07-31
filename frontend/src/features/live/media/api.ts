@@ -13,7 +13,7 @@
 // 이 모듈의 범위는 **토큰 발급·세션 종료까지**다. 실제 OpenVidu SDK 연결·스트림 바인딩(#video 슬롯)은
 // 후속(시청자 수신 뷰·송출 프리뷰) 티켓이 이 토큰을 받아 수행한다.
 
-import { ApiError } from '@/shared/api/errors'
+import { API_ERROR_CODE, ApiError } from '@/shared/api/errors'
 import { http } from '@/shared/api/http'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import type { IsoDateTime } from '@/shared/api/types'
@@ -69,11 +69,17 @@ const liveBasePath = (roomId: number): string => `/rooms/${roomId}/live`
  * 옛 모양(최상위 `token`)을 받으면 **조용히 통과시키지 않고 던진다.** 이 버그가 실서버에서만
  * 터졌던 이유가 정확히 그것이다 — 타입만 `{ token }`으로 붙어 있어 컴파일은 통과하고
  * `session.connect(undefined)`에서야 죽었다. 여기서 막으면 「영상 연결에 실패했어요」로 표면화된다.
+ *
+ * ⚠️ `payload?.data?.token`의 옵셔널 체이닝은 **타입상 불필요해 보여도 지우지 않는다** —
+ * 서버가 `data: null`을 주면 타입은 거짓말이 되고 런타임만 남는다. 스펙이 그 모양을 잠갔다.
  */
 function unwrapToken(payload: LiveTokenEnvelope): LiveMediaToken {
   const token = payload?.data?.token
   if (typeof token !== 'string' || token.length === 0) {
-    throw new ApiError('영상 토큰 응답에 data.token이 없어요', { details: payload })
+    throw new ApiError('영상 토큰 응답에 data.token이 없어요', {
+      code: API_ERROR_CODE.MEDIA_TOKEN_SHAPE_UNEXPECTED,
+      details: payload,
+    })
   }
   return { token }
 }

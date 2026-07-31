@@ -22,6 +22,12 @@ export const API_ERROR_CODE = {
   UNKNOWN: 'UNKNOWN',
   /** 401 이후 refresh까지 실패해 세션이 끊어졌다 */
   AUTH_REFRESH_FAILED: 'AUTH_REFRESH_FAILED',
+  /**
+   * 미디어 토큰 응답이 약속된 `{ type, data }` 봉투가 아니다 (S15P11A704-521).
+   * **서버 계약이 바뀌었다는 뜻**이라 네트워크 실패·401과 구분해 둔다 — 섞이면 로그에서
+   * 「연결이 안 된다」로만 보이고, 실제로 봐야 할 것은 응답 모양이다.
+   */
+  MEDIA_TOKEN_SHAPE_UNEXPECTED: 'MEDIA_TOKEN_SHAPE_UNEXPECTED',
 
   // ── 인증·회원 (MEM-01·MEM-02) ──
   UNAUTHORIZED: 'UNAUTHORIZED',

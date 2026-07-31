@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '@/shared/api/http'
-import { isApiError } from '@/shared/api/errors'
+import { API_ERROR_CODE, hasErrorCode } from '@/shared/api/errors'
 import { issuePublisherToken, issueSubscriberToken, type LiveTokenEnvelope } from './api'
 
 // LIVE-01 미디어 토큰 봉투를 잠근다 (S15P11A704-521).
@@ -15,6 +15,13 @@ vi.mock('@/shared/api/mock', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/api/mock')>()),
   isMockApi: () => false,
 }))
+
+/**
+ * 봉투 불일치는 전용 코드로 던진다 — 네트워크 실패·401과 섞이면 로그에서 「연결이 안 된다」로만
+ * 보이고 정작 봐야 할 응답 모양이 묻힌다 (!245 리뷰 1).
+ */
+const isShapeError = (error: unknown): boolean =>
+  hasErrorCode(error, API_ERROR_CODE.MEDIA_TOKEN_SHAPE_UNEXPECTED)
 
 function envelope(role: 'PUBLISHER' | 'SUBSCRIBER', token: string): { data: LiveTokenEnvelope } {
   return {
@@ -63,12 +70,22 @@ describe('미디어 토큰 발급', () => {
     // 봉투 이전의 FE 가정. 조용히 { token: undefined }를 돌려주면 실서버에서만 죽는다.
     vi.spyOn(http, 'post').mockResolvedValue({ data: { token: 'legacy-token' } })
 
-    await expect(issueSubscriberToken(7)).rejects.toSatisfy(isApiError)
+    await expect(issueSubscriberToken(7)).rejects.toSatisfy(isShapeError)
+  })
+
+  it('봉투는 왔는데 data가 없는 모양도 던진다 — 그래서 payload?.data?.token의 ?.를 지우면 안 된다', async () => {
+    // 타입상으로는 올 수 없는 모양이라 옵셔널 체이닝이 불필요해 보인다.
+    // 서버가 data: null을 주면 타입이 거짓말이 되고 런타임만 남으므로 여기서 잠근다.
+    vi.spyOn(http, 'post').mockResolvedValue({
+      data: { type: 'LIVE_SUBSCRIBER_TOKEN_ISSUED', data: null },
+    })
+
+    await expect(issueSubscriberToken(7)).rejects.toSatisfy(isShapeError)
   })
 
   it('data.token이 빈 문자열이어도 던진다 — 빈 토큰으로는 세션에 붙지 못한다', async () => {
     vi.spyOn(http, 'post').mockResolvedValue(envelope('SUBSCRIBER', ''))
 
-    await expect(issueSubscriberToken(7)).rejects.toSatisfy(isApiError)
+    await expect(issueSubscriberToken(7)).rejects.toSatisfy(isShapeError)
   })
 })
