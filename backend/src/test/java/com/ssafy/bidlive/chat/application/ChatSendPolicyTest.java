@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
+import com.ssafy.bidlive.member.domain.MemberStatus;
 import org.junit.jupiter.api.Test;
 
 /** CHAT-01 입력·경매 상태·뮤트·슬로우 모드 거부 정책을 검증한다. */
@@ -142,6 +143,17 @@ class ChatSendPolicyTest {
 	}
 
 	@Test
+	void allowsActiveMemberAndRejectsUnavailableMemberStatuses() {
+		assertThatCode(() ->
+			policy.validateMemberStatus(MemberStatus.ACTIVE)
+		).doesNotThrowAnyException();
+
+		assertMemberMuted(MemberStatus.SUSPENDED);
+		assertMemberMuted(MemberStatus.WITHDRAWN);
+		assertMemberMuted(null);
+	}
+
+	@Test
 	void rejectsActiveMuteAndAllowsExpiredMute() {
 		ChatSendException exception = catchThrowableOfType(
 			() -> policy.validateMutedUntil(
@@ -197,5 +209,14 @@ class ChatSendPolicyTest {
 		);
 		assertThat(exception.errorCode())
 			.isEqualTo(ChatSendErrorCode.AUCTION_CHAT_CLOSED);
+	}
+
+	private void assertMemberMuted(MemberStatus status) {
+		ChatSendException exception = catchThrowableOfType(
+			() -> policy.validateMemberStatus(status),
+			ChatSendException.class
+		);
+		assertThat(exception.errorCode())
+			.isEqualTo(ChatSendErrorCode.CHAT_MUTED);
 	}
 }
