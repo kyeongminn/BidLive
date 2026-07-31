@@ -39,10 +39,10 @@ SEND /app/auctions/{auctionId}/chat
 }
 ```
 - `clientMessageId`: 클라이언트가 생성한 UUID 또는 ULID, 재시도에도 같은 값 사용
-- `content`: 공백 제외 1자 이상, 최대 길이는 설정값
+- `content`: 앞뒤 공백 제거 후 1자 이상, Unicode 코드 포인트 기준 최대 250자
 - `isQuestion`: 기본 `false`; `true`이면 CHAT-06 계약 추가 적용
 ## 처리 규칙
-1. Principal, 경매 소속과 `WAITING|OPEN` 상태 검증
+1. Principal, 경매 소속과 `WAITING|LIVE` 상태 검증
 2. `(memberId, clientMessageId)` 기존 처리 결과 확인
 3. 신규 요청만 mute·CHAT-04 슬로우 모드 검사
 4. CHAT-03 마스킹 적용
