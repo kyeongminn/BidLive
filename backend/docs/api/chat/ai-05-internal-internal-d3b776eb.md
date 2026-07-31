@@ -47,7 +47,7 @@ messageId 멱등 판정; timeout·지수 백오프·최대 3회·DLQ 정책
 - LLM 최종 실패 시 CHAT-03 결과만 유지하고 채팅을 삭제하지 않음
 ## 결과 처리
 - 위반: 사용자에게 `MODERATION_WARNING`
-- 누적 기준 초과: Redis `chat:mute:{auctionId}:{memberId}` TTL 설정 후 `CHAT_MUTED`
+- 누적 기준 초과: Redis `bidlive:chat:{auctionId}:mute:{memberId}` TTL 설정 후 `CHAT_MUTED`
 - 질문 중복·비질문: `PENDING→FILTERED`, 호스트에게 `QUESTION_REMOVED(reason=FILTERED)`
 ## 실패 코드
 <table>

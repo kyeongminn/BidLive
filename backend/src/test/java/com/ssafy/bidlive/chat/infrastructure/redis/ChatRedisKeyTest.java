@@ -15,10 +15,20 @@ class ChatRedisKeyTest {
 	}
 
 	@Test
-	void isolatesAuctionAndMemberSegments() {
+	void createsAuctionHashTaggedMuteKey() {
+		assertThat(ChatRedisKey.mute(100L, 25L))
+			.isEqualTo("bidlive:chat:{100}:mute:25");
+	}
+
+	@Test
+	void isolatesSlowModeAndMuteKeysByAuctionAndMember() {
 		assertThat(ChatRedisKey.slowMode(100L, 25L))
 			.isNotEqualTo(ChatRedisKey.slowMode(100L, 26L))
-			.isNotEqualTo(ChatRedisKey.slowMode(101L, 25L));
+			.isNotEqualTo(ChatRedisKey.slowMode(101L, 25L))
+			.isNotEqualTo(ChatRedisKey.mute(100L, 25L));
+		assertThat(ChatRedisKey.mute(100L, 25L))
+			.isNotEqualTo(ChatRedisKey.mute(100L, 26L))
+			.isNotEqualTo(ChatRedisKey.mute(101L, 25L));
 	}
 
 	@Test
@@ -26,6 +36,10 @@ class ChatRedisKeyTest {
 		assertThatThrownBy(() -> ChatRedisKey.slowMode(0L, 25L))
 			.isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> ChatRedisKey.slowMode(100L, 0L))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ChatRedisKey.mute(0L, 25L))
+			.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ChatRedisKey.mute(100L, 0L))
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 }
