@@ -288,7 +288,7 @@ export const useLiveStore = defineStore('live', {
      * 계산해 준다). 마지막 하나가 소켓 밖이라 「소켓이 세운다」로 적으면 안 된다 (S15P11A704-523).
      *
      * ⚠️ 화면이 카운트다운에 넘길 값은 이게 아니라 **`deadlineAt` 게터**다 —
-     * 셋 다 없는 구간을 목록 응답의 `endAt`으로 메운다.
+     * 위 경로가 하나도 없는 구간을 목록 응답의 `endAt`으로 메운다.
      */
     endsAt: null as number | null,
     /**
@@ -300,7 +300,7 @@ export const useLiveStore = defineStore('live', {
      * (예전 주석은 「TIME_SYNC로만 갱신」이었는데 뒤의 둘이 붙으면서 사실이 아니게 됐다.)
      *
      * ⚠️ 화면이 카운트다운에 넘길 값은 이게 아니라 **`clockOffset` 게터**다 —
-     * 셋 다 없는 구간을 REST 응답의 `serverTime`으로 메운다 (S15P11A704-265).
+     * 위 경로가 하나도 없는 구간을 REST 응답의 `serverTime`으로 메운다 (S15P11A704-265).
      */
     serverOffset: null as number | null,
     extensionCount: 0, // 판매자 연장 횟수 (BID-03)
