@@ -19,12 +19,13 @@
 | 우선순위 | Low |
 | 연결 구분 | Front↔BE, BE↔Redis |
 | 의존 대상 | Front, PostgreSQL, Redis |
-| 마지막 수정 | 2026-07-30 |
+| 마지막 수정 | 2026-07-31 |
 
 ## 요약
 
-Asia/Seoul 기준으로 완료된 전날의 예측 성과를 일일 배치로 확정하고, 동일한 날짜별
-스냅샷에서 요청 페이지와 로그인 사용자의 순위를 조회한다.
+Asia/Seoul 기준으로 완료된 전날의 예측 성과를 일일 배치로 확정한다. 공통 조회가
+집중되는 기본 상위 10명은 Redis에 캐시하고, 요청 페이지와 로그인 사용자의 순위는
+PostgreSQL의 동일한 날짜별 읽기 모델을 기준으로 조회한다.
 
 ## 비고
 
@@ -91,8 +92,8 @@ Authorization: Bearer {accessToken}
 ```
 
 `calculatedAt`은 API 요청 시각이나 Redis 저장 시각이 아니라 해당 `rankingDate`의
-DB 집계가 성공한 시각이다. Redis cache miss로 DB 스냅샷을 다시 적재해도 값이
-바뀌지 않으며, 동일 날짜를 다시 집계했을 때만 갱신된다.
+DB 집계가 성공한 시각이다. Redis cache miss로 기본 상위 10명 캐시를 DB 읽기
+모델에서 다시 채워도 값이 바뀌지 않으며, 동일 날짜를 다시 집계했을 때만 갱신된다.
 
 ### 순위 규칙
 
@@ -124,14 +125,15 @@ DB 집계가 성공한 시각이다. Redis cache miss로 DB 스냅샷을 다시 
 - 여러 애플리케이션 인스턴스의 중복 실행은 날짜별 DB lock으로 방지한다.
 - 동일 날짜 집계는 멱등해야 하며, 재실행 시 기존 날짜 스냅샷을 하나의 DB
   트랜잭션에서 교체한다.
-- DB 집계 커밋에 성공한 뒤 Redis 스냅샷을 저장한다. DB 집계가 실패하면 기존 Redis
-  스냅샷을 덮어쓰지 않는다.
+- DB 집계 커밋에 성공한 뒤 Redis의 기본 상위 10명 캐시를 교체한다. DB 집계가
+  실패하면 기존 Redis 캐시를 덮어쓰지 않는다.
 - Redis 저장 실패는 성공한 DB 집계를 롤백하지 않는다.
 - 집계 대상 회원이 0명인 날짜도 완료된 집계로 기록한다. 데이터 0건과 배치 미실행을
   구분할 수 있도록 `rankingDate`, `calculatedAt`, 집계 건수와 완료 상태를 DB에
   별도 메타데이터로 보존한다.
 - 일일 집계 이후 늦게 생성된 정산 결과는 자동 반영하지 않는다. 운영상 필요한 경우
-  동일 날짜 집계를 멱등하게 재실행하고 DB와 Redis 스냅샷을 함께 교체한다.
+  동일 날짜 집계를 멱등하게 재실행하고 DB 읽기 모델과 Redis 상위 10명 캐시를 함께
+  교체한다.
 
 ### 조회와 커서
 
@@ -140,8 +142,13 @@ DB 집계가 성공한 시각이다. Redis cache miss로 DB 스냅샷을 다시 
   10명이다.
 - `myRank`는 현재 페이지에 포함되지 않아도 별도로 반환한다.
 - 로그인 사용자가 집계 대상이 아니면 `myRank=null`이다.
-- `items`와 `myRank`를 위해 원본 정산 결과를 각각 집계하지 않는다. 배치가 생성한
-  동일 날짜의 전체 순위 스냅샷에서 함께 구성한다.
+- `myRank`는 Redis 캐시 여부와 관계없이 `prediction_leaderboard`에서
+  `rankingDate`와 로그인 회원 ID로 단건 조회한다.
+- `items`와 `myRank`를 위해 원본 정산 결과를 각각 집계하지 않는다. 둘 다 배치가
+  생성한 동일 날짜와 동일 `calculatedAt`의 DB 읽기 모델을 기준으로 한다.
+- 요청 시작 시 DB 집계 메타데이터의 `calculatedAt`을 조회 기준 버전으로 확정한다.
+  Redis 캐시와 DB 조회 결과가 이 버전과 다르면 재집계 중 변경된 결과를 섞지 않고
+  최신 메타데이터를 기준으로 조회를 다시 수행한다.
 - 데이터가 없으면 `items=[]`, `myRank=null`, `nextCursor=null`,
   `hasNext=false`를 반환한다.
 - 커서는 집계 날짜, 스냅샷 계산 시점과 마지막 순위 항목을 식별할 수 있어야 한다.
@@ -150,17 +157,23 @@ DB 집계가 성공한 시각이다. Redis cache miss로 DB 스냅샷을 다시 
 - Redis TTL 만료만으로 커서를 만료시키지 않는다. DB에서 동일한 스냅샷을 복원하면
   기존 커서를 계속 사용할 수 있어야 한다.
 
-### Redis 스냅샷
+### Redis 상위 순위 캐시
 
-- Redis는 원본 데이터를 집계하지 않고 배치가 완성한 날짜별 전체 순위 스냅샷만
-  저장한다.
-- Key는 `prediction:leaderboard:daily:{rankingDate}` 형식을 사용한다.
+- Redis는 원본 데이터를 집계하거나 전체 회원 순위를 저장하지 않는다.
+- Redis 캐시 대상은 `cursor`가 없고 `size=10`인 기본 첫 페이지뿐이다. 다른
+  `size` 또는 커서 페이지는 `prediction_leaderboard`에서 조회한다.
+- Key는 `prediction:leaderboard:daily:{rankingDate}:top10` 형식을 사용한다.
+- Value에는 `rankingDate`, `calculatedAt`, 상위 10개 `items`, `nextCursor`,
+  `hasNext`를 저장하며 로그인 회원별 `myRank`는 저장하지 않는다.
 - TTL은 저장 시점부터 48시간이다. TTL은 최신성 기준이 아니라 캐시 메모리 정리
   정책이다.
-- cache hit이면 한 스냅샷에서 요청 페이지와 `myRank`를 구성한다.
-- cache miss이면 `prediction_leaderboard`의 해당 날짜 전체 읽기 모델을 한 번
-  조회하고 Redis에 48시간 동안 다시 저장한다.
+- Redis Value의 `calculatedAt`이 DB 집계 메타데이터와 같은 경우에만 cache hit로
+  사용한다. 값이 다르면 재집계 전의 stale cache로 판단한다.
+- cache miss 또는 stale cache이면 `prediction_leaderboard`에서 해당 날짜의 상위
+  10명만 조회하고 Redis에 48시간 동안 다시 저장한다.
 - cache miss 시 원본 `prediction_result`를 재집계하지 않는다.
+- `myRank`는 `prediction_leaderboard`의 `(rankingDate, memberId)` 조건으로
+  독립적인 단건 DB 조회를 수행한다.
 - Redis 장애 시 DB 읽기 모델로 정상 응답한다.
 - TTL이 만료된 과거 날짜도 DB 읽기 모델을 통해 다시 조회할 수 있다.
 

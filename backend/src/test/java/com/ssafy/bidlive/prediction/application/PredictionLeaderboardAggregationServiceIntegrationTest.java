@@ -30,6 +30,9 @@ class PredictionLeaderboardAggregationServiceIntegrationTest {
 	private PredictionLeaderboardAggregationService service;
 
 	@Autowired
+	private PredictionLeaderboardQueryPersistence queryPersistence;
+
+	@Autowired
 	private JdbcTemplate jdbcTemplate;
 
 	@Test
@@ -141,6 +144,25 @@ class PredictionLeaderboardAggregationServiceIntegrationTest {
 		assertThat(rerun.entries()).isEqualTo(first.entries());
 		assertThat(snapshotRowCount()).isEqualTo(5);
 		assertThat(distinctSnapshotMemberCount()).isEqualTo(5);
+
+		PredictionLeaderboardTop10Snapshot top10 =
+			queryPersistence.findTop10(
+				RANKING_DATE,
+				rerun.calculatedAt()
+			);
+		assertThat(top10.items()).isEqualTo(rerun.entries());
+		assertThat(top10.hasNext()).isFalse();
+		assertThat(top10.nextCursor()).isNull();
+		assertThat(queryPersistence.findMyRank(
+			RANKING_DATE,
+			rerun.calculatedAt(),
+			firstMember
+		)).contains(rerun.entries().getFirst());
+		assertThat(queryPersistence.findMyRank(
+			RANKING_DATE,
+			rerun.calculatedAt(),
+			outsideMember
+		)).isEmpty();
 	}
 
 	private FixtureContext createContext() {

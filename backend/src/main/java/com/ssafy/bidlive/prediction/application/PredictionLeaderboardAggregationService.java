@@ -7,6 +7,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,20 +18,24 @@ public class PredictionLeaderboardAggregationService {
 	private static final ZoneId SEOUL_ZONE = ZoneId.of("Asia/Seoul");
 
 	private final PredictionLeaderboardAggregationPersistence persistence;
+	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
 	public PredictionLeaderboardAggregationService(
-		PredictionLeaderboardAggregationPersistence persistence
+		PredictionLeaderboardAggregationPersistence persistence,
+		ApplicationEventPublisher eventPublisher
 	) {
-		this(persistence, Clock.system(SEOUL_ZONE));
+		this(persistence, eventPublisher, Clock.system(SEOUL_ZONE));
 	}
 
 	PredictionLeaderboardAggregationService(
 		PredictionLeaderboardAggregationPersistence persistence,
+		ApplicationEventPublisher eventPublisher,
 		Clock clock
 	) {
 		this.persistence = persistence;
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 	}
 
@@ -54,11 +59,18 @@ public class PredictionLeaderboardAggregationService {
 			.atZone(SEOUL_ZONE)
 			.toOffsetDateTime();
 
-		return persistence.replaceSnapshot(
+		PredictionLeaderboardSnapshot snapshot = persistence.replaceSnapshot(
 			rankingDate,
 			rangeStart,
 			rangeEnd,
 			calculatedAt
 		);
+		eventPublisher.publishEvent(
+			new PredictionLeaderboardAggregatedEvent(
+				snapshot.rankingDate(),
+				snapshot.calculatedAt()
+			)
+		);
+		return snapshot;
 	}
 }
