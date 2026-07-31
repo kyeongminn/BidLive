@@ -7,6 +7,7 @@
 | 기능 ID | Method | Path / Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
 | `DEAL-04` | `POST` | `/api/v1/auctions/{auctionId}/reports` | 확정 | [경매 신고 접수](./deal-04-post-auctions-by-auctionid-reports-b7d776eb.md) |
+| `ADMIN-01` | `GET` | `/api/v1/admin/reports` | 확정 (로컬) | [운영자 신고 목록 조회](./admin-01-get-admin-reports.md) |
 
 ## 출처
 

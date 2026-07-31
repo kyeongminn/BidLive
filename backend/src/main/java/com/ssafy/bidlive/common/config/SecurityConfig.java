@@ -154,6 +154,13 @@ public class SecurityConfig {
 					HttpMethod.POST,
 					"/api/v1/admin/auctions/*/force-end"
 				).hasRole("ADMIN")
+				// ADMIN-01 운영자 신고 목록. 강제 종료와 같은 게이트다.
+				// CSRF 예외에는 넣지 않는다 — GET은 CsrfFilter가 검사하지 않는다.
+				// ⚠️ 메서드를 지정하지 **않는다.** `HttpMethod.GET`으로 좁히면 HEAD가
+				// `anyRequest().permitAll()`로 새어 인증 없이 집계 쿼리가 돈다.
+				.requestMatchers(
+					"/api/v1/admin/reports"
+				).hasRole("ADMIN")
 				.anyRequest().permitAll()
 			)
 			.cors(Customizer.withDefaults())
