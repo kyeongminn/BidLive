@@ -1,6 +1,7 @@
 package com.ssafy.bidlive.chat.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -31,6 +32,8 @@ import com.ssafy.bidlive.member.domain.MemberStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -91,9 +94,15 @@ class ChatSendServiceTest {
 		);
 	}
 
-	@Test
-	void storesMaskedWaitingRoomMessageAndPublishesCreatedEvent() {
-		givenOpenAuction(AuctionStatus.WAITING);
+	@ParameterizedTest
+	@EnumSource(
+		value = AuctionStatus.class,
+		names = {"WAITING", "LIVE"}
+	)
+	void storesMaskedMessageForChatOpenAuctionAndPublishesCreatedEvent(
+		AuctionStatus status
+	) {
+		givenOpenAuction(status);
 		givenActiveMember("경매참여자");
 		when(messagePersistence.findMessageId(anyLong(), any()))
 			.thenReturn(Optional.empty());
@@ -135,6 +144,34 @@ class ChatSendServiceTest {
 		verify(eventPublisher).publishEvent(event.capture());
 		assertThat(event.getValue().message())
 			.isEqualTo(savedMessage.getValue());
+	}
+
+	@Test
+	void doesNotPublishCreatedEventWhenPersistenceFails() {
+		givenOpenAuction(AuctionStatus.LIVE);
+		givenActiveMember("경매참여자");
+		when(messagePersistence.findMessageId(anyLong(), any()))
+			.thenReturn(Optional.empty());
+		when(muteReader.findMutedUntil(AUCTION_ID, MEMBER_ID))
+			.thenReturn(Optional.empty());
+		when(
+			slowModeChecker.checkAndConsume(
+				AUCTION_ID,
+				MEMBER_ID,
+				REQUESTED_AT
+			)
+		).thenReturn(ChatSlowModeResult.permit());
+		when(contentFilter.filter("안녕하세요."))
+			.thenReturn(new FilterResult("안녕하세요.", Set.of()));
+		when(messageIdGenerator.nextId()).thenReturn(MESSAGE_ID);
+		IllegalStateException persistenceFailure =
+			new IllegalStateException("persistence failure");
+		when(messagePersistence.saveIfAbsent(any(ChatMessage.class)))
+			.thenThrow(persistenceFailure);
+
+		assertThatThrownBy(() -> service.send(command("안녕하세요.")))
+			.isSameAs(persistenceFailure);
+		verify(eventPublisher, never()).publishEvent(any(Object.class));
 	}
 
 	@Test

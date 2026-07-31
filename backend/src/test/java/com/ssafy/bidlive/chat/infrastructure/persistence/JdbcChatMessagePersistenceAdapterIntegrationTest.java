@@ -3,8 +3,15 @@ package com.ssafy.bidlive.chat.infrastructure.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import com.ssafy.bidlive.chat.application.ChatMessagePersistence;
 import com.ssafy.bidlive.chat.application.ChatMessagePersistenceResult;
@@ -18,7 +25,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 채팅 신규 저장과 발신자별 clientMessageId 멱등 처리를 실제 PostgreSQL로 검증한다. */
 @SpringBootTest
@@ -47,6 +57,9 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	@BeforeEach
 	void insertFixture() {
@@ -173,6 +186,69 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 	}
 
 	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	void storesExactlyOnceForConcurrentDuplicateRequests() throws Exception {
+		int requestCount = 2;
+		ExecutorService executor = Executors.newFixedThreadPool(requestCount);
+		CountDownLatch ready = new CountDownLatch(requestCount);
+		CountDownLatch start = new CountDownLatch(1);
+
+		try {
+			Future<ChatMessagePersistenceResult> first = executor.submit(() ->
+				saveAfterStart(
+					message(
+						MESSAGE_ID_1,
+						CLIENT_MESSAGE_ID_1,
+						SELLER_ID,
+						false
+					),
+					ready,
+					start
+				)
+			);
+			Future<ChatMessagePersistenceResult> second = executor.submit(() ->
+				saveAfterStart(
+					message(
+						MESSAGE_ID_2,
+						CLIENT_MESSAGE_ID_1,
+						SELLER_ID,
+						false
+					),
+					ready,
+					start
+				)
+			);
+
+			assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+
+			List<ChatMessagePersistenceResult> results = List.of(
+				first.get(10, TimeUnit.SECONDS),
+				second.get(10, TimeUnit.SECONDS)
+			);
+			Long storedCount = jdbcTemplate.queryForObject("""
+				SELECT COUNT(*)
+				FROM chat_message
+				WHERE sender_member_id = ?
+					AND client_message_id = ?
+				""", Long.class, SELLER_ID, CLIENT_MESSAGE_ID_1);
+
+			assertThat(results)
+				.extracting(ChatMessagePersistenceResult::created)
+				.containsExactlyInAnyOrder(true, false);
+			assertThat(results)
+				.extracting(ChatMessagePersistenceResult::messageId)
+				.containsOnly(results.getFirst().messageId());
+			assertThat(storedCount).isEqualTo(1L);
+		} finally {
+			start.countDown();
+			executor.shutdownNow();
+			executor.awaitTermination(5, TimeUnit.SECONDS);
+			deleteCommittedFixture();
+		}
+	}
+
+	@Test
 	void allowsSameClientMessageIdFromDifferentSenders() {
 		ChatMessagePersistenceResult sellerMessage =
 			persistence.saveIfAbsent(message(
@@ -240,6 +316,50 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 			isQuestion,
 			Set.of(MaskingCategory.CONTACT),
 			CREATED_AT
+		);
+	}
+
+	private ChatMessagePersistenceResult saveAfterStart(
+		ChatMessage message,
+		CountDownLatch ready,
+		CountDownLatch start
+	) throws InterruptedException {
+		ready.countDown();
+		if (!start.await(5, TimeUnit.SECONDS)) {
+			throw new IllegalStateException(
+				"concurrent persistence start timed out"
+			);
+		}
+
+		TransactionTemplate transaction =
+			new TransactionTemplate(transactionManager);
+		return Objects.requireNonNull(
+			transaction.execute(status -> persistence.saveIfAbsent(message)),
+			"persistence result"
+		);
+	}
+
+	private void deleteCommittedFixture() {
+		jdbcTemplate.update(
+			"DELETE FROM chat_message WHERE auction_room_id = ?",
+			AUCTION_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM auction_room WHERE auction_room_id = ?",
+			AUCTION_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM product WHERE product_id = ?",
+			PRODUCT_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM product_category WHERE category_id = ?",
+			CATEGORY_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM member WHERE member_id IN (?, ?)",
+			SELLER_ID,
+			PARTICIPANT_ID
 		);
 	}
 }
