@@ -50,6 +50,13 @@ export function useAdminForceEnd(remove: (auctionId: Id) => void) {
    * 눌러 둘 다 끝나고, 운영자는 2단계를 거쳤다고 느끼지 못한다.
    */
   function arm(auctionId: Id, reason: string) {
+    // 비행 중에는 무장 자체를 막는다. `confirm()`이 무장된 행에서만 통과하므로
+    // 여기 한 줄이 「같은 행 재발신」과 「다른 행 동시 발신」을 둘 다 닫는다.
+    //
+    // **호출부에 맡기면 안 된다.** `finally`가 `pendingId`를 비우는 것은 마지막-쓰기-승리라,
+    // 두 요청이 겹치면 먼저 온 응답이 아직 비행 중인 쪽의 잠금까지 풀어 버린다.
+    // (`useDealAction`·`useRoomDelete`도 같은 가드를 composable 안에 둔다)
+    if (pendingId.value !== null) return
     disarm()
     error.value = null
     errorId.value = null
