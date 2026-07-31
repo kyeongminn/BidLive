@@ -103,6 +103,13 @@ export type AuctionNoSaleEvent = SocketEvent<'AUCTION_NO_SALE', AuctionNoSaleDat
  * 서버가 `AdminAuctionForceEndController`로 붙었다(S15P11A704-522) — 아래 3필드가 발행되는 값이다.
  */
 export interface AuctionCanceledData {
+  /**
+   * **이 값은 방 전체에 브로드캐스트된다** — `/topic/auctions/{id}`는 그 방 시청자 전원이 구독한다.
+   * 화면에 그릴 때는 서버가 실어 보낼 수 있는 값이 시청자에게 공개돼도 되는지부터 본다.
+   * 신고 사유(`PROHIBITED_ITEM` 등)는 판매자에 대한 혐의라 여기 실리면 안 되고, 그래서
+   * 운영자 콘솔은 고정값을 보낸다(`features/admin/useAdminForceEnd.ts`).
+   * 모르는 값을 원문 그대로 노출하지 않는 처리는 `features/result/RevealOverlay.vue` 참고.
+   */
   reason: string
   endedAt: IsoDateTime
   /** 종료 후 이동 경로(유찰 안내 화면 등) */
