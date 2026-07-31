@@ -13,6 +13,7 @@
 | Method | `WS` |
 | Path / Destination | `/topic/auctions/{auctionId}` |
 | 상태 | 확정 |
+| 구현 | ✅ **구현됨** — `BidAcceptedWebSocketPublisher` (`2026-07-31` 확인) |
 | 인증 | 필요 |
 | 공개 범위 | User |
 | 담당자 | 김택림 |
