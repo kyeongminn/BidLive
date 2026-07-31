@@ -339,6 +339,14 @@ export const useLiveStore = defineStore('live', {
      */
     clockOffset: (state): number | null => state.serverOffset ?? useRoomStore().serverOffset,
     /**
+     * 카운트다운이 쓸 마감 시각 (BID-05, S15P11A704-523). `clockOffset`과 같은 모양이다 —
+     * 소켓이 준 `endsAt`이 우선이고, 아직 없으면 목록에서 받아둔 `endAt`으로 대신한다.
+     *
+     * 이게 없으면 `clockOffset`만 채워도 소용이 없다: `useCountdown`은 마감 시각이 없으면
+     * 오프셋과 무관하게 `--:--`를 낸다. 265에서 오프셋만 메웠을 때 라이브 칩이 그대로였던 이유다.
+     */
+    deadlineAt: (state): number | null => state.endsAt ?? useRoomStore().deadlineOf(state.roomId),
+    /**
      * 과거 조회 보관 상한 도달 여부 (S15P11A704-406). loadOlderChat 가드와 ChatPanel 안내·스크롤 게이트가
      * **같은 판정**을 읽도록 한 곳으로 뺀다 — 두 곳에서 따로 세면 상한 의미가 바뀔 때 한쪽만 고쳐 어긋난다(리뷰 nit).
      */

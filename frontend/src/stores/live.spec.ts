@@ -566,3 +566,54 @@ describe('useLiveStore clockOffset (S15P11A704-265)', () => {
     expect(useLiveStore().clockOffset).toBeNull()
   })
 })
+
+// 마감 시각도 같은 모양의 폴백이 필요하다 (S15P11A704-523).
+// 265에서 오프셋만 메웠을 때 라이브 칩이 그대로 `--:--`였던 이유가 이것 — useCountdown은
+// 마감 시각이 없으면 오프셋을 보지도 않는다. 상세(ROOM-03)엔 endAt이 없어 목록이 유일한 REST 출처다.
+describe('useLiveStore deadlineAt (S15P11A704-523)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  /** 목록 카드 한 장만 있으면 되는 테스트라 `deadlineOf`가 보는 필드만 채운다 */
+  function seedListRoom(auctionId: number, endAt: string | null) {
+    const room = useRoomStore()
+    room.rooms = [{ auctionId, endAt } as (typeof room.rooms)[number]]
+  }
+
+  it('소켓 전에는 목록에서 받아둔 endAt을 쓴다', () => {
+    const live = useLiveStore()
+    live.joinRoom(7)
+    seedListRoom(7, '2026-07-31T12:00:00+09:00')
+
+    expect(live.endsAt).toBeNull()
+    expect(live.deadlineAt).toBe(Date.parse('2026-07-31T12:00:00+09:00'))
+  })
+
+  it('TIME_SYNC가 오면 그쪽이 이긴다 — 연장(AUCTION_EXTENDED)이 목록 값에 덮이면 안 된다', () => {
+    const live = useLiveStore()
+    live.joinRoom(7)
+    seedListRoom(7, '2026-07-31T12:00:00+09:00')
+    live.endsAt = Date.parse('2026-07-31T12:05:00+09:00') // +5분 연장된 값
+
+    expect(live.deadlineAt).toBe(Date.parse('2026-07-31T12:05:00+09:00'))
+  })
+
+  it('다른 방의 카드는 쓰지 않는다', () => {
+    const live = useLiveStore()
+    live.joinRoom(7)
+    seedListRoom(99, '2026-07-31T12:00:00+09:00')
+
+    expect(live.deadlineAt).toBeNull()
+  })
+
+  it('시작 전이라 endAt이 null이면 null — 딥링크로 목록을 안 거친 경우도 같다', () => {
+    const live = useLiveStore()
+    live.joinRoom(7)
+    seedListRoom(7, null)
+    expect(live.deadlineAt).toBeNull()
+
+    useRoomStore().rooms = []
+    expect(live.deadlineAt).toBeNull()
+  })
+})
