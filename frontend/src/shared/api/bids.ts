@@ -4,7 +4,9 @@
 // - 금액 직접 입력 입찰: POST /api/v1/auctions/{auctionId}/bids        (BID-06, `Idempotency-Key` 헤더)
 // - 판매자 방송 연장:    POST /api/v1/auctions/{auctionId}/extensions  (BID-03, 본문 없음·항상 5분)
 // - 입찰 흐름 그래프:    GET  /api/v1/auctions/{auctionId}/bid-flow    (BID-08, ENDED에서만)
-// - 경매 상태 스냅샷:    GET  /api/v1/auctions/{auctionId}/realtime-state (WS-03)
+//
+// WS-03 경매 상태 스냅샷은 여기 없다 — `features/live/socket/realtimeState.ts`가 유일한 구현이다
+// (S15P11A704-388). 예전에 이 파일에도 같은 타입·함수가 있었지만 아무도 쓰지 않는 사본이었다.
 //
 // AGENTS.md 규칙 6(비크리 비공개): 입찰 REST 응답에는 **본인 금액과 홀드 정보만** 들어온다.
 // 타인 금액·최고가·2등가·순위는 종료 후 `bid-flow`/결과 조회에서만, 그것도 마스킹된 채로 온다.
@@ -72,39 +74,15 @@ export interface BidFlowResponse {
   items: MaskedBidEntry[]
 }
 
-// ── 실시간 스냅샷 (WS-03) ──
+// ── 참여 역할 ──
 
-/** 재접속 후 §4-1 배타 잠금 상태를 복원하는 근거값 */
+/**
+ * 재접속 후 §4-1 배타 잠금 상태를 복원하는 근거값.
+ *
+ * ⚠️ `shared/lib/participation.ts`에도 같은 union이 있다. 여기 것은 `shared/api/myAuctions.ts`가
+ * import하고 있어 남겼다 — 어느 쪽을 단일 소스로 둘지는 별건이다.
+ */
 export type ParticipationType = 'NONE' | 'BID' | 'PREDICTION'
-
-export interface PinnedNotice {
-  messageId: string
-  content: string
-}
-
-export interface RealtimeStateSnapshot {
-  /** 경매별 단조 증가 버전. 소켓 이벤트와 대조해 역전·누락을 걸러낸다 */
-  stateVersion: number
-  /**
-   * ⚠️ 명세 내부 불일치: 목록 API의 `status`는 `WAITING|LIVE|ENDED`인데
-   * 이 문서의 예시만 `"OPEN"`이다. 값 집합이 확정될 때까지 좁히지 않는다.
-   */
-  auctionStatus: string
-  /** 서버 권위 마감 시각 (BID-05) */
-  endAt: IsoDateTime | null
-  remainingSeconds: number
-  extendCount: number
-  bidCount: number
-  /** 고유 회원 수 — 상향 입찰은 한 명으로 집계한다 */
-  bidParticipantCount: number
-  /** 고유 사용자 수가 아니라 활성 STOMP 세션 수다 (멀티탭이면 중복) */
-  viewerCount: number
-  /** 본인 값만. 미입찰이면 null */
-  myBidAmount: number | null
-  myParticipationType: ParticipationType
-  pinnedNotice: PinnedNotice | null
-  amIMuted: boolean
-}
 
 // ── 엔드포인트 ──
 
@@ -167,34 +145,5 @@ export async function getBidFlow(auctionId: Id): Promise<BidFlowResponse> {
     }
   }
   const { data } = await http.get<BidFlowResponse>(`${AUCTIONS_PATH}/${auctionId}/bid-flow`)
-  return data
-}
-
-/**
- * WS-03 서버 권위 스냅샷.
- * 재접속 절차: SUBSCRIBE(receipt) → 이벤트 버퍼링 → 이 스냅샷 조회 →
- * `event.stateVersion <= snapshot.stateVersion`인 버퍼 이벤트 폐기 → 큰 버전만 오름차순 적용.
- */
-export async function getRealtimeState(auctionId: Id): Promise<RealtimeStateSnapshot> {
-  if (isMockApi()) {
-    await mockDelay(150)
-    return {
-      stateVersion: 1,
-      auctionStatus: 'LIVE',
-      endAt: new Date(Date.now() + 300_000).toISOString(),
-      remainingSeconds: 300,
-      extendCount: 0,
-      bidCount: 0,
-      bidParticipantCount: 0,
-      viewerCount: 1,
-      myBidAmount: null,
-      myParticipationType: 'NONE',
-      pinnedNotice: null,
-      amIMuted: false,
-    }
-  }
-  const { data } = await http.get<RealtimeStateSnapshot>(
-    `${AUCTIONS_PATH}/${auctionId}/realtime-state`,
-  )
   return data
 }

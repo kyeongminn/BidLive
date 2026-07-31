@@ -63,6 +63,7 @@ class AuctionRoomDetailControllerTest {
 			.andExpect(jsonPath("$.isSeller").value(true))
 			.andExpect(jsonPath("$.notificationCount").value(12))
 			.andExpect(jsonPath("$.product.productId").value(501))
+			.andExpect(jsonPath("$.product.categoryCode").value("ELECTRONICS"))
 			.andExpect(jsonPath("$.seller.nickname").value("판**"))
 			.andExpect(jsonPath("$.seller.rating").value(nullValue()))
 			.andExpect(jsonPath("$.sellerInfo").doesNotExist())
@@ -136,6 +137,7 @@ class AuctionRoomDetailControllerTest {
 				501L,
 				"키크론 Q1 Pro",
 				"상품 설명",
+				"ELECTRONICS",
 				"https://cdn.example.com/products/501.png"
 			),
 			new AuctionRoomDetailResult.Seller("판**", null),

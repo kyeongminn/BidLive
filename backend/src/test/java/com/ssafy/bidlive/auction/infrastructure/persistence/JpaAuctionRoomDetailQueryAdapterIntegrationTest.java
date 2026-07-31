@@ -80,6 +80,7 @@ class JpaAuctionRoomDetailQueryAdapterIntegrationTest {
 		assertThat(row.sellerId()).isEqualTo(9301L);
 		assertThat(row.productTitle()).isEqualTo("상세 테스트 상품");
 		assertThat(row.productDescription()).isEqualTo("상세 설명");
+		assertThat(row.productCategoryCode()).isEqualTo("TEST_DETAIL_CAT");
 		assertThat(row.productImageUrl())
 			.isEqualTo("https://cdn.example.com/detail.png");
 		assertThat(row.sellerNickname()).isEqualTo("판매왕");

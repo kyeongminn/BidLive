@@ -135,6 +135,7 @@ public class AuctionRoomListQueryService {
 				SellerNicknameMask.of(row.sellerNickname()),
 				row.reservePrice(),
 				row.bidCount(),
+				row.bidParticipantCount(),
 				row.predictionParticipantCount(),
 				row.scheduledAt(),
 				row.endAt(),

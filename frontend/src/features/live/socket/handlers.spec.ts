@@ -153,6 +153,8 @@ function snapshot(over: Partial<RealtimeState> = {}): RealtimeState {
     bidParticipantCount: 2,
     viewerCount: 10,
     myBidAmount: null,
+    myPredictedPrice: null,
+    myStakeAmount: null,
     myParticipationType: 'NONE',
     pinnedNotice: null,
     amIMuted: false,
@@ -176,6 +178,33 @@ describe('applySnapshot', () => {
       snapshot({ pinnedNotice: { messageId: 'srv-notice-9', content: '재접속 공지' } }),
     )
     expect(store.pinnedNotice).toEqual({ messageId: 'srv-notice-9', content: '재접속 공지' })
+  })
+
+  it('예측 참여자의 금액·스테이크를 복원한다(S15P11A704-388)', () => {
+    const store = useLiveStore()
+
+    applySnapshot(
+      store,
+      snapshot({
+        myParticipationType: 'PREDICTION',
+        myPredictedPrice: 62_000,
+        myStakeAmount: 1_500,
+      }),
+    )
+
+    expect(store.myPredictedPrice).toBe(62_000)
+    expect(store.myStakeAmount).toBe(1_500)
+    expect(store.myParticipationType).toBe('PREDICTION')
+  })
+
+  it('입찰 참여자·미참여자의 예측 금액은 null로 남는다', () => {
+    const store = useLiveStore()
+
+    applySnapshot(store, snapshot({ myParticipationType: 'BID', myBidAmount: 52_000 }))
+
+    expect(store.myBid).toBe(52_000)
+    expect(store.myPredictedPrice).toBeNull()
+    expect(store.myStakeAmount).toBeNull()
   })
 
   it('extendCount가 상한을 넘어도 남은 횟수는 0으로 클램프한다', () => {

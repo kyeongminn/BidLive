@@ -41,6 +41,9 @@ WebSocket 경매 상태 이벤트는 공통적으로 `type`과 `data`만 사용�
 - `serverTime`은 모든 이벤트의 공통 필드로 두지 않고, 시간 동기화가 필요한 `TIME_SYNC` 이벤트의 `data`에만 포함한다.
 - `eventId`와 `sequence`는 초기 구현에서는 사용하지 않는다.
 - 추후 이벤트 중복 처리나 메시지 누락 복구가 필요해지면 `eventId`와 `sequence`를 추가할 수 있다.
+- ⚠️ `PREDICTION_UPDATED`는 **폐기된 이벤트다.** 실시간 예측 분포를 공개하지 않는 원칙에 따라
+  삭제했고 등재된 WebSocket 이벤트 목록에도 없다. 아래 예시에 다시 추가하지 않는다. 예측 분포는
+  정산 후 `GET /api/v1/auctions/{auctionId}/prediction-results`(PRED-02)로만 조회한다.
 ## 프론트 처리 예시
 ```javascript
 client.subscribe(`/topic/auctions/${auctionId}`, message => {
@@ -59,8 +62,8 @@ client.subscribe(`/topic/auctions/${auctionId}`, message => {
       synchronizeTimer(event.data);
       break;
 
-    case "PREDICTION_UPDATED":
-      updatePredictionDistribution(event.data);
+    case "SETTLEMENT_PROGRESS":
+      updateSettlementProgress(event.data);
       break;
 
     case "AUCTION_SETTLED":

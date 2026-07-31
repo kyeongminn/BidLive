@@ -18,6 +18,7 @@ public record AuctionRoomDetailRow(
 	long productId,
 	String productTitle,
 	String productDescription,
+	String productCategoryCode,
 	String productImageUrl,
 	String productModerationStatus,
 	String sellerNickname,

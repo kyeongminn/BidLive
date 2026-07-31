@@ -46,6 +46,15 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 	 */
 	private static final String NOT_BLOCKED_PRODUCT = "p.moderation_status <> 'BLOCKED'";
 
+	/**
+	 * 입찰 집계는 두 축이 다르다. `bidCount`는 `bid` 행 수(누적 입찰 건수)이고
+	 * `bidParticipantCount`는 입찰한 고유 회원 수다. `auction_participant`가
+	 * `(auction_room_id, member_id)` 유일 제약을 가지므로 `DISTINCT member_id`가 곧 참여 인원이며,
+	 * 다중·상향 입찰은 한 명으로 집계된다 (WS-03의 같은 필드 정의와 일치).
+	 *
+	 * <p>둘을 하나로 합치지 않는 이유는 카드의 「참여 N명」이 건수가 아니라 인원이기 때문이다.
+	 * 의미가 다른 값을 매핑하면 화면은 멀쩡해 보이지만 숫자가 틀린다.
+	 */
 	private static final String SELECT_ROOMS = """
 		SELECT
 			ar.auction_room_id,
@@ -63,6 +72,13 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 			ar.reserve_price,
 			(
 				SELECT COUNT(*)
+				FROM bid b
+				JOIN auction_participant bidder
+					ON bidder.auction_participant_id = b.auction_participant_id
+				WHERE bidder.auction_room_id = ar.auction_room_id
+			),
+			(
+				SELECT COUNT(DISTINCT bidder.member_id)
 				FROM bid b
 				JOIN auction_participant bidder
 					ON bidder.auction_participant_id = b.auction_participant_id
@@ -215,11 +231,12 @@ public class JpaAuctionRoomListQueryAdapter implements AuctionRoomListPersistenc
 			((Number) row[5]).longValue(),
 			((Number) row[6]).longValue(),
 			((Number) row[7]).longValue(),
-			toInstant(row[8]),
+			((Number) row[8]).longValue(),
 			toInstant(row[9]),
-			row[10] == null ? null : ((Number) row[10]).longValue(),
-			toInstant(row[11]),
-			AuctionStatus.valueOf((String) row[12]),
+			toInstant(row[10]),
+			row[11] == null ? null : ((Number) row[11]).longValue(),
+			toInstant(row[12]),
+			AuctionStatus.valueOf((String) row[13]),
 			VIEWER_COUNT_UNAVAILABLE
 		);
 	}

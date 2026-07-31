@@ -46,10 +46,14 @@ const mode = ref<'bid' | 'bet'>('bid')
 // 재접속 스냅샷(applySnapshot)이 PREDICTION으로 복원할 때만 예측 제출 상태를 되살린다 —
 // `!prediction.submitted` 가드가 신규 제출(onPredictionSubmitted가 store를 세팅)에서 restoreSubmitted가
 // 재발화해 방금 제출값(myStake 등)을 기본값으로 덮는 것을 막는다(제출은 PredictionDock이 이미 submitted=true로 만든다).
+// 금액·스테이크도 함께 넘긴다 — 스냅샷이 주는 값이라 이제 빈칸으로 복원되지 않는다(S15P11A704-388).
+// myStakeAmount는 스냅샷에서 null일 수 있고 restoreSubmitted의 stakeAmount는 number라 0으로 접는다.
 watch(
   () => live.myParticipationType,
   (t) => {
-    if (t === 'PREDICTION' && !prediction.submitted) prediction.restoreSubmitted()
+    if (t === 'PREDICTION' && !prediction.submitted) {
+      prediction.restoreSubmitted(live.myPredictedPrice, live.myStakeAmount ?? 0)
+    }
   },
 )
 

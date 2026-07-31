@@ -89,6 +89,7 @@ public class AuctionRoomDetailQueryService {
 				room.productId(),
 				room.productTitle(),
 				room.productDescription(),
+				room.productCategoryCode(),
 				room.productImageUrl()
 			),
 			new AuctionRoomDetailResult.Seller(

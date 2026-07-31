@@ -104,10 +104,13 @@ export const usePredictionStore = defineStore('prediction', {
      * 재접속 복원 (WS-03).
      * 스냅샷의 `myParticipationType === 'PREDICTION'`이면 이 방의 예측은 확정된 상태다.
      *
-     * 스냅샷은 이제 `myPredictedPrice`·`myStakeAmount`를 준다 — 값 복원이 **가능하다.**
-     * 다만 그 값이 여기까지 오는 경로(`RealtimeState` → `handlers.applySnapshot` → `live` 스토어)가
-     * 전부 FE2 소유라 배선은 합의 후 별건으로 한다 (S15P11A704-388).
-     * 그때까지는 인자 없이 호출돼 금액이 비고 "잠김" 상태만 복원된다.
+     * 배선 완료 (S15P11A704-388): `RealtimeState` → `handlers.applySnapshot` →
+     * `live.myPredictedPrice`·`myStakeAmount` → `LiveView.vue`의 watch가 인자로 넘긴다.
+     * 예측 미참여면 서버가 null을 주므로 입찰자·미참여자는 영향받지 않는다.
+     *
+     * 기본값을 남겨 둔 이유는 호출부가 값을 모르는 경우(테스트·목)에도 잠금만 복원할 수 있게
+     * 하기 위해서다. 신규 제출 직후에는 호출되지 않는다 — `LiveView.vue`의 `!prediction.submitted`
+     * 가드가 방금 제출값을 기본값으로 덮는 것을 막는다.
      */
     restoreSubmitted(predictedPrice: number | null = null, stakeAmount = 0) {
       this.submitted = true

@@ -65,6 +65,7 @@ class AuctionRoomListControllerTest {
 					"서연***",
 					50_000L,
 					7L,
+					5L,
 					15L,
 					null,
 					Instant.parse("2026-07-21T11:15:00Z"),
@@ -85,6 +86,9 @@ class AuctionRoomListControllerTest {
 			.andExpect(jsonPath("$.items.length()").value(1))
 			.andExpect(jsonPath("$.items[0].auctionId").value(100))
 			.andExpect(jsonPath("$.items[0].categoryCode").value("ELECTRONICS"))
+			.andExpect(jsonPath("$.items[0].bidCount").value(7))
+			.andExpect(jsonPath("$.items[0].bidParticipantCount").value(5))
+			.andExpect(jsonPath("$.items[0].predictionParticipantCount").value(15))
 			.andExpect(jsonPath("$.items[0].sellerNickname").value("서연***"))
 			.andExpect(jsonPath("$.items[0].endAt").value("2026-07-21T20:15:00+09:00"))
 			.andExpect(jsonPath("$.items[0].soldPrice").value(org.hamcrest.Matchers.nullValue()))

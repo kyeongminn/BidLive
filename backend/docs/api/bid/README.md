@@ -18,6 +18,7 @@
 | 연관 기능 ID | Event Type | Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
 | `BID-01, BID-02, BID-04` | `BID_ACCEPTED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/bid-accepted.md) |
+| `BID-10` | `SETTLEMENT_PROGRESS` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/settlement-progress.md) |
 
 ## 출처
 

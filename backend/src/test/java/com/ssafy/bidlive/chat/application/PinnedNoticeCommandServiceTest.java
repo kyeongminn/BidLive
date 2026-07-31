@@ -156,6 +156,7 @@ class PinnedNoticeCommandServiceTest {
 			1L,
 			"상품",
 			"설명",
+			"ELECTRONICS",
 			null,
 			"PASSED",
 			"판매자",
