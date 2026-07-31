@@ -105,6 +105,13 @@ const router = createRouter({
       meta: { chrome: false },
     },
     { path: '/me', name: 'my-page', component: () => import('@/features/auth/MyPageView.vue') },
+    {
+      // 운영자 콘솔. **라우터 가드를 두지 않는다** — 서버가 403을 주므로 화면이 그걸 그린다.
+      // 가드를 두면 role 판정이 서버와 라우터 두 곳에 생기고, 둘이 어긋나면 조용히 갈린다.
+      path: '/admin',
+      name: 'admin',
+      component: () => import('@/features/admin/AdminView.vue'),
+    },
   ],
 })
 

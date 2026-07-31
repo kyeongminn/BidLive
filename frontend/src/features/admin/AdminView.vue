@@ -1,0 +1,294 @@
+<script setup lang="ts">
+// 운영자 콘솔 (S15P11A704-525) — 신고 접수 방 / 전체 방 두 탭에서 행마다 2단계 강제 종료.
+//
+// **라우터 가드가 없다.** 서버가 403을 주므로 화면이 그걸 그린다 — 가드를 두면 role 판정이
+// 서버와 라우터 두 곳에 생기고, 둘이 어긋나면 조용히 갈린다.
+//
+// 보내는 `reason`은 그 방의 **최빈 신고 사유**이고 운영자가 고르지 않는다. 서버는 받지만
+// 저장하지 않으므로(`admin.ts`의 `adminNote` 주석) **감사 기록이 아니다** — 화면도 그렇게 말하지 않는다.
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getAdminReports, type ReportedAuctionItem } from '@/shared/api/admin'
+import { getAuctionRooms, type AuctionRoomSummary, type AuctionStatus } from '@/shared/api/rooms'
+import { extractApiErrorStatus } from '@/shared/lib/apiError'
+import ReportedAuctionRow from './ReportedAuctionRow.vue'
+import { useAdminForceEnd } from './useAdminForceEnd'
+import type { Id } from '@/shared/api/types'
+
+const route = useRoute()
+const router = useRouter()
+
+type AdminTab = 'reports' | 'rooms'
+
+const TABS: { key: AdminTab; label: string }[] = [
+  { key: 'reports', label: '신고 접수 방' },
+  { key: 'rooms', label: '전체 방' },
+]
+
+const TAB_KEYS = TABS.map((tab) => tab.key)
+
+function isAdminTab(value: unknown): value is AdminTab {
+  return typeof value === 'string' && (TAB_KEYS as string[]).includes(value)
+}
+
+function readTabFromQuery(): AdminTab {
+  return isAdminTab(route.query.tab) ? route.query.tab : 'reports'
+}
+
+// 탭은 `?tab=`으로 공유·새로고침이 되게 쿼리에 노출한다. 쿼리가 정본이고 화면 상태는 그 사본이다.
+const activeTab = ref<AdminTab>(readTabFromQuery())
+
+/**
+ * 알아볼 수 없는 `?tab=` 값은 URL에서도 정리한다 (`MyPageView`와 같은 규약).
+ * 화면만 기본 탭으로 떨어뜨리고 주소를 그대로 두면 공유·새로고침 때마다 같은 어긋남이 반복된다.
+ */
+function normalizeTabQuery() {
+  const raw = route.query.tab
+  if (raw === undefined || isAdminTab(raw)) return
+  void router.replace({ query: { ...route.query, tab: activeTab.value } })
+}
+
+function selectTab(tab: AdminTab) {
+  if (tab === activeTab.value) return
+  void router.replace({ query: { ...route.query, tab } })
+}
+
+watch(
+  () => route.query.tab,
+  () => {
+    activeTab.value = readTabFromQuery()
+    normalizeTabQuery()
+  },
+)
+
+/**
+ * 「전체 방」 탭의 상태 필터. **`ENDED`를 두지 않는다** — 이미 끝난 방은 강제 종료가 409라
+ * 이 화면에서 할 수 있는 일이 없다.
+ */
+const ROOM_FILTERS: { key: AuctionStatus; label: string }[] = [
+  { key: 'LIVE', label: '진행 중' },
+  { key: 'WAITING', label: '대기' },
+]
+
+const roomStatus = ref<AuctionStatus>('LIVE')
+
+// ── 목록 ──
+//
+// 두 탭이 **배열 하나**를 쓴다. 탭·필터가 바뀔 때마다 새로 받으므로 탭별 캐시가 필요 없고,
+// 캐시를 두면 한쪽에서 종료한 방이 다른 쪽에 남아 눌러도 409만 나는 행이 생긴다.
+const items = ref<ReportedAuctionItem[]>([])
+const cursor = ref<string | null>(null)
+const hasNext = ref(false)
+const pending = ref(false)
+/** 원본 오류를 그대로 쥔다 — 403·401 분기가 상태 코드로 갈린다 */
+const loadError = ref<unknown>(null)
+
+/**
+ * 「전체 방」 응답을 행이 아는 모양으로 옮긴다.
+ * 신고 정보가 없으므로 `reasonCounts`가 비고, 그러면 행이 사유 요약을 그리지 않고
+ * 종료 사유도 `OTHER`로 채운다.
+ */
+function fromRoom(room: AuctionRoomSummary): ReportedAuctionItem {
+  return {
+    auctionId: room.auctionId,
+    title: room.title,
+    thumbnailUrl: room.thumbnailUrl,
+    sellerNickname: room.sellerNickname,
+    status: room.status,
+    reportCount: 0,
+    reasonCounts: [],
+    latestReportedAt: '',
+  }
+}
+
+async function fetchPage(append: boolean) {
+  const cur = append ? (cursor.value ?? undefined) : undefined
+  if (activeTab.value === 'reports') return await getAdminReports({ cursor: cur })
+
+  const page = await getAuctionRooms({ status: roomStatus.value, cursor: cur })
+  return { items: page.items.map(fromRoom), nextCursor: page.nextCursor, hasNext: page.hasNext }
+}
+
+async function load(append = false) {
+  // **맥락이 바뀌면 2단계 무장을 푼다** (S15P11A704-382).
+  // composable은 목록을 소유하지 않아 탭·필터·페이지가 바뀐 걸 알 수 없다. 안 풀면
+  // 한 탭에서 1회 + 다른 탭에서 1회로 두 번째 클릭이 곧바로 강제 종료가 된다 —
+  // 각 화면에서 한 번씩 눌렀을 뿐이라 운영자는 되돌릴 수 없는 동작을 한 것을 모른다.
+  disarm()
+  pending.value = true
+  loadError.value = null
+  try {
+    const page = await fetchPage(append)
+    // 「더 보기」는 **뒤에 붙인다.** 다시 조회하면 보던 자리가 밀려 다음 행을 잘못 누른다
+    items.value = append ? [...items.value, ...page.items] : page.items
+    cursor.value = page.nextCursor
+    hasNext.value = page.hasNext
+  } catch (error) {
+    loadError.value = error
+    // 이어받기 실패는 이미 본 목록을 지우지 않는다
+    if (!append) {
+      items.value = []
+      hasNext.value = false
+    }
+  } finally {
+    pending.value = false
+  }
+}
+
+const { armedId, pendingId, error, errorId, arm, disarm, confirm } = useAdminForceEnd(
+  (auctionId: Id) => {
+    items.value = items.value.filter((item) => item.auctionId !== auctionId)
+  },
+)
+
+watch([activeTab, roomStatus], () => void load())
+onMounted(() => {
+  normalizeTabQuery()
+  void load()
+})
+
+/**
+ * 목록 오류 안내. 403·401은 다시 눌러도 같은 결과라 재시도 버튼을 감춘다.
+ * 403은 **비ADMIN 진입의 정상 경로**다 — 사고가 아니라 안내다.
+ */
+const loadErrorInfo = computed(() => {
+  if (loadError.value === null) return null
+  const status = extractApiErrorStatus(loadError.value)
+  if (status === 403) {
+    return { title: '권한이 없어요.', hint: '운영자 계정으로 로그인해 주세요.', retry: false }
+  }
+  if (status === 401) return { title: '로그인이 필요해요.', hint: '', retry: false }
+  return { title: '불러오지 못했어요.', hint: '', retry: true }
+})
+
+/**
+ * 행에 붙일 수 없는 종료 오류.
+ *
+ * 409(이미 종료됨)·404는 그 행을 목록에서 **지우므로** `errorId`가 null이다.
+ * `errorId === row.auctionId`로만 그리면 「이미 종료된 경매예요」가 영영 렌더되지 않는다 —
+ * 그래서 목록 바깥의 이 자리가 필요하다.
+ */
+const detachedError = computed(() => (errorId.value === null ? error.value : null))
+</script>
+
+<template>
+  <main class="bg-cream min-h-[calc(100dvh-var(--header-h))]">
+    <div class="mx-auto max-w-[820px] px-6 py-10">
+      <header class="mb-5">
+        <h1 class="text-ink text-2xl font-bold tracking-tight">운영자 콘솔</h1>
+        <p class="text-faint mt-1 text-[12.5px]">
+          강제 종료하면 입찰 보류금과 예측 포인트가 전액 환급되고 방이 즉시 종료돼요. 되돌릴 수
+          없어요.
+        </p>
+      </header>
+
+      <div
+        class="bg-line inline-flex gap-1 rounded-xl p-1"
+        role="tablist"
+        aria-label="운영자 콘솔 탭"
+      >
+        <button
+          v-for="tab in TABS"
+          :id="`admin-tab-${tab.key}`"
+          :key="tab.key"
+          type="button"
+          role="tab"
+          class="rounded-lg px-3.5 py-1.5 text-[12.5px] transition"
+          :class="
+            activeTab === tab.key ? 'bg-surface text-ink font-semibold shadow-sm' : 'text-dim'
+          "
+          :aria-selected="activeTab === tab.key"
+          aria-controls="admin-panel"
+          @click="selectTab(tab.key)"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+
+      <div
+        id="admin-panel"
+        role="tabpanel"
+        :aria-labelledby="`admin-tab-${activeTab}`"
+        class="mt-4"
+      >
+        <!-- 상태 필터는 「전체 방」 탭에만 있다 — 신고 목록은 서버가 이미 진행 중·대기만 준다 -->
+        <div v-if="activeTab === 'rooms'" class="mb-3.5 flex gap-1.5">
+          <button
+            v-for="filter in ROOM_FILTERS"
+            :key="filter.key"
+            type="button"
+            class="rounded-full border px-3 py-1 text-[11.5px] font-medium transition"
+            :class="
+              roomStatus === filter.key
+                ? 'bg-ink text-on-dark border-ink'
+                : 'border-line text-dim bg-surface'
+            "
+            :aria-pressed="roomStatus === filter.key"
+            @click="roomStatus = filter.key"
+          >
+            {{ filter.label }}
+          </button>
+        </div>
+
+        <!-- 행이 사라진 뒤에도 보여야 하는 종료 오류 (409·404) -->
+        <p
+          v-if="detachedError"
+          class="border-line bg-surface text-red mb-3 rounded-xl border px-4 py-2.5 text-[12.5px]"
+          role="alert"
+        >
+          {{ detachedError }}
+        </p>
+
+        <div v-if="loadErrorInfo" class="py-10 text-center">
+          <p class="text-ink text-[14px] font-semibold" role="alert">{{ loadErrorInfo.title }}</p>
+          <p v-if="loadErrorInfo.hint" class="text-faint mt-1 text-[12.5px]">
+            {{ loadErrorInfo.hint }}
+          </p>
+          <button
+            v-if="loadErrorInfo.retry"
+            type="button"
+            class="border-line text-dim bg-surface hover:bg-cream mt-3.5 rounded-full border px-4 py-1.5 text-[12px] font-medium transition"
+            @click="load()"
+          >
+            다시 시도
+          </button>
+        </div>
+
+        <p
+          v-else-if="pending && items.length === 0"
+          class="text-faint py-10 text-center text-[13px]"
+        >
+          불러오는 중이에요…
+        </p>
+
+        <p v-else-if="items.length === 0" class="text-faint py-10 text-center text-[13px]">
+          {{ activeTab === 'reports' ? '접수된 신고가 없어요.' : '해당 상태의 방이 없어요.' }}
+        </p>
+
+        <ul v-else class="flex flex-col gap-2.5">
+          <ReportedAuctionRow
+            v-for="item in items"
+            :key="item.auctionId"
+            :item="item"
+            :armed="armedId === item.auctionId"
+            :pending="pendingId === item.auctionId"
+            :error="errorId === item.auctionId ? error : null"
+            @arm="arm"
+            @confirm="confirm"
+          />
+        </ul>
+
+        <div v-if="hasNext && !loadErrorInfo" class="pt-4 text-center">
+          <button
+            type="button"
+            class="border-line text-dim bg-surface hover:bg-cream rounded-full border px-5 py-2 text-[12.5px] font-medium transition disabled:opacity-45"
+            :disabled="pending"
+            @click="load(true)"
+          >
+            {{ pending ? '불러오는 중…' : '더 보기' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+</template>
