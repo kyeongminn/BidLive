@@ -4,12 +4,10 @@
 // 기존 회원이 눌러도 막지 않는다 — 신규/기존 분기는 서버가 카카오 계정 식별자로 판별한다.
 //
 // 슬라이스 3에서 `SignupStep.vue`(LoginView가 `?mode=signup`으로 렌더하던 단계)를 이 라우트 화면으로 옮겼다.
-import { isMockApi } from '@/shared/api/mock'
 import KakaoAuthButton from './KakaoAuthButton.vue'
-import DemoMemberSwitch from './DemoMemberSwitch.vue'
 import { useKakaoAuth } from './useKakaoAuth'
 
-const { demoNewMember, pending, startKakao } = useKakaoAuth()
+const { pending, startKakao } = useKakaoAuth()
 
 // 이모지는 이미지가 아니라 텍스트라 외부 URL 문제가 없다
 const BENEFITS = [
@@ -57,9 +55,6 @@ const BENEFITS = [
           로그인
         </RouterLink>
       </p>
-
-      <!-- 시연 스위치는 목 모드에서만 — 실 모드에선 서버가 신규/기존을 판별한다 (ConsoleView와 같은 처리) -->
-      <DemoMemberSwitch v-if="isMockApi()" v-model="demoNewMember" />
     </div>
   </main>
 </template>

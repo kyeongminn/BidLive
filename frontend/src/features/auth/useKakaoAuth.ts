@@ -1,27 +1,21 @@
 // MEM-01 카카오 인증 진입 — 로그인 화면과 회원가입 화면이 **똑같이** 쓰는 처리.
 //
-// OAuth라 두 화면의 동작이 같다: 카카오로 보내고, 돌아온 회원이 신규(닉네임 null 또는 필수 약관 미동의)면
-// `/onboarding`으로, 아니면 원래 가려던 곳으로 보낸다. 신규/기존 판별은 서버가 카카오 계정 식별자로 한다.
-// 화면이 둘로 갈린 뒤(슬라이스 3) 이 로직이 두 번째로 등장해서 여기로 뽑았다.
+// OAuth라 두 화면의 동작이 같다: 돌아올 목적지를 세션에 맡기고 카카오로 이탈시키는 것뿐이다.
+// 돌아온 뒤의 처리(세션 수립·온보딩 분기)는 콜백 화면(`/oauth/callback`) 몫이고, 신규/기존 판별은
+// 서버가 카카오 계정 식별자로 한다. 화면이 둘로 갈린 뒤(슬라이스 3) 이 로직이 두 번째로 등장해 뽑았다.
+//
+// 목 로그인 경로는 없다 — 토큰 없는 세션을 만들어 「로그인된 것처럼 보이지만 전부 401」이 됐고,
+// 되살릴 이유가 없어 지웠다 (S15P11A704-506).
 
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { kakaoLoginStartUrl } from '@/shared/api/auth'
-import { isMockApi } from '@/shared/api/mock'
 import { useAuthStore } from '@/stores/auth'
 import { rememberLoginRedirect } from './loginRedirect'
 
 export function useKakaoAuth() {
   const route = useRoute()
-  const router = useRouter()
   const auth = useAuthStore()
-
-  /**
-   * 시연 스위치 — 첫 로그인 회원과 기존 회원을 둘 다 보여주기 위한 것.
-   * 실제로는 서버가 `social_account.provider_user_id`로 판별하므로 클라이언트가 고르는 값이 아니다.
-   * TODO(S15P11A704-506): 목 로그인이 토큰 없는 세션을 만들어 더 이상 쓸 수 없다 — 함께 삭제 예정.
-   */
-  const demoNewMember = ref(true)
 
   /** 인증 후 돌아갈 곳 (가드가 붙여 준 redirect 쿼리). 외부 URL로 튕기지 않게 `/`로 시작하는 값만 받는다 */
   const redirectTo = computed(() => {
@@ -46,34 +40,24 @@ export function useKakaoAuth() {
 
   onMounted(() => {
     window.addEventListener('pageshow', handlePageShow)
-    // 목 로그인이 "기존 회원" 동의 이력을 만들려면 약관 목록이 먼저 필요하다 — **목 전용** 준비다.
-    // 실 모드에서 부르면 토큰 없이 `GET /terms`를 쳐서 401만 받는다(응답의 `agreed`가 회원별 값이라 당연하다).
-    if (isMockApi()) void auth.loadTerms()
+    // 예전에는 여기서 목 전용으로 약관을 미리 받았다. 목 로그인이 없어졌고(506) 약관 조회는
+    // 토큰이 있어야 하는 회원별 응답이라, 로그인 **전에** 부를 이유가 없다.
   })
 
   onUnmounted(() => {
     window.removeEventListener('pageshow', handlePageShow)
   })
 
-  async function startKakao() {
+  function startKakao() {
     if (auth.authPending) return
 
-    if (!isMockApi()) {
-      auth.authPending = true
-      // 문서를 통째로 떠나므로 라우터 상태가 남지 않는다. 돌아올 때 쓸 목적지를 세션에 맡긴다 —
-      // 콜백 URL은 서버가 만들고 `code`만 실려 있어서 쿼리로는 못 넘긴다 (S15P11A704-389).
-      rememberLoginRedirect(redirectTo.value)
-      window.location.assign(kakaoLoginStartUrl())
-      return
-    }
-
-    await auth.loginWithKakao(demoNewMember.value)
-    if (auth.needsOnboarding) {
-      await router.replace({ path: '/onboarding', query: { redirect: redirectTo.value } })
-    } else {
-      await router.replace(redirectTo.value)
-    }
+    auth.authPending = true
+    // 문서를 통째로 떠나므로 라우터 상태가 남지 않는다. 돌아올 때 쓸 목적지를 세션에 맡긴다 —
+    // 콜백 URL은 서버가 만들고 `code`만 실려 있어서 쿼리로는 못 넘긴다 (S15P11A704-389).
+    // 온보딩 분기는 돌아온 뒤 콜백 화면이 `establishSession` 결과로 판정한다.
+    rememberLoginRedirect(redirectTo.value)
+    window.location.assign(kakaoLoginStartUrl())
   }
 
-  return { demoNewMember, redirectTo, pending, startKakao }
+  return { redirectTo, pending, startKakao }
 }
