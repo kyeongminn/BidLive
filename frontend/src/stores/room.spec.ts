@@ -5,6 +5,22 @@ import * as roomsApi from '@/shared/api/rooms'
 import { http } from '@/shared/api/http'
 import { roomListResponse, roomDetailResponse } from '@/mocks/roomServer'
 
+/** ROOM-08 곧 시작 경매 응답. 서버가 최대 5개로 잘라 주고 초과분은 `hiddenCount`로 알려준다 */
+const UPCOMING_RESPONSE = {
+  items: [
+    {
+      auctionId: 21,
+      productTitle: '키크론 Q1 Pro',
+      imageUrl: null,
+      scheduledAt: '2026-08-01T21:30:00+09:00',
+      waitingCount: 18,
+      status: 'WAITING',
+    },
+  ],
+  totalCount: 4,
+  hiddenCount: 3,
+}
+
 /**
  * **API 함수가 아니라 `http`를 스텁한다.** 아래 테스트들이 `getAuctionRooms` 호출 횟수를 직접
  * 세고(`toHaveBeenCalledTimes` / `not.toHaveBeenCalled`), 어떤 테스트는 원본 구현을 붙잡아
@@ -14,6 +30,7 @@ import { roomListResponse, roomDetailResponse } from '@/mocks/roomServer'
 function stubRoomHttp() {
   vi.spyOn(http, 'get').mockImplementation((async (url: string, config?: { params?: object }) => {
     if (url === '/auction-rooms') return { data: roomListResponse(config?.params ?? {}) }
+    if (url === '/auction-rooms/upcoming') return { data: UPCOMING_RESPONSE }
     const detail = /^\/auction-rooms\/(\d+)$/.exec(url)
     if (detail) return { data: roomDetailResponse(Number(detail[1])) }
     throw new Error(`가짜 서버에 없는 경로: GET ${url}`)
@@ -293,6 +310,51 @@ describe('useRoomStore.loadRooms', () => {
 
     expect(store.rooms).toHaveLength(before)
     expect(store.loadError).not.toBeNull()
+  })
+})
+
+// ROOM-08 곧 시작 경매 (S15P11A704-542).
+//
+// 스트립은 목록 위에 얹힌 **보조 정보**다. 실패를 `loadError`로 올리면 멀쩡한 카드 그리드 위에
+// 빨간 문구가 뜨고 사용자는 목록이 깨진 줄 안다 — 조용히 비우는 쪽이 맞고, 그게 조용한 만큼
+// 반대로 뒤집혀도 티가 안 난다.
+describe('useRoomStore.loadUpcoming', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+    stubRoomHttp()
+  })
+
+  it('서버가 준 항목과 잘린 개수를 그대로 담는다 — 다시 자르지도 세우지도 않는다', async () => {
+    const store = useRoomStore()
+
+    await store.loadUpcoming()
+
+    expect(store.upcoming.map((r) => r.auctionId)).toEqual([21])
+    expect(store.upcomingHidden).toBe(3)
+  })
+
+  it('실패하면 조용히 비운다 — 목록 오류 문구를 건드리지 않는다', async () => {
+    const store = useRoomStore()
+    await store.loadUpcoming()
+    expect(store.upcoming).toHaveLength(1)
+    vi.spyOn(roomsApi, 'getUpcomingAuctionRooms').mockRejectedValue(new Error('boom'))
+
+    await store.loadUpcoming()
+
+    expect(store.upcoming).toHaveLength(0)
+    expect(store.upcomingHidden).toBe(0)
+    expect(store.loadError).toBeNull()
+  })
+
+  it('목록 조회는 스트립을 건드리지 않는다 — 부르는 쪽은 스트립을 그리는 화면이다', async () => {
+    // 예전에는 `loadRooms(status=LIVE)`가 같이 걸어서 스트립이 없는 홈에서도 요청이 나갔다
+    const spy = vi.spyOn(roomsApi, 'getUpcomingAuctionRooms')
+    const store = useRoomStore()
+
+    await store.loadRooms({ status: 'LIVE' })
+
+    expect(spy).not.toHaveBeenCalled()
   })
 })
 

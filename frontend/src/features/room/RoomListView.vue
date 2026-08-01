@@ -6,6 +6,8 @@ import { AUCTION_STATUS_BY_ROOM_STATE } from '@/shared/api/rooms'
 import { roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import type { RoomState } from '@/mocks/rooms'
 import { useCategoryStore } from '@/stores/category'
+import { cssUrl } from '@/shared/lib/cssUrl'
+import { formatUpcomingAt } from '@/shared/lib/relativeTime'
 import RoomCard from './RoomCard.vue'
 
 const route = useRoute()
@@ -193,6 +195,41 @@ watch(
 
 const visibleRooms = computed(() => roomStore.rooms)
 
+// ── ROOM-08 「곧 시작해요」 스트립 ──
+// 1시간 이내 시작 예정인 대기방을 예정 시각순 최대 5개로 **서버가 잘라서** 준다
+// (명세 「곧 시작 경매 조회」 §규칙) — 여기서 다시 자르거나 정렬하지 않는다.
+
+// 조회는 **스트립을 그리는 이 화면이 건다.** 진행중 탭이 켜지는 순간 1회 —
+// 칩·검색어로는 다시 묻지 않는다(ROOM-08은 조건을 받지 않아 같은 응답이 온다).
+// 스토어의 목록 조회에 얹어 두면 스트립이 없는 홈에서도 요청이 나간다.
+// 타이머·폴링은 없다 — 분 단위 표기라 로드 시점 1회 계산이면 충분하다.
+watch(
+  () => activeState.value === 'live',
+  (isLive) => {
+    if (isLive) void roomStore.loadUpcoming()
+  },
+  { immediate: true },
+)
+
+/**
+ * 스트립에 실제로 그릴 항목. 비어 있으면 스트립을 통째로 숨긴다.
+ *
+ * - **진행중 탭에서만** 보인다. 대기 탭에는 같은 방이 그리드에 그대로 있고, 종료 탭에는 무관하다.
+ * - 검색어는 화면에서 거른다. 목록과 달리 ROOM-08에는 `keyword` 파라미터가 없다.
+ * - ⚠️ **카테고리 칩이 켜져 있으면 스트립을 통째로 숨긴다.** ROOM-08 응답에 `categoryCode`가 없어
+ *   항목별로 맞는지 판정할 방법이 없다 — 거르지 않고 두면 「전자기기」를 고른 사람에게
+ *   패션 방이 섞여 보인다. 서버가 `categoryId` 필터를 받게 되면 그때 거르고 보여주면 된다.
+ */
+const upcomingRooms = computed(() => {
+  if (activeState.value !== 'live' || activeCategory.value !== '') return []
+  const keyword = activeKeyword.value.toLowerCase()
+  if (keyword === '') return roomStore.upcoming
+  return roomStore.upcoming.filter((room) => room.productTitle.toLowerCase().includes(keyword))
+})
+
+/** "21:30 · 12분 후" — 상대 표기는 서버 시각 기준이다 (규칙 5) */
+const upcomingLabel = (iso: string) => formatUpcomingAt(iso, roomStore.serverOffset)
+
 /**
  * 탭 옆 숫자 (S15P11A704-417). **없으면 아무것도 그리지 않는다** —
  * 0을 보여주면 "방이 없다"로 읽히는데, 조회 중이거나 서버가 안 준 것뿐일 수 있다.
@@ -246,12 +283,18 @@ onBeforeUnmount(() => {
 })
 
 // 카드 클릭 → 상태별 라우팅: live→라이브 뷰, waiting→대기방, ended→결과(관전자)
+const ROUTE_SUFFIX_BY_STATE: Record<RoomState, string> = {
+  live: 'live',
+  waiting: 'waiting',
+  ended: 'result',
+}
+
+function openRoomState(auctionId: number, state: RoomState) {
+  router.push(`/rooms/${auctionId}/${ROUTE_SUFFIX_BY_STATE[state]}`)
+}
+
 function openRoom(room: AuctionRoomSummary) {
-  const id = room.auctionId
-  const state = roomStateOf(room)
-  if (state === 'live') router.push(`/rooms/${id}/live`)
-  else if (state === 'waiting') router.push(`/rooms/${id}/waiting`)
-  else router.push(`/rooms/${id}/result`)
+  openRoomState(room.auctionId, roomStateOf(room))
 }
 </script>
 
@@ -349,6 +392,63 @@ function openRoom(room: AuctionRoomSummary) {
           {{ categoryStore.loadError }}
         </p>
       </div>
+
+      <!--
+        ROOM-08 「곧 시작해요」 — 진행중 탭 전용 가로 스크롤 스트립.
+        곧 시작하는 방이 없으면(또는 필터로 다 걸러지면) 섹션 제목까지 통째로 사라진다.
+      -->
+      <section v-if="upcomingRooms.length > 0" aria-labelledby="upcoming-heading" class="mb-5">
+        <h2 id="upcoming-heading" class="text-ink mb-2.5 text-sm font-semibold">곧 시작해요</h2>
+        <div class="flex gap-2.5 overflow-x-auto pb-1">
+          <button
+            v-for="room in upcomingRooms"
+            :key="room.auctionId"
+            type="button"
+            class="border-line hover:border-faint hover:shadow-stage/20 bg-surface w-49 flex-none overflow-hidden rounded-xl border text-left transition duration-200 ease-out hover:-translate-y-[3px] hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+            @click="openRoomState(room.auctionId, 'waiting')"
+          >
+            <!--
+              **실사진 썸네일이다** — 그리드 RoomCard의 그라데이션 placeholder와 정책이 갈린다.
+              와이어프레임 livelist의 `.sthumb`가 이미지 배경(`background:center/cover`)이고,
+              스트립 카드에는 LIVE 배지·남은 시간처럼 그 위에 얹을 진행 상태 연출이 없다 —
+              placeholder로 두면 회색 칸만 남는다. 없으면(`imageUrl === null`) 토큰 배경으로 떨어진다.
+            -->
+            <div
+              class="bg-line h-21 bg-cover bg-center brightness-92"
+              aria-hidden="true"
+              :style="
+                room.imageUrl === null ? undefined : { backgroundImage: cssUrl(room.imageUrl) }
+              "
+            />
+            <div class="px-2.75 pt-2.25 pb-2.75">
+              <div class="text-ink line-clamp-2 h-8.5 text-[12.5px] leading-[1.35] font-semibold">
+                {{ room.productTitle }}
+              </div>
+              <!-- 슬레이트 = 예정된 일 (AGENTS.md 기능색 2) -->
+              <div class="text-slate mt-1 text-xs font-bold tabular-nums">
+                {{ upcomingLabel(room.scheduledAt) }}
+              </div>
+            </div>
+          </button>
+
+          <!--
+            잘린 방이 있을 때만 붙는다 — 없는데 띄우면 사용자를 빈 대기 탭으로 보내게 된다.
+            ⚠️ N은 **서버가 센 잘린 개수**(hiddenCount)라 지금 걸린 검색어를 반영하지 않는다.
+            ROOM-08이 `keyword`를 받지 않아 필터가 켜진 동안에는 근사값이다 — 눌러서 가는 대기 탭은
+            검색어가 걸린 목록이라 실제로 보이는 방이 N보다 적을 수 있다.
+            반대 방향으로도 근사다: 대기 탭에는 **1시간 창 제한이 없어** 더 뒤에 시작하는 방까지
+            들어오므로 N보다 많이 보일 수 있다. 두 값이 맞아떨어지는 게 이 카드의 약속이 아니다.
+          -->
+          <button
+            v-if="roomStore.upcomingHidden > 0"
+            type="button"
+            class="border-line text-dim hover:border-faint hover:text-ink w-26 flex-none rounded-xl border border-dashed px-2 text-[12px] font-medium transition"
+            @click="selectState('waiting')"
+          >
+            → 더보기 +{{ roomStore.upcomingHidden }}개
+          </button>
+        </div>
+      </section>
 
       <!-- 카드 그리드 -->
       <div

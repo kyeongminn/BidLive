@@ -5,10 +5,12 @@ import {
   createAuctionRoom,
   getAuctionRoom,
   getAuctionRooms,
+  getUpcomingAuctionRooms,
   type AuctionRoomCounts,
   type AuctionRoomDetail,
   type AuctionRoomSummary,
   type AuctionStatus,
+  type UpcomingAuctionRoom,
 } from '@/shared/api/rooms'
 import { toApiError } from '@/shared/api/errors'
 
@@ -188,6 +190,13 @@ export const useRoomStore = defineStore('room', {
      * 라이브·결과·유찰 화면은 딥링크로 바로 들어올 수 있고, 그 방이 목록 페이지에
      * 없으면 `rooms.find`가 못 찾는다. 예전에는 목록이 전부라서 우연히 맞았을 뿐이다.
      */
+    /**
+     * ROOM-08 「곧 시작해요」 스트립 항목. 1시간 이내 시작 예정인 대기방을
+     * `scheduledAt` 오름차순 최대 5개로 **서버가 잘라서** 준다 — FE는 다시 자르지도 세우지도 않는다.
+     */
+    upcoming: [] as UpcomingAuctionRoom[],
+    /** 5개를 넘겨 잘린 개수. 스트립 끝 「더보기 +N개」 카드의 N이다 */
+    upcomingHidden: 0,
     details: {} as Record<number, AuctionRoomDetail>,
     detailError: null as string | null,
     creating: false,
@@ -300,6 +309,28 @@ export const useRoomStore = defineStore('room', {
         this.loadError = toApiError(error).message
       } finally {
         if (token === requestSeq) this.loading = false
+      }
+    },
+
+    /**
+     * ROOM-08 곧 시작 경매 (`GET /auction-rooms/upcoming`).
+     *
+     * **부르는 쪽은 스트립을 그리는 화면이다**(`RoomListView`). 예전에는 `loadRooms`가 `status=LIVE`일 때
+     * 같이 걸었는데, 그러면 스트립이 없는 홈(`MainView`)에서도 요청이 나가고 칩·검색어를 만질 때마다
+     * 같은 내용을 다시 받았다 — 응답이 질의 조건과 무관하다는 점에서 둘 다 낭비다.
+     *
+     * **실패하면 조용히 비운다.** 스트립은 목록 위에 얹힌 보조 정보라, 여기서 `loadError`를 세우면
+     * 멀쩡한 카드 그리드 위에 빨간 문구가 뜨고 사용자는 목록이 깨진 줄 안다.
+     * 순서 경쟁도 다루지 않는다 — 응답이 질의 조건과 무관해서 늦게 온 결과도 같은 내용이다.
+     */
+    async loadUpcoming(): Promise<void> {
+      try {
+        const { items, hiddenCount } = await getUpcomingAuctionRooms()
+        this.upcoming = items
+        this.upcomingHidden = hiddenCount
+      } catch {
+        this.upcoming = []
+        this.upcomingHidden = 0
       }
     },
 

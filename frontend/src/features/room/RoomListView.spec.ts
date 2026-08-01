@@ -182,3 +182,121 @@ describe('RoomListView 검색', () => {
     expect(lastQuery(spy)).toMatchObject({ status: 'ENDED', keyword: '카메라' })
   })
 })
+
+// ROOM-08 「곧 시작해요」 스트립 (S15P11A704-542).
+//
+// 스트립은 목록 위에 얹힌 보조 정보라 **안 보이는 게 기본**이고, 잘못 보이는 쪽이 잘못 숨는 쪽보다
+// 나쁘다(다른 탭·다른 필터의 방이 섞여 보인다). 여기서 잡는 건 그 노출 판정뿐이다.
+describe('RoomListView 곧 시작해요 스트립', () => {
+  const SOON = [
+    {
+      auctionId: 1,
+      productTitle: '키크론 Q1 Pro',
+      imageUrl: null,
+      scheduledAt: '2026-08-01T21:30:00+09:00',
+      waitingCount: 18,
+      status: 'WAITING' as const,
+    },
+    {
+      auctionId: 2,
+      productTitle: '캐논 카메라 렌즈',
+      imageUrl: null,
+      scheduledAt: '2026-08-01T21:40:00+09:00',
+      waitingCount: 4,
+      status: 'WAITING' as const,
+    },
+  ]
+
+  /** 스트립이 그린 카드들 (마지막 「더보기」 카드는 뺀다) */
+  function stripOf(wrapper: ReturnType<typeof mountList>) {
+    const section = wrapper.find('section[aria-labelledby="upcoming-heading"]')
+    if (!section.exists()) return null
+    const buttons = section.findAll('button')
+    return {
+      titles: buttons.filter((b) => !b.text().includes('더보기')).map((b) => b.text()),
+      more: buttons.find((b) => b.text().includes('더보기')),
+    }
+  }
+
+  let upcomingSpy: ReturnType<typeof vi.spyOn>
+
+  async function mountWith(state: { upcoming?: typeof SOON; hidden?: number } = {}) {
+    const store = useRoomStore()
+    vi.spyOn(store, 'loadRooms').mockResolvedValue()
+    // 스트립 조회는 이 화면이 건다 — 실제로 나가면 준비해 둔 항목을 덮어쓴다
+    upcomingSpy = vi.spyOn(store, 'loadUpcoming').mockResolvedValue()
+    store.upcoming = state.upcoming ?? SOON
+    store.upcomingHidden = state.hidden ?? 3
+    const wrapper = mountList()
+    await flushPromises()
+    return wrapper
+  }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.restoreAllMocks()
+    currentQuery.value = {}
+    replaced.length = 0
+  })
+
+  it('진행중 탭에서 서버가 준 순서 그대로 그린다', async () => {
+    const strip = stripOf(await mountWith())
+    expect(strip?.titles).toHaveLength(2)
+    expect(strip?.titles[0]).toContain('키크론 Q1 Pro')
+  })
+
+  it('대기·종료 탭에서는 숨긴다 — 같은 방이 그리드에 이미 있다', async () => {
+    currentQuery.value = { state: 'waiting' }
+    expect(stripOf(await mountWith())).toBeNull()
+  })
+
+  it('곧 시작하는 방이 0건이면 섹션 제목까지 통째로 숨긴다', async () => {
+    expect(stripOf(await mountWith({ upcoming: [], hidden: 0 }))).toBeNull()
+  })
+
+  it('검색어를 스트립에도 적용한다', async () => {
+    currentQuery.value = { q: '렌즈' }
+    const strip = stripOf(await mountWith())
+    expect(strip?.titles).toHaveLength(1)
+    expect(strip?.titles[0]).toContain('캐논 카메라 렌즈')
+  })
+
+  it('검색어로 전부 걸러지면 숨긴다', async () => {
+    currentQuery.value = { q: '없는상품' }
+    expect(stripOf(await mountWith())).toBeNull()
+  })
+
+  it('카테고리 칩이 켜져 있으면 숨긴다 — 응답에 카테고리가 없어 항목별 판정이 불가능하다', async () => {
+    currentQuery.value = { cat: 'ELECTRONICS' }
+    expect(stripOf(await mountWith())).toBeNull()
+  })
+
+  it('잘린 방이 없으면 더보기 카드를 띄우지 않는다 — 빈 대기 탭으로 보내게 된다', async () => {
+    expect(stripOf(await mountWith({ hidden: 0 }))?.more).toBeUndefined()
+  })
+
+  it('진행중 탭에서만 조회한다 — 스트립이 없는 화면에서 요청이 나가면 안 된다', async () => {
+    currentQuery.value = { state: 'ended' }
+    await mountWith()
+    expect(upcomingSpy).not.toHaveBeenCalled()
+  })
+
+  it('칩·검색어가 바뀌어도 다시 묻지 않는다 — ROOM-08은 조건을 받지 않는다', async () => {
+    await mountWith()
+    expect(upcomingSpy).toHaveBeenCalledTimes(1)
+
+    currentQuery.value = { cat: 'ELECTRONICS', q: '렌즈' }
+    await flushPromises()
+
+    expect(upcomingSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('더보기 카드는 잘린 개수와 함께 대기 탭으로 보낸다', async () => {
+    const wrapper = await mountWith({ hidden: 3 })
+    const more = stripOf(wrapper)?.more
+    expect(more?.text()).toContain('+3개')
+
+    await more?.trigger('click')
+    expect(currentQuery.value.state).toBe('waiting')
+  })
+})

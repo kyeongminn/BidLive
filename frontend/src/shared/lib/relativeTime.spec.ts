@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatRelativeDay, formatRelativeDayIso } from './relativeTime'
+import { formatRelativeDay, formatRelativeDayIso, formatUpcomingAt } from './relativeTime'
 
 // 날짜 경계는 눈으로 안 잡힌다 — "어제 23:50"이 오늘로 보이거나, 6일/7일에서 표기가 안 바뀌어도
 // 화면은 멀쩡해 보인다. 기준 시각을 고정해 경계마다 못을 박는다.
@@ -52,5 +52,36 @@ describe('formatRelativeDayIso', () => {
   it('null·파싱 불가는 빈 문자열 — 호출부가 그 자리를 비운다', () => {
     expect(formatRelativeDayIso(null, NOW)).toBe('')
     expect(formatRelativeDayIso('종료됨', NOW)).toBe('')
+  })
+})
+
+// ROOM-08 「곧 시작해요」 스트립 카드 (S15P11A704-542).
+// 상대 표기는 **서버 시각 기준**이라(규칙 5) 오프셋 유무로 결과가 갈린다 —
+// 오프셋이 빠진 채 단말 시계로 세어도 화면은 멀쩡해 보인다.
+describe('formatUpcomingAt', () => {
+  /** 기준 시각의 21분 뒤 (같은 로컬 타임존) */
+  const SOON = new Date(at(2026, 7, 28, 10, 21)).toISOString()
+
+  it('오프셋이 있으면 절대 시각 + 남은 분', () => {
+    expect(formatUpcomingAt(SOON, 0, NOW)).toBe('10:21 · 21분 후')
+    // 서버가 단말보다 6분 앞서 있으면 그만큼 덜 남았다
+    expect(formatUpcomingAt(SOON, 6 * 60_000, NOW)).toBe('10:21 · 15분 후')
+  })
+
+  it('오프셋이 null이면 절대 시각만 — 남은 시간을 지어내지 않는다', () => {
+    expect(formatUpcomingAt(SOON, null, NOW)).toBe('10:21')
+  })
+
+  it('1분 미만은 "곧 시작" — 0분 후·음수를 보여줄 값이 아니다', () => {
+    expect(formatUpcomingAt(new Date(at(2026, 7, 28, 10, 0)).toISOString(), 0, NOW)).toBe(
+      '10:00 · 곧 시작',
+    )
+    expect(formatUpcomingAt(new Date(at(2026, 7, 28, 9, 58)).toISOString(), 0, NOW)).toBe(
+      '09:58 · 곧 시작',
+    )
+  })
+
+  it('파싱할 수 없으면 빈 문자열 — 호출부가 그 자리를 비운다', () => {
+    expect(formatUpcomingAt('곧시작', 0, NOW)).toBe('')
   })
 })
