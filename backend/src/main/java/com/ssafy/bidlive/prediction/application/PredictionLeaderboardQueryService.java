@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 
+import com.ssafy.bidlive.prediction.domain.PredictionLeaderboardQueryErrorCode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -154,8 +155,8 @@ public class PredictionLeaderboardQueryService {
 			? today.minusDays(1)
 			: requestedDate;
 		if (!rankingDate.isBefore(today)) {
-			throw new IllegalArgumentException(
-				"rankingDate must be before today in Asia/Seoul"
+			throw new PredictionLeaderboardQueryException(
+				PredictionLeaderboardQueryErrorCode.INVALID_RANKING_DATE
 			);
 		}
 		return rankingDate;
@@ -163,12 +164,14 @@ public class PredictionLeaderboardQueryService {
 
 	private void validate(int size, long memberId) {
 		if (size < 1 || size > MAX_PAGE_SIZE) {
-			throw new IllegalArgumentException(
-				"size must be between 1 and 100"
+			throw new PredictionLeaderboardQueryException(
+				PredictionLeaderboardQueryErrorCode.INVALID_PAGE_SIZE
 			);
 		}
 		if (memberId <= 0) {
-			throw new IllegalArgumentException("memberId must be positive");
+			throw new PredictionLeaderboardQueryException(
+				PredictionLeaderboardQueryErrorCode.UNAUTHORIZED
+			);
 		}
 	}
 
@@ -180,15 +183,22 @@ public class PredictionLeaderboardQueryService {
 			return null;
 		}
 		if (encodedCursor.isBlank()) {
-			throw new IllegalArgumentException(
-				"prediction leaderboard cursor"
+			throw new PredictionLeaderboardQueryException(
+				PredictionLeaderboardQueryErrorCode.INVALID_CURSOR
 			);
 		}
-		PredictionLeaderboardCursor cursor =
-			PredictionLeaderboardCursor.decode(encodedCursor);
+		PredictionLeaderboardCursor cursor;
+		try {
+			cursor = PredictionLeaderboardCursor.decode(encodedCursor);
+		} catch (IllegalArgumentException exception) {
+			throw new PredictionLeaderboardQueryException(
+				PredictionLeaderboardQueryErrorCode.INVALID_CURSOR,
+				exception
+			);
+		}
 		if (!cursor.rankingDate().equals(rankingDate)) {
-			throw new IllegalArgumentException(
-				"cursor rankingDate does not match request"
+			throw new PredictionLeaderboardQueryException(
+				PredictionLeaderboardQueryErrorCode.INVALID_CURSOR
 			);
 		}
 		return cursor;
@@ -201,8 +211,8 @@ public class PredictionLeaderboardQueryService {
 		if (cursor != null
 			&& page.calculatedAt() != null
 			&& !cursor.calculatedAt().isEqual(page.calculatedAt())) {
-			throw new IllegalArgumentException(
-				"cursor calculatedAt does not match snapshot"
+			throw new PredictionLeaderboardQueryException(
+				PredictionLeaderboardQueryErrorCode.INVALID_CURSOR
 			);
 		}
 	}
