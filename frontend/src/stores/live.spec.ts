@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import {
+  CHAT_MAX_LENGTH,
   CHAT_OLDER_MAX,
   CHAT_SEND_TIMEOUT_MS,
   capChat,
@@ -120,6 +121,22 @@ describe('useLiveStore.sendChat', () => {
     store.sendChat('   ')
 
     expect(store.chat).toHaveLength(0)
+  })
+
+  it('CHAT-01 상한 250 코드 포인트를 넘으면 전송하지 않는다(낙관 행도 안 올린다)', () => {
+    const store = useLiveStore()
+    store.chat = []
+
+    // 아래 251/250은 명세(CHAT-01) 값을 못 박은 리터럴이다. 상수를 따라가게 두면 상수를 잘못 바꿔도
+    // 테스트가 같이 따라가 통과해버린다 — 대신 상수가 명세와 맞는지를 여기서 한 번 확인한다.
+    expect(CHAT_MAX_LENGTH).toBe(250)
+
+    store.sendChat('a'.repeat(251))
+
+    expect(store.chat).toHaveLength(0)
+    // 경계값 250은 통과한다
+    store.sendChat('a'.repeat(250))
+    expect(store.chat).toHaveLength(1)
   })
 })
 

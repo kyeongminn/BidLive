@@ -28,7 +28,8 @@ export const KAKAO_LOGIN_START_PATH = '/oauth2/authorization/kakao'
  *
  * 명세 「OAuth 로그인 코드 교환」§회원 응답 필드와 1:1이다 —
  * *"로그인 성공 응답에는 프론트가 회원 상태와 권한을 판단할 수 있도록 `status`, `role`을 포함한다"*.
- * 「프로필 조회」가 아직 구현되지 않아서, 지금은 이 응답이 두 값의 **유일한 출처**이기도 하다.
+ * 덕분에 로그인 직후에는 「프로필 조회」(`GET /members/me`)를 한 번 더 돌지 않아도 판정이 선다 —
+ * 새로고침 뒤 복원에서는 그쪽이 같은 두 값을 채운다(`stores/auth.ts` `restoreSession`).
  */
 export interface AuthMemberSummary {
   memberId: Id
