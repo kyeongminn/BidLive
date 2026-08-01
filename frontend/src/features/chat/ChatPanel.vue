@@ -417,6 +417,8 @@ function send() {
   // 메시지에서 잘못 소비되므로, 이 함수의 가드가 sendChat의 내부 가드(muted·빈 문자열)를 이미 덮어야 한다:
   // locked(종료·비로그인·뮤트 — muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
   // 같은 tick이라 경합도 없다. ⚠️ sendChat에 가드가 더 붙으면 여기 조건도 함께 맞춰야 이 소비 보장이 유지된다.
+  // sendChat의 250 코드 포인트 상한은 아래 textarea `maxlength="250"`(UTF-16 단위 = 항상 같거나 더 엄격)이
+  // 이미 덮는다 — 여기서 그 가드에 걸리는 입력을 만들 수 없어 조건을 더 붙이지 않았다.
   pinNextToBottom = true
   live.sendChat(draft.value, asQuestion.value)
   draft.value = ''

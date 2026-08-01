@@ -509,6 +509,10 @@ export const useLiveStore = defineStore('live', {
       if (this.muted) return
       const text = content.trim()
       if (!text) return
+      // CHAT-01 확정 상한 250자(코드 포인트) — 서버가 초과를 거절하므로 왕복 전에 막는다.
+      // 닉네임(auth.ts `completeOnboarding`)·방 제목(RoomCreateView)과 같은
+      // 「입력 캡(maxlength) + 제출 시 검증」 이중 구조다.
+      if ([...text].length > 250) return
       const payload: ChatSendPayload = {
         content: text,
         isQuestion,

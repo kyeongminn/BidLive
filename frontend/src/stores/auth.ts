@@ -214,6 +214,7 @@ export const useAuthStore = defineStore('auth', {
      *
      * 로그인 응답에 `status`·`role`이 실려 오는 덕에 **추가 조회 없이** `isSuspended` 판정이 곧바로 선다.
      * 새로고침 뒤 복원은 이 경로가 아니라 `restoreSession`이 「프로필 조회」(`GET /members/me`)로 한다.
+     * 단, 온보딩 미완료 409면 프로필 조회 없이 `role`·`status`를 기본값으로 세운다 — 아래 ⚠️ 참조.
      *
      * `withdrawnAt`은 null 고정이다. 탈퇴 회원은 교환 단계에서 403으로 막혀 여기까지 오지 않는다.
      */

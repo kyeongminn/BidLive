@@ -4,7 +4,7 @@
 //
 // 슬라이스 6에서 `WithdrawModal.vue`를 이 라우트 화면으로 옮겼다(충전과 같은 이유 — 와이어프레임이 전체 화면).
 //
-// 이 화면은 **API 두 개**를 쓰고 둘 다 실연동이 끝났다.
+// 이 화면이 **직접 배선하는 API 두 개**이고 둘 다 실연동이 끝났다(지갑·원장 조회는 스토어 경유로 더 나간다).
 //   계좌 등록·변경: GET·PUT /members/me/settlement-account  (MEM-03) — ✅ S15P11A704-387에서 배선
 //   잔액 차감:      POST /members/me/wallets/trade/refunds  (PNT-01) — ✅ S15P11A704-391에서 배선
 //                   (`stores/wallet.ts`의 `withdrawTradePoint` → `refundTradePoint`)

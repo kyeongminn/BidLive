@@ -121,6 +121,18 @@ describe('useLiveStore.sendChat', () => {
 
     expect(store.chat).toHaveLength(0)
   })
+
+  it('CHAT-01 상한 250 코드 포인트를 넘으면 전송하지 않는다(낙관 행도 안 올린다)', () => {
+    const store = useLiveStore()
+    store.chat = []
+
+    store.sendChat('a'.repeat(251))
+
+    expect(store.chat).toHaveLength(0)
+    // 경계값 250은 통과한다
+    store.sendChat('a'.repeat(250))
+    expect(store.chat).toHaveLength(1)
+  })
 })
 
 // 상한 적용 시 낙관 행(pending/failed) 예외 처리(S15P11A704-399) — 순수 함수라 스토어 없이 검증한다.
