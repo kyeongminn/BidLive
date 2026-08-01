@@ -5,7 +5,7 @@
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useLiveStore, type ChatMessage } from '@/stores/live'
+import { useLiveStore, CHAT_MAX_LENGTH, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
 import { useMockDemoFlag } from '@/shared/lib/useMockDemoFlag'
 import { dispatchChatTopic } from '@/features/live/socket/handlers'
@@ -207,6 +207,11 @@ watch(failedCount, (now, before) => {
 
 const draft = ref('')
 const asQuestion = ref(false)
+
+// 잔여 글자 카운터는 상한에 가까울 때만 띄운다 — 한 줄짜리 채팅 입력에 상시 숫자는 소음이다.
+// 세는 단위는 UTF-16(`draft.length`)이다. maxlength가 실제로 자르는 단위와 같아야 보이는 숫자와
+// 입력이 멈추는 시점이 일치한다 — 코드 포인트로 세면 이모지 입력 시 240/250인데 이미 안 쳐지는 모순이 난다.
+const charCountShown = computed(() => CHAT_MAX_LENGTH - draft.value.length <= 20)
 
 // AI-05 개인 검열 경고(MODERATION_WARNING) — 발신자에게만 보이는 안내. 입력 잠금은 CHAT_MUTED(locked) 담당.
 // 스토어의 moderationWarning.id가 바뀔 때마다(같은 사유 반복 포함) 다시 띄운다.
@@ -417,8 +422,8 @@ function send() {
   // 메시지에서 잘못 소비되므로, 이 함수의 가드가 sendChat의 내부 가드(muted·빈 문자열)를 이미 덮어야 한다:
   // locked(종료·비로그인·뮤트 — muted 커버), !draft.trim()(빈 문자열 커버). 사이에 await이 없어
   // 같은 tick이라 경합도 없다. ⚠️ sendChat에 가드가 더 붙으면 여기 조건도 함께 맞춰야 이 소비 보장이 유지된다.
-  // sendChat의 250 코드 포인트 상한은 아래 textarea `maxlength="250"`(UTF-16 단위 = 항상 같거나 더 엄격)이
-  // 이미 덮는다 — 여기서 그 가드에 걸리는 입력을 만들 수 없어 조건을 더 붙이지 않았다.
+  // sendChat의 길이 상한(CHAT_MAX_LENGTH)은 아래 textarea `maxlength`가 이미 덮는다(단위 차이는 그 상수 주석)
+  // — 여기서 그 가드에 걸리는 입력을 만들 수 없어 조건을 더 붙이지 않았다.
   pinNextToBottom = true
   live.sendChat(draft.value, asQuestion.value)
   draft.value = ''
@@ -771,12 +776,11 @@ function demoDuplicateMessage() {
           <!-- 비로그인은 readonly다(461) — 이벤트로 첫 글자를 막으면 그 글자는 이미 들어가 있다.
                못 치게 하면 잃을 초안이 없고, 실 모드 로그인은 페이지를 떠나 초안 보존이 불가능하다.
                모양은 로그인 상태와 같게 둔다 — 잠긴 박스로 바꾸면 430의 "고장 나 보이는" 문제로 돌아간다. -->
-          <!-- CHAT-01 확정 상한 250자(코드 포인트). `maxlength`는 UTF-16 단위라
-               이모지 같은 astral 문자에선 더 엄격하게 세지만, 서버 상한을 넘길 일은 없다. -->
+          <!-- CHAT-01 확정 상한 (단위 차이는 stores/live.ts CHAT_MAX_LENGTH 주석 참조). -->
           <textarea
             v-model="draft"
             rows="1"
-            maxlength="250"
+            :maxlength="CHAT_MAX_LENGTH"
             :readonly="needsLogin"
             :placeholder="needsLogin ? '로그인하면 채팅할 수 있어요' : '메시지 입력…'"
             :aria-describedby="needsLogin && loginPromptShown ? loginPromptId : undefined"
@@ -794,10 +798,18 @@ function demoDuplicateMessage() {
             전송
           </button>
         </div>
-        <label class="text-dim mt-2 flex items-center gap-1.5 text-[12px]">
-          <input v-model="asQuestion" type="checkbox" class="accent-slate h-3.5 w-3.5" />
-          질문 — 체크하면 판매자가 모아서 확인해요
-        </label>
+        <div class="mt-2 flex items-center gap-2">
+          <label class="text-dim flex min-w-0 items-center gap-1.5 text-[12px]">
+            <input v-model="asQuestion" type="checkbox" class="accent-slate h-3.5 w-3.5" />
+            질문 — 체크하면 판매자가 모아서 확인해요
+          </label>
+          <!-- 상한 근처에서만 나온다. 표기·색은 RoomCreateStep1·OnboardingStep의 글자수 카운터와 같게
+               (토큰 색 + tabular-nums), aria도 그 둘처럼 붙이지 않는다 — 값은 입력창에 그대로 보이고
+               타이핑마다 낭독되면 오히려 방해다. -->
+          <span v-if="charCountShown" class="text-dim ml-auto flex-none text-[11.5px] tabular-nums">
+            {{ draft.length }}/{{ CHAT_MAX_LENGTH }}
+          </span>
+        </div>
       </template>
 
       <!-- 시연·검증 트리거 (목 모드 전용, S15P11A704-453) — 목이 쏘지 않는 통지를 손으로 띄운다.

@@ -1031,6 +1031,25 @@ describe('ChatPanel — 입력 길이 상한 (S15P11A704-556)', () => {
     const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
     await flushPromises()
 
+    // 리터럴 '250'은 명세(CHAT-01) 값을 못 박은 것이다 — 상수와의 일치는 live.spec.ts가 확인한다.
     expect(wrapper.get('textarea').attributes('maxlength')).toBe('250')
+  })
+
+  it('상한이 코앞이면 잔여 글자 카운터가 나온다', async () => {
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    await wrapper.get('textarea').setValue('a'.repeat(249))
+
+    expect(wrapper.text()).toContain('249/250')
+  })
+
+  it('여유가 있으면 카운터를 띄우지 않는다 — 상시 표시는 채팅에 소음이다', async () => {
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    await wrapper.get('textarea').setValue('a'.repeat(200))
+
+    expect(wrapper.text()).not.toContain('/250')
   })
 })

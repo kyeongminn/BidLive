@@ -95,6 +95,15 @@ export interface QuestionItem {
 export const CHAT_KEEP = 200
 
 /**
+ * CHAT-01 확정 입력 상한 250자. 서버 상한이 바뀌면 여기만 고친다.
+ * 세는 단위가 둘로 갈리는데도 같은 상수를 쓴다 — sendChat 가드는 코드 포인트(`[...text].length`),
+ * ChatPanel textarea `maxlength`와 잔여 카운터는 UTF-16(`String.length`)이다. 명세 상한이 250 하나고,
+ * UTF-16 길이는 코드 포인트 길이보다 항상 같거나 크므로 maxlength 쪽이 항상 같거나 더 엄격하다
+ * (이모지 등 astral 문자에서만 더 엄격) — 즉 입력 캡을 통과한 값은 가드도 반드시 통과한다.
+ */
+export const CHAT_MAX_LENGTH = 250
+
+/**
  * 과거 조회로 보관할 이전 메시지(older) 총량 상한 (S15P11A704-406). capChat이 보호 행(older/pending/failed)을
  * 상한에서 제외하면서 older는 위로 스크롤할수록 무한히 쌓일 수 있다 — 메모리 방어로 여기까지만 불러온다.
  * 하드-드롭(오래된 older를 버림)은 "드롭→상단 재조회→또 드롭"으로 thrash가 나므로, 대신 **로드를 멈춘다**
@@ -509,10 +518,10 @@ export const useLiveStore = defineStore('live', {
       if (this.muted) return
       const text = content.trim()
       if (!text) return
-      // CHAT-01 확정 상한 250자(코드 포인트) — 서버가 초과를 거절하므로 왕복 전에 막는다.
+      // CHAT-01 확정 상한 — 서버가 초과를 거절하므로 왕복 전에 막는다(단위는 코드 포인트).
       // 닉네임(auth.ts `completeOnboarding`)·방 제목(RoomCreateView)과 같은
       // 「입력 캡(maxlength) + 제출 시 검증」 이중 구조다.
-      if ([...text].length > 250) return
+      if ([...text].length > CHAT_MAX_LENGTH) return
       const payload: ChatSendPayload = {
         content: text,
         isQuestion,
