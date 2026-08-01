@@ -122,15 +122,18 @@ export type AuctionCanceledEvent = SocketEvent<'AUCTION_CANCELED', AuctionCancel
 // 유찰은 기존 AUCTION_ENDED/AUCTION_NO_SALE 경로로 온다.
 
 /**
- * PREDICTION_SETTLED (PRED-03) — 정산 완료 **신호만**. 개인 배당은 PRED-02 REST로 조회.
+ * PREDICTION_SETTLED (PRED-03) — 정산 배치 종료 **신호만**. 개인 배당은 PRED-02 REST로 조회.
  *
- * ⚠️ `winningBucket`·`totalPool`은 폐기된 구간(bucket) 설계의 잔재다(docs/03 §6-8).
- * 신 설계(오차 밴드 ×5/×3/×1)에 맞는 이름으로 BE 재정의 대기 중 — 확정 전까지 명세 문자열 그대로 둔다.
+ * 확정 명세(`backend/docs/api/prediction/events/prediction-settled.md`) 기준이다.
+ * 폐기된 구간(bucket) 설계 어휘였던 `winningBucket`·`totalPool`은 명세에서 사라졌다 —
+ * 분포·배당은 이 페이로드에 실리지 않고(규칙 7) 배치 종료 상태와 반영 건수만 온다.
  * (구 명세의 `PREDICTION_UPDATED`는 실시간 분포 비공개 원칙에 따라 삭제됐다 — 정의하지 않는다.)
  */
 export interface PredictionSettledData {
-  winningBucket: string
-  totalPool: number
+  /** 배치 종료 상태. 반영 건이 0이어도 발행을 생략하지 않고 FAILED로 온다(화면이 집계 중에 굳지 않게) */
+  settlementStatus: 'COMPLETED' | 'PARTIAL' | 'FAILED'
+  /** 정산이 반영된 예측 건수 — 분포·배당 정보가 아니다 */
+  settledCount: number
 }
 export type PredictionSettledEvent = SocketEvent<'PREDICTION_SETTLED', PredictionSettledData>
 
