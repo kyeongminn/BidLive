@@ -25,6 +25,12 @@ const props = withDefaults(
   { variant: 'bands', bands: () => [], refundAmount: 0, loading: false, errorText: '' },
 )
 
+/**
+ * 밴드가 안 열렸을 때(정산 전 409·조회 실패)의 수동 재조회 (S15P11A704-543).
+ * 안내 문구 자리에서만 나가므로 `refund` 변형에는 도달하지 않는다.
+ */
+const emit = defineEmits<{ retry: [] }>()
+
 /** 표시 순서는 배수 내림차순으로 고정한다 — 서버 배열 순서에 기대지 않는다 */
 const BAND_ORDER: Array<{ band: PredictionBand; label: string; multiplierLabel: string }> = [
   { band: 'WITHIN_1', label: '1% 이내', multiplierLabel: '×5' },
@@ -103,13 +109,23 @@ const rows = computed(() =>
         밴드별 결과를 불러오는 중…
       </p>
 
-      <p
-        v-else-if="errorText !== ''"
-        class="text-dim mt-3 text-[12.5px] leading-relaxed"
-        role="status"
-      >
-        {{ errorText }}
-      </p>
+      <template v-else-if="errorText !== ''">
+        <p class="text-dim mt-3 text-[12.5px] leading-relaxed" role="status">
+          {{ errorText }}
+        </p>
+        <!--
+          정산은 화면이 열린 뒤에 끝날 수 있는데 결과 화면은 소켓을 안 듣는다(ResultView 참조) —
+          폴링 대신 사용자가 직접 다시 묻게 둔다. 조회가 도는 동안은 위 `loading` 분기로 바뀌어
+          이 버튼 자체가 사라진다(연타 방지).
+        -->
+        <button
+          type="button"
+          class="bg-terra hover:bg-terra-d mt-3 rounded-[10px] px-4 py-2.5 text-[13px] font-bold text-white transition motion-reduce:transition-none"
+          @click="emit('retry')"
+        >
+          다시 확인
+        </button>
+      </template>
 
       <template v-else>
         <div

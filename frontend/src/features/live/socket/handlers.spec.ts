@@ -311,6 +311,34 @@ describe('dispatchAuctionTopic — 라우팅', () => {
     expect(store.endsAt).toBe(toEpochMs('2026-01-01T00:15:00.000Z'))
   })
 
+  // PRED-03 신호를 스토어에 남긴다 (S15P11A704-543). 화면(결과)이 이걸 watch해 PRED-02를 재조회하므로,
+  // 여기가 no-op으로 되돌아가면 재조회 계기가 통째로 사라지고 화면은 "집계 중"에 굳는다.
+  it('PREDICTION_SETTLED — 수신 사실을 남긴다 (다른 상태는 그대로)', () => {
+    const store = useLiveStore()
+    store.auctionStatus = 'SETTLED'
+
+    dispatchAuctionTopic(store, {
+      type: 'PREDICTION_SETTLED',
+      data: { settlementStatus: 'COMPLETED', settledCount: 128 },
+    })
+
+    expect(store.predictionSettlement).toEqual({
+      settlementStatus: 'COMPLETED',
+      settledCount: 128,
+    })
+    expect(store.auctionStatus).toBe('SETTLED') // 신호일 뿐 — 상태 전이는 AUCTION_* 소관
+  })
+
+  // 실서버는 명세의 두 필드를 안 보낸다(`PredictionSettledMessage.completed()` → `data: {}`).
+  // 필드로 분기하면 조용히 죽으므로, 빈 payload여도 "왔다"가 남아야 한다.
+  it('PREDICTION_SETTLED — data가 비어도 신호로 남는다', () => {
+    const store = useLiveStore()
+
+    dispatchAuctionTopic(store, { type: 'PREDICTION_SETTLED', data: {} })
+
+    expect(store.predictionSettlement).not.toBeNull()
+  })
+
   it('명세에 없는 타입은 무시한다 — 스토어를 건드리지 않는다 (§6-8)', () => {
     const store = useLiveStore()
     store.auctionStatus = 'LIVE'

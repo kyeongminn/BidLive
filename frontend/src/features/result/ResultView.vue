@@ -5,14 +5,16 @@
 //   ① `viewerRole` 4분기 렌더 — 역할은 **서버가 판정하는 사실**이라 쿼리로 지정할 수 없다(docs/02).
 //   ② 낙찰자 정산 카드 — 홀드(내 입찰가) → 2등가 차감 → 차액 즉시 복구
 //   ③ 전체 입찰 원장 — 전원 마스킹, 본인 행만 "나", 2등가 행 강조 (AGENTS.md 규칙 6)
-//   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 (규칙 7, 신 설계)
+//   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 + PRED-03 신호 수신 시 1회 재조회 + 수동 「다시 확인」
+//      (규칙 7, 신 설계)
 //
 // 유찰·강제 종료는 역할 분기 자체가 없고 정산 카드 구성도 달라 별도 라우트다(docs/02) —
 // 결과가 `SOLD`가 아니면 `/rooms/:id/nosale`로 넘긴다.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { useRoomStore } from '@/stores/room'
+import { useLiveStore } from '@/stores/live'
 import { MY_BID_LABEL } from '@/shared/api/bids'
 import { isSoldResult, type ResultViewerRole, type SoldAuctionResult } from '@/shared/api/results'
 import type {
@@ -30,6 +32,7 @@ import { isResultNotReady, loadAuctionResult, loadPredictionResults } from './re
 const route = useRoute()
 const router = useRouter()
 const room = useRoomStore()
+const live = useLiveStore()
 
 const auctionId = computed(() => Number(route.params.id) || 0)
 
@@ -42,6 +45,8 @@ const errorText = ref('')
 const bands = ref<PredictionBandResult[]>([])
 const bandsLoading = ref(false)
 const bandsError = ref('')
+/** 조회가 도는 중에 들어온 재조회 요청. 반응형일 필요가 없어 ref로 두지 않는다 */
+let bandsPending = false
 /**
  * 결과 응답의 `myPredictionSettlement`에서 뽑은 표시용 값.
  * 밴드·배수·지급액은 **서버 정산 결과**라 카드가 다시 계산하지 않고 그대로 넘긴다.
@@ -149,11 +154,23 @@ const roomTitle = computed(() => room.detailOf(auctionId.value)?.title ?? '경�
 
 // ── 로드 ──
 
+/**
+ * PRED-02 밴드 조회. 재조회 계기는 셋이다 — 진입, PRED-03 신호, 「다시 확인」 버튼.
+ *
+ * 조회 중에 들어온 요청은 **버리지 않고 큐에 세운다**: 신호가 도착한 시점의 응답이 이미 나가 있으면
+ * 그 응답은 정산 전 상태일 수 있어, 겹침을 이유로 버리면 화면이 "집계 중"에 굳는다.
+ * 큐는 불리언 하나라 연속 신호 N개가 재조회 1회로 합쳐지고, `finally`에서 소진 후 지우므로
+ * 조회가 조회를 무한히 부르지 않는다.
+ */
 async function loadBands() {
+  if (bandsLoading.value) {
+    bandsPending = true
+    return
+  }
   bandsLoading.value = true
   bandsError.value = ''
   try {
-    // PRED-02는 종료 + 예측 정산 완료 후에만 열린다. 화면당 1회만 부른다(폴링 금지).
+    // PRED-02는 종료 + 예측 정산 완료 후에만 열린다. 진입 1회 + PRED-03 신호 1회만 부른다(폴링 금지).
     const response = await loadPredictionResults(auctionId.value)
     bands.value = response.bands
   } catch (error) {
@@ -162,6 +179,10 @@ async function loadBands() {
       : '예측 결과를 불러오지 못했어요.'
   } finally {
     bandsLoading.value = false
+    if (bandsPending) {
+      bandsPending = false
+      void loadBands()
+    }
   }
 }
 
@@ -206,6 +227,31 @@ onMounted(() => {
   void room.loadRoomDetail(auctionId.value)
   void load()
 })
+
+/**
+ * PRED-03 `PREDICTION_SETTLED` 소비 (S15P11A704-543).
+ *
+ * 명세 처리 규칙: "클라이언트는 이벤트를 수신하면 `GET /auctions/{id}/prediction-results`를 호출한다."
+ * 마운트 시 조회가 409(정산 전)로 떨어진 뒤에 정산이 끝나는 경우가 있어, 신호가 오면 **한 번 더** 부른다.
+ * 폴링·타이머는 쓰지 않는다(규칙 5) — 재조회 계기는 서버 이벤트뿐이다.
+ * `settlementStatus` 값은 보지 않는다: 실서버가 `data: {}`를 보내 필드가 없고, `FAILED`여도 다시 물어야
+ * 화면이 "집계 중"에 굳지 않는다. 재조회가 또 409면 `loadBands`가 기존 안내 문구로 되돌린다.
+ *
+ * ⚠️ 이 화면은 소켓을 구독하지 않는다 — 라이브 화면이 언마운트하며 `live.disconnect()`를 부르므로,
+ * **지금은 라이브에 머무는 동안 도착한 신호만** 이 값에 남는다. 결과 화면을 열어 둔 채 정산이 끝나는
+ * 경로는 밴드 자리의 「다시 확인」 버튼(`PredictionBandChart`의 `retry` → `loadBands`)이 받는다 —
+ * 자동으로 풀리게 하려면 결과 라우트도 토픽을 구독해야 한다 — 후속 546.
+ */
+watch(
+  () => live.predictionSettlement,
+  (settlement) => {
+    // STOMP 수신은 프레임마다 JSON.parse라 같은 내용이어도 **항상 새 객체**다 — watch는 매번 돈다.
+    // 중복·연속 신호를 막는 것은 이 watch가 아니라 `loadBands`의 진행 중 가드 + pending 큐다.
+    // 방을 뜨며 `live.$reset()`으로 null이 되는 것만 여기서 걸러낸다(재조회 계기가 아니다).
+    if (settlement === null) return
+    void loadBands()
+  },
+)
 
 function goRoomList() {
   router.push({ name: 'room-list' })
@@ -409,7 +455,12 @@ function goShipping() {
               내 예측 결과는 정산이 반영된 뒤 베팅 포인트 내역에서 확인할 수 있어요.
             </p>
 
-            <PredictionBandChart :bands="bands" :loading="bandsLoading" :error-text="bandsError" />
+            <PredictionBandChart
+              :bands="bands"
+              :loading="bandsLoading"
+              :error-text="bandsError"
+              @retry="loadBands"
+            />
           </div>
         </div>
 

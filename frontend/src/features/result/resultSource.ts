@@ -24,7 +24,11 @@ export async function loadAuctionResult(auctionId: number): Promise<AuctionResul
   return getAuctionResult(auctionId)
 }
 
-/** PRED-02 밴드 분포. 종료 + 예측 정산 완료 후에만 열린다 — 화면당 1회만 부른다 */
+/**
+ * PRED-02 밴드 분포. 종료 + 예측 정산 완료 후에만 열린다.
+ * 호출 계기는 **화면 진입 1회 + PRED-03 신호 수신 1회 + 사용자가 「다시 확인」을 누를 때**뿐이다
+ * (S15P11A704-543) — 폴링하지 않는다.
+ */
 export async function loadPredictionResults(auctionId: number): Promise<PredictionResultsResponse> {
   if (isMockApi()) {
     await mockDelay(420)
