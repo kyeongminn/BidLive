@@ -2,6 +2,8 @@ package com.ssafy.bidlive.prediction.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,6 +17,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
+import com.ssafy.bidlive.prediction.domain.PredictionLeaderboardQueryErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -181,34 +184,45 @@ class PredictionLeaderboardQueryServiceTest {
 				110L
 			);
 
-		assertThatThrownBy(() ->
-			service.query(LocalDate.parse("2026-07-23"), 10, null, 25L)
-		).isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("before today");
-		assertThatThrownBy(() ->
-			service.query(RANKING_DATE, 0, null, 25L)
-		).isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("size");
-		assertThatThrownBy(() ->
-			service.query(RANKING_DATE, 101, null, 25L)
-		).isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("size");
-		assertThatThrownBy(() ->
-			service.query(RANKING_DATE, 10, null, 0L)
-		).isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("memberId");
-		assertThatThrownBy(() ->
-			service.query(RANKING_DATE, 20, "not*base64*", 25L)
-		).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() ->
-			service.query(
+		assertQueryError(
+			() -> service.query(
+				LocalDate.parse("2026-07-23"),
+				10,
+				null,
+				25L
+			),
+			PredictionLeaderboardQueryErrorCode.INVALID_RANKING_DATE
+		);
+		assertQueryError(
+			() -> service.query(RANKING_DATE, 0, null, 25L),
+			PredictionLeaderboardQueryErrorCode.INVALID_PAGE_SIZE
+		);
+		assertQueryError(
+			() -> service.query(RANKING_DATE, 101, null, 25L),
+			PredictionLeaderboardQueryErrorCode.INVALID_PAGE_SIZE
+		);
+		assertQueryError(
+			() -> service.query(RANKING_DATE, 10, null, 0L),
+			PredictionLeaderboardQueryErrorCode.UNAUTHORIZED
+		);
+		assertQueryError(
+			() -> service.query(
+				RANKING_DATE,
+				20,
+				"not*base64*",
+				25L
+			),
+			PredictionLeaderboardQueryErrorCode.INVALID_CURSOR
+		);
+		assertQueryError(
+			() -> service.query(
 				RANKING_DATE,
 				20,
 				otherDateCursor.encode(),
 				25L
-			)
-		).isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("rankingDate");
+			),
+			PredictionLeaderboardQueryErrorCode.INVALID_CURSOR
+		);
 	}
 
 	@Test
@@ -230,10 +244,15 @@ class PredictionLeaderboardQueryServiceTest {
 		when(persistence.findPage(RANKING_DATE, cursor, 20))
 			.thenReturn(replaced);
 
-		assertThatThrownBy(() ->
-			service.query(RANKING_DATE, 20, cursor.encode(), 25L)
-		).isInstanceOf(IllegalArgumentException.class)
-			.hasMessageContaining("calculatedAt");
+		assertQueryError(
+			() -> service.query(
+				RANKING_DATE,
+				20,
+				cursor.encode(),
+				25L
+			),
+			PredictionLeaderboardQueryErrorCode.INVALID_CURSOR
+		);
 	}
 
 	@Test
@@ -274,6 +293,18 @@ class PredictionLeaderboardQueryServiceTest {
 			nextCursor,
 			hasNext
 		);
+	}
+
+	private void assertQueryError(
+		ThrowingCallable invocation,
+		PredictionLeaderboardQueryErrorCode expectedErrorCode
+	) {
+		assertThatThrownBy(invocation)
+			.isInstanceOfSatisfying(
+				PredictionLeaderboardQueryException.class,
+				exception -> assertThat(exception.getErrorCode())
+					.isEqualTo(expectedErrorCode)
+			);
 	}
 
 	private PredictionLeaderboardEntry entry(long rank, long memberId) {

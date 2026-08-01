@@ -113,6 +113,9 @@ public class SecurityConfig {
 					"/api/v1/auctions/*/predictions"
 				).authenticated()
 				.requestMatchers(
+					"/api/v1/predictions/leaderboards/daily"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.POST,
 					"/api/v1/rooms/*/live/publisher",
 					"/api/v1/rooms/*/live/end",
