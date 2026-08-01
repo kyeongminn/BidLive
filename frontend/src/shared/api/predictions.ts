@@ -10,9 +10,7 @@
 
 import { http } from '@/shared/api/http'
 import { newRequestId } from '@/shared/api/idempotency'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { AUCTIONS_PATH } from '@/shared/api/bids'
-import { mockDailyLeaderboard } from '@/mocks/leaderboard'
 import type { CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 // ── 베팅 접수 (PRED-01) ──
@@ -154,14 +152,15 @@ export interface DailyLeaderboardResponse {
   hasNext: boolean
 }
 
-/** PRED-05 일일 리더보드 — 순위·수익률 계산은 서버가 끝낸 값을 그대로 쓴다 */
+/**
+ * PRED-05 일일 리더보드 — 순위·수익률 계산은 서버가 끝낸 값을 그대로 쓴다.
+ *
+ * 목 분기는 없다 (S15P11A704-547) — 서버에 리더보드 컨트롤러가 붙었다.
+ * 인증이 필요한 엔드포인트라 비로그인 홈 티커는 401을 받는데, 티커가 조용히 접어서 처리한다.
+ */
 export async function getDailyLeaderboard(
   query: LeaderboardQuery = {},
 ): Promise<DailyLeaderboardResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    return mockDailyLeaderboard()
-  }
   const { data } = await http.get<DailyLeaderboardResponse>(LEADERBOARD_PATH, { params: query })
   return data
 }
