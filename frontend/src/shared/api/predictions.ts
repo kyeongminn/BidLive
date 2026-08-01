@@ -148,7 +148,8 @@ export interface LeaderboardQuery extends CursorPageQuery {
 
 export interface DailyLeaderboardResponse {
   rankingDate: string
-  calculatedAt: IsoDateTime
+  /** 빈 날짜(집계 스냅샷 없음)면 null */
+  calculatedAt: IsoDateTime | null
   items: LeaderboardEntry[]
   /** 내가 집계 대상이 아니면 null (그날 정산된 예측이 없거나 스테이크가 0) */
   myRank: LeaderboardEntry | null
