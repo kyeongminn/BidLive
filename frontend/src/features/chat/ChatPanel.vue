@@ -769,9 +769,12 @@ function demoDuplicateMessage() {
           <!-- 비로그인은 readonly다(461) — 이벤트로 첫 글자를 막으면 그 글자는 이미 들어가 있다.
                못 치게 하면 잃을 초안이 없고, 실 모드 로그인은 페이지를 떠나 초안 보존이 불가능하다.
                모양은 로그인 상태와 같게 둔다 — 잠긴 박스로 바꾸면 430의 "고장 나 보이는" 문제로 돌아간다. -->
+          <!-- CHAT-01 확정 상한 250자(코드 포인트). `maxlength`는 UTF-16 단위라
+               이모지 같은 astral 문자에선 더 엄격하게 세지만, 서버 상한을 넘길 일은 없다. -->
           <textarea
             v-model="draft"
             rows="1"
+            maxlength="250"
             :readonly="needsLogin"
             :placeholder="needsLogin ? '로그인하면 채팅할 수 있어요' : '메시지 입력…'"
             :aria-describedby="needsLogin && loginPromptShown ? loginPromptId : undefined"

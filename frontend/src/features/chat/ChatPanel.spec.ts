@@ -1025,3 +1025,12 @@ describe('ChatPanel — 로그인 안내와 입력창 연결 (S15P11A704-461)', 
     expect(wrapper.get('textarea').attributes('aria-describedby')).toBeUndefined()
   })
 })
+
+describe('ChatPanel — 입력 길이 상한 (S15P11A704-556)', () => {
+  it('입력창에 CHAT-01 확정 상한 250자가 걸려 있다 — 없으면 서버가 조용히 거절한다', async () => {
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.get('textarea').attributes('maxlength')).toBe('250')
+  })
+})
