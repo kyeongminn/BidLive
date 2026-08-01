@@ -209,7 +209,7 @@ describe('RoomListView 곧 시작해요 스트립', () => {
 
   /** 스트립이 그린 카드들 (마지막 「더보기」 카드는 뺀다) */
   function stripOf(wrapper: ReturnType<typeof mountList>) {
-    const section = wrapper.find('section[aria-label="곧 시작해요"]')
+    const section = wrapper.find('section[aria-labelledby="upcoming-heading"]')
     if (!section.exists()) return null
     const buttons = section.findAll('button')
     return {

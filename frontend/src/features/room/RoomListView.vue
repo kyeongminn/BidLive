@@ -397,18 +397,25 @@ function openRoom(room: AuctionRoomSummary) {
         ROOM-08 「곧 시작해요」 — 진행중 탭 전용 가로 스크롤 스트립.
         곧 시작하는 방이 없으면(또는 필터로 다 걸러지면) 섹션 제목까지 통째로 사라진다.
       -->
-      <section v-if="upcomingRooms.length > 0" aria-label="곧 시작해요" class="mb-5">
-        <h2 class="text-ink mb-2.5 text-sm font-semibold">곧 시작해요</h2>
+      <section v-if="upcomingRooms.length > 0" aria-labelledby="upcoming-heading" class="mb-5">
+        <h2 id="upcoming-heading" class="text-ink mb-2.5 text-sm font-semibold">곧 시작해요</h2>
         <div class="flex gap-2.5 overflow-x-auto pb-1">
           <button
             v-for="room in upcomingRooms"
             :key="room.auctionId"
             type="button"
-            class="border-line hover:border-faint hover:shadow-stage/20 bg-surface w-49 flex-none overflow-hidden rounded-xl border text-left transition duration-200 ease-out hover:-translate-y-[3px] hover:shadow-lg"
+            class="border-line hover:border-faint hover:shadow-stage/20 bg-surface w-49 flex-none overflow-hidden rounded-xl border text-left transition duration-200 ease-out hover:-translate-y-[3px] hover:shadow-lg motion-reduce:transition-none motion-reduce:hover:translate-y-0"
             @click="openRoomState(room.auctionId, 'waiting')"
           >
+            <!--
+              **실사진 썸네일이다** — 그리드 RoomCard의 그라데이션 placeholder와 정책이 갈린다.
+              와이어프레임 livelist의 `.sthumb`가 이미지 배경(`background:center/cover`)이고,
+              스트립 카드에는 LIVE 배지·남은 시간처럼 그 위에 얹을 진행 상태 연출이 없다 —
+              placeholder로 두면 회색 칸만 남는다. 없으면(`imageUrl === null`) 토큰 배경으로 떨어진다.
+            -->
             <div
               class="bg-line h-21 bg-cover bg-center brightness-92"
+              aria-hidden="true"
               :style="
                 room.imageUrl === null ? undefined : { backgroundImage: cssUrl(room.imageUrl) }
               "
@@ -429,6 +436,8 @@ function openRoom(room: AuctionRoomSummary) {
             ⚠️ N은 **서버가 센 잘린 개수**(hiddenCount)라 지금 걸린 검색어를 반영하지 않는다.
             ROOM-08이 `keyword`를 받지 않아 필터가 켜진 동안에는 근사값이다 — 눌러서 가는 대기 탭은
             검색어가 걸린 목록이라 실제로 보이는 방이 N보다 적을 수 있다.
+            반대 방향으로도 근사다: 대기 탭에는 **1시간 창 제한이 없어** 더 뒤에 시작하는 방까지
+            들어오므로 N보다 많이 보일 수 있다. 두 값이 맞아떨어지는 게 이 카드의 약속이 아니다.
           -->
           <button
             v-if="roomStore.upcomingHidden > 0"
