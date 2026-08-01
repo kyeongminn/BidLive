@@ -149,6 +149,12 @@ onMounted(() => {
 onUnmounted(() => {
   stopRevealFeed?.()
   stopRevealFeed = null
+  // 예측 스토어는 아래 세대 가드 **밖**에서, 즉시 비운다. 이 스토어는 다음 화면에 넘겨줄 값이 없어
+  // (쓰는 곳이 이 화면과 PredictionDock뿐) 경합 가드가 애초에 필요 없다 — live 스토어와 다른 점이다.
+  // 가드 안에 두면 **다음 화면이 먼저 연결을 세우는 경로에서 통째로 사라진다**: 결과 화면이 마운트에서
+  // live.connect() → joinRoom()으로 roomSession을 동기 갱신하므로(S15P11A704-546) 아래 대조가 early
+  // return이 되고, 그러면 submitted=true가 남아 다음 방에서 제출이 막히고 이전 방의 확정 카드가 그려진다.
+  prediction.$reset()
   // 목 피드/실 소켓 종료가 끝난 뒤 초기화 — disconnect가 async(실 모드 dynamic import)라 순서를 보장한다(WaitingRoomView와 동일, 리뷰 1).
   // 나란히 두면 소켓이 살아 있는 사이 $reset이 먼저 돌아, 초기화된 스토어로 이벤트가 dispatch되고 connectionStatus도 뒤늦게 덮인다.
   // 이 화면의 **입장**을 캡처해, 지연 $reset()이 다음 joinRoom() 뒤에 도착해 그 상태를 지우는 경합을 막는다(S15P11A704-347).
@@ -157,7 +163,6 @@ onUnmounted(() => {
   void live.disconnect().then(() => {
     if (leaving !== live.roomSession) return
     live.$reset()
-    prediction.$reset()
   })
 })
 
