@@ -42,6 +42,9 @@
 > 마지막 대조: **2026-07-31** (`dev` `753a17d` 기준). 근거는 추측이 아니라 백엔드
 > `@RestController`·`@MessageMapping` 매핑 전수와 프론트 호출부 전수 대조다.
 >
+> `BID-05`·`TIME_SYNC`과 폐기 이벤트 2행은 **2026-08-01**
+> (`feat/S15P11A704-128`)에 관련 백엔드·프론트 코드를 다시 대조해 갱신했다.
+>
 > ⚠️ **이 표는 며칠이 아니라 몇 시간이면 낡는다.** 이 표를 만드는 두 시간 사이에 `dev`가 4커밋
 > 나갔고 그중 `115`가 `AUCTION_EXTENDED` 행을 뒤집었다. 고칠 때 기억에 의존하지 말고 매핑을
 > 다시 훑는다. 실제로 낡았던 적이 있다 — 2026-07-30 대조 뒤 개별 명세는 갱신됐는데 이 요약표만
@@ -56,21 +59,21 @@
 | 기호 | `구현` (백엔드) | `연동` (프론트) |
 | --- | --- | --- |
 | ✅ | 진입점이 있고 호출 가능하다 | 화면이 실 API를 부른다 |
-| 🟡 | 로직은 있으나 **부를 자리가 없다** (컨트롤러·빈 등록 누락) | 계약 경로에 **목 분기**가 남아 있다 |
+| 🟡 | 로직 또는 일부 트리거가 있으나 **계약 전체가 연결되지 않았다** | 계약 경로에 **목 분기**가 남아 있다 |
 | ❌ | 없다 | 부르는 코드가 없다 |
 | 🚫 | 폐기된 계약 | — |
 | — | | 연동 대상이 아니다 (INTERNAL·서버 내부 처리) |
 
-**🟡(구현)은 「미구현」이 아니라 「연결 누락」이다.** 티켓 성격이 달라 구분한다.
+**🟡(구현)은 「미구현」이 아니라 「부분 구현 또는 연결 누락」이다.** 티켓 성격이 달라 구분한다.
 
 ### 집계
 
 | | ✅ | 🟡 | ❌ | 🚫 | — |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **구현** | 67 | 10 | 20 | 1 | |
-| **연동** | 58 | 9 | 17 | | 14 |
+| **구현** | 67 | 12 | 16 | 3 | |
+| **연동** | 58 | 9 | 15 | | 16 |
 
-연동 `—` 14건(INTERNAL 13 + 폐기 1)을 빼면 **프론트가 붙여야 할 84행 중 58행이 붙었다.**
+연동 `—` 16건(INTERNAL 13 + 폐기 3)을 빼면 **프론트가 붙여야 할 82행 중 58행이 붙었다.**
 
 **세는 단위는 「행」이지 「기능」이 아니다.** 한 기능이 여러 행을 갖는다 — `CHAT-02`는 등록·해제
 2행, `CHAT-01`은 송신·수신 2행이다. 기능 단위로 세면 같은 표에서 다른 숫자가 나온다.
@@ -85,7 +88,7 @@
 | --- | --- | --- | --- | --- | --- |
 | ❌ | ❌ | `AI-03` | `GET` | [/api/v1/auction-rooms/{auctionId}/catch-up-summary](./auction/ai-03-get-auction-rooms-by-auctionid-catch-up-summary-2ae776eb.md) | 매핑 없음 (`75`) / 프론트는 `catchUpSummaryAvailable: false`로 카드를 감춘다 |
 | 🟡 | 🟡 | `BID-03` | `POST` | [/api/v1/auctions/{auctionId}/extensions](./auction/bid-03-post-auctions-by-auctionid-extensions-408776eb.md) | `AuctionExtensionService`·`RedisAuctionExtensionProcessor`·`extend-auction.lua`·JPA 어댑터에 WS 발행(`115`)까지 있으나 **`@PostMapping("/extensions")`이 없어 패키지 밖 참조가 0건** (`81` 진행 중) / 목 `bids.ts:116` |
-| ❌ | ✅ | `BID-05` | `WS` | [/topic/auctions/{auctionId}](./auction/bid-05-ws-topic-auctions-by-auctionid-4ef776eb.md) | `TIME_SYNC` 문자열 0건 / `handlers.ts:109` 수신 대기 |
+| 🟡 | ✅ | `BID-05` | `WS` | [/topic/auctions/{auctionId}](./auction/bid-05-ws-topic-auctions-by-auctionid-4ef776eb.md) | 연장 직후 `TIME_SYNC`는 `StompAuctionExtendedEventPublisher`가 발행한다. 구독·재연결·시작·30초 주기 트리거는 아직 없다 / `handlers.ts` 수신 구현 |
 | ❌ | — | `BID-07` | `INTERNAL` | [내부 처리 (비크리 엔진)](./auction/bid-07-internal-internal-c29776eb.md) | `JpaAuctionResultQueryAdapter:21`이 「`auction_result`에 쓰는 운영 코드는 아직 없다」고 명시 (`89`, 진행 이벤트 연동 `145`). **이게 막혀 있어 아래 WS 이벤트 3개가 연쇄로 안 나간다** |
 | ✅ | 🟡 | `DEAL-06, DEAL-08` | `GET` | [/api/v1/auction-rooms/{auctionId}/result](./auction/deal-06-deal-08-get-auction-rooms-by-auctionid-result-800776eb.md) | `AuctionResultController` / `resultSource.ts:20` 목 — **의도된 데모 경로다**(`results.ts`에 폴백이 없어 지우면 목 모드가 실 서버를 때린다) |
 | ✅ | ✅ | `DEAL-09` | `POST` | [/api/v1/admin/auctions/{auctionId}/force-end](./auction/deal-09-post-admin-auctions-by-auctionid-force-end-0c1776eb.md) | `AdminAuctionForceEndController` / `useAdminForceEnd.ts:112`. ⚠️ `ADMIN` 계정이 아직 없다 |
@@ -103,11 +106,11 @@
 | ❌ | ✅ | `AUCTION_ENDED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-ended.md) | 문자열 0건 (BID-07 연쇄, `89`) / `handlers.ts:117` |
 | 🟡 | ✅ | `AUCTION_EXTENDED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-extended.md) | `StompAuctionExtendedEventPublisher:57`이 발행하나(`115`), 트리거인 `AuctionExtensionService`에 진입점이 없어 **도달 불가** — 위 BID-03과 한 몸이다 / `handlers.ts:113` |
 | ❌ | ✅ | `AUCTION_NO_SALE` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-no-sale.md) | 문자열 0건 (BID-07 연쇄, `89`) / `handlers.ts:121` |
-| ❌ | ❌ | `AUCTION_PAUSED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-paused.md) | 문자열 0건 / `socket/types.ts:120`이 「정의하지 않는다」로 명시 (429) |
-| ❌ | ❌ | `AUCTION_RESUMED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-resumed.md) | 문자열 0건 / 위와 같이 정의 제외 |
+| 🚫 | — | `AUCTION_PAUSED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-paused.md) | 폐기 (2026-08-01) — 공개 일시정지 상태를 사용하지 않는다 |
+| 🚫 | — | `AUCTION_RESUMED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-resumed.md) | 폐기 (2026-08-01) — 재개 이벤트 없이 기존 `endAt`을 유지한다 |
 | ❌ | ✅ | `AUCTION_SETTLED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-settled.md) | 문자열 0건 (BID-07 연쇄, `89`) / `handlers.ts:119` |
 | ✅ | ✅ | `AUCTION_STARTED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-started.md) | `StompAuctionStartedEventPublisher:52` / `handlers.ts:111` |
-| ❌ | ✅ | `TIME_SYNC` | `WS` | [/topic/auctions/{auctionId}](./auction/events/time-sync.md) | 문자열 0건 / `handlers.ts:109` |
+| 🟡 | ✅ | `TIME_SYNC` | `WS` | [/topic/auctions/{auctionId}](./auction/events/time-sync.md) | 연장 직후 발행만 구현. 구독·재연결·시작·30초 주기 발행이 남았다 / `handlers.ts` |
 
 ### `bid` — 8건
 
@@ -276,27 +279,27 @@
 `ROOM-08` · `CHAT-02` POST · `CHAT-02` DELETE · `DEAL-01` · `LIVE_ENDED` · `LIVE-06` ·
 `PRED-04`(BE는 `103` 완료) · `AI-04`. **프론트 작업만 남았다.**
 
-**② 화면이 부르는데 서버에 도달할 데가 없다 — 12행.**
+**② 화면 계약에 비해 서버 구현이 부족하다 — 12행.**
 
-- 서버에 아예 없다 — 7행 (구현 ❌ · 연동 ✅): `WS-03`(`261`) · `AI-05` WS(`250`) ·
-  `BID-05`와 `TIME_SYNC`(같은 이벤트 문서 2건) · `AUCTION_ENDED` · `AUCTION_NO_SALE` ·
-  `AUCTION_SETTLED`(뒤 셋은 `89` 연쇄)
-- 코드는 있는데 도달 못 한다 — 5행 (구현 🟡 · 연동 ✅): `CHAT-01` 송·수신 2행 ·
-  `CHAT-06` WS 2행 · `AUCTION_EXTENDED`
+- 서버에 아예 없다 — 5행 (구현 ❌ · 연동 ✅): `WS-03`(`261`) · `AI-05` WS(`250`) ·
+  `AUCTION_ENDED` · `AUCTION_NO_SALE` · `AUCTION_SETTLED`(뒤 셋은 `89` 연쇄)
+- 코드가 일부 있거나 도달하지 못한다 — 7행 (구현 🟡 · 연동 ✅): `BID-05` · `TIME_SYNC` ·
+  `CHAT-01` 송·수신 2행 · `CHAT-06` WS 2행 · `AUCTION_EXTENDED`
 
-이 중 **`WS-03 realtime-state`가 실서버에서 바로 깨진다** — 프론트에 목 분기가 없어
-재접속 스냅샷 복원이 통째로 실패한다. `CHAT-01`은 전송이 도달하지 못한다.
+`BID-05`와 `TIME_SYNC`는 연장 직후 발행만 있고 구독·재연결·시작·30초 주기 트리거가 남았다.
+`WS-03 realtime-state`는 프론트에 목 분기가 없어 실서버 재접속 스냅샷 복원이 실패한다.
 
-**③ 로직은 다 있는데 진입점만 없다 — 10행** (구현 🟡).
-`BID-03` 연장(`81`) · `AUCTION_EXTENDED` · `PRED-05` 리더보드(`104`) ·
-`PNT-05` 베팅 포인트 지급(`505`) · `CHAT-01` 계열 6행(`539`).
-컨트롤러나 빈 등록 한 조각이 빠져 참조가 0건이다.
-**미구현이 아니라 연결 누락이라 티켓 성격이 다르다.**
+**③ 로직 또는 일부 구현은 있지만 계약 전체가 연결되지 않았다 — 12행** (구현 🟡).
+`BID-03` 연장(`81`) · `AUCTION_EXTENDED` · `BID-05` · `TIME_SYNC` ·
+`PRED-05` 리더보드(`104`) · `PNT-05` 베팅 포인트 지급(`505`) ·
+`CHAT-01` 계열 6행(`539`).
+`BID-05` 계열은 일부 발생 조건만 구현됐고, 나머지는 컨트롤러나 빈 등록 같은 연결 지점이 빠졌다.
+**미구현과 부분 구현·연결 누락은 티켓 성격이 다르다.**
 
 **④ 양쪽 다 없다 — 나머지.** `AI-01`(`97`) · `AI-02`(`98`) · `AI-03`(`75`) ·
 `PNT-04` 결제 · `BID-07` 비크리 엔진(`89`) · `BID-08`(`85`) · `BID-10`(`86`) ·
-`SETTLEMENT_PROGRESS` · `AUCTION_PAUSED`/`RESUMED`(프론트가 정의 제외를 명시, `429`) ·
-`AI-05` LLM 판정(`250`).
+`SETTLEMENT_PROGRESS` · `AI-05` LLM 판정(`250`).
+폐기된 `AUCTION_PAUSED`·`AUCTION_RESUMED`는 구현 대상에서 제외한다.
 
 **`BID-07` 비크리 엔진이 최대 병목이다.** 이게 없어서 경매가 정상 종료되지 않고,
 `AUCTION_ENDED`·`NO_SALE`·`SETTLED`와 `BID-10` 집계 진행 이벤트가 전부 연쇄로 막혀 있다

@@ -31,8 +31,8 @@
 | `BID-07` | `AUCTION_ENDED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/auction-ended.md) |
 | `BID-03` | `AUCTION_EXTENDED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/auction-extended.md) |
 | `BID-07` | `AUCTION_NO_SALE` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/auction-no-sale.md) |
-| `BID-05` | `AUCTION_PAUSED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/auction-paused.md) |
-| `BID-05` | `AUCTION_RESUMED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/auction-resumed.md) |
+| `—` | `AUCTION_PAUSED` | `/topic/auctions/{auctionId}` | 🚫 폐기 (2026-08-01) | [폐기 사유](./events/auction-paused.md) |
+| `—` | `AUCTION_RESUMED` | `/topic/auctions/{auctionId}` | 🚫 폐기 (2026-08-01) | [폐기 사유](./events/auction-resumed.md) |
 | `BID-07` | `AUCTION_SETTLED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/auction-settled.md) |
 | `ROOM-05` | `AUCTION_STARTED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/auction-started.md) |
 | `BID-05` | `TIME_SYNC` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/time-sync.md) |
