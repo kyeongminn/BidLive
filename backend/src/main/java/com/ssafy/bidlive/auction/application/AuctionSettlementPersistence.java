@@ -15,6 +15,8 @@ public interface AuctionSettlementPersistence {
 
 	List<FinalBid> findFinalBids(long auctionId);
 
+	Optional<StoredResult> findStoredResult(long auctionId);
+
 	List<OutstandingBidHold> findOutstandingBidHolds(long auctionId);
 
 	BidCounts countBids(long auctionId);
@@ -39,6 +41,7 @@ public interface AuctionSettlementPersistence {
 		long bidId,
 		long participantId,
 		long memberId,
+		String nickname,
 		long amount,
 		Instant submittedAt
 	) {
@@ -51,6 +54,20 @@ public interface AuctionSettlementPersistence {
 				submittedAt
 			);
 		}
+	}
+
+	/** 재시도가 포인트를 다시 건드리지 않고 Redis 완료만 복구할 때 읽는 결과다. */
+	record StoredResult(
+		long auctionResultId,
+		String resultStatus,
+		String terminationReason,
+		Long winnerMemberId,
+		String winnerNickname,
+		Long highestBidAmount,
+		Long secondHighestBidAmount,
+		Long finalPrice,
+		Instant settledAt
+	) {
 	}
 
 	/** 아직 차감하거나 돌려줘야 하는 입찰별 거래 포인트 홀드다. */

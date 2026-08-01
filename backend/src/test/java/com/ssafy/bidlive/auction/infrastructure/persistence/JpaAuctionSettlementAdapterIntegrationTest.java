@@ -8,6 +8,9 @@ import java.util.List;
 import com.ssafy.bidlive.auction.application.AuctionSettlementPersistence.ResultWrite;
 import com.ssafy.bidlive.auction.application.AuctionSettlementPointResult;
 import com.ssafy.bidlive.auction.application.AuctionSettlementPointService;
+import com.ssafy.bidlive.auction.application.AuctionSettlementResult;
+import com.ssafy.bidlive.auction.application.AuctionSettlementStatus;
+import com.ssafy.bidlive.auction.application.AuctionSettlementTransactionService;
 import com.ssafy.bidlive.auction.domain.VickreyPriceDecisionType;
 import com.ssafy.bidlive.auction.domain.VickreySettlementDecision;
 import com.ssafy.bidlive.auction.domain.VickreySettlementOutcome;
@@ -32,6 +35,9 @@ class JpaAuctionSettlementAdapterIntegrationTest {
 
 	@Autowired
 	private AuctionSettlementPointService pointService;
+
+	@Autowired
+	private AuctionSettlementTransactionService transactionService;
 
 	@Autowired
 	private EntityManager entityManager;
@@ -202,6 +208,39 @@ class JpaAuctionSettlementAdapterIntegrationTest {
 	}
 
 	@Test
+	void commitsFullSoldSettlementAndReusesStoredResult() {
+		AuctionSettlementResult result = transactionService.settle(
+			AUCTION_ID,
+			END_AT
+		);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(result.status()).isEqualTo(AuctionSettlementStatus.SETTLED);
+		assertThat(result.finalPrice()).isEqualTo(74_000L);
+		assertThat(roomStatus()).isEqualTo("ENDED");
+		assertThat(walletBalances(9762L)).containsExactly(26_000L, 0L);
+		assertThat(walletBalances(9763L)).containsExactly(100_000L, 0L);
+		assertThat(dealRow()).containsExactly(
+			9761L,
+			9762L,
+			74_000L,
+			74_000L,
+			"HELD",
+			"WAITING_ADDRESS"
+		);
+
+		AuctionSettlementResult retried = transactionService.settle(
+			AUCTION_ID,
+			END_AT.plusSeconds(1)
+		);
+		assertThat(retried.status())
+			.isEqualTo(AuctionSettlementStatus.SETTLED);
+		assertThat(retried.newlySettled()).isFalse();
+		assertThat(dealCount()).isEqualTo(1L);
+	}
+
+	@Test
 	void insertsSoldResultOnceAndMarksLiveRoomEnded() {
 		ResultWrite result = new ResultWrite(
 			AUCTION_ID,
@@ -307,6 +346,36 @@ class JpaAuctionSettlementAdapterIntegrationTest {
 			""")
 			.setParameter("memberId", memberId)
 			.getSingleResult();
+	}
+
+	private Object[] dealRow() {
+		return (Object[]) entityManager.createNativeQuery("""
+			SELECT
+				seller_member_id, buyer_member_id,
+				final_price, escrow_amount, escrow_status, deal_status
+			FROM deal
+			WHERE auction_result_id = (
+				SELECT auction_result_id
+				FROM auction_result
+				WHERE auction_room_id = :auctionId
+			)
+			""")
+			.setParameter("auctionId", AUCTION_ID)
+			.getSingleResult();
+	}
+
+	private long dealCount() {
+		return ((Number) entityManager.createNativeQuery("""
+			SELECT COUNT(*)
+			FROM deal
+			WHERE auction_result_id = (
+				SELECT auction_result_id
+				FROM auction_result
+				WHERE auction_room_id = :auctionId
+			)
+			""")
+			.setParameter("auctionId", AUCTION_ID)
+			.getSingleResult()).longValue();
 	}
 
 	private List<String> settlementLedgerRows() {

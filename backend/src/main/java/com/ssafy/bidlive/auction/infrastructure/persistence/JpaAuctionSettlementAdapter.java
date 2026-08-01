@@ -41,6 +41,7 @@ public class JpaAuctionSettlementAdapter
 			latest.bid_id,
 			latest.auction_participant_id,
 			latest.member_id,
+			latest.nickname,
 			latest.amount,
 			latest.submitted_at
 		FROM (
@@ -48,12 +49,14 @@ public class JpaAuctionSettlementAdapter
 				bid.bid_id,
 				participant.auction_participant_id,
 				participant.member_id,
+				member.nickname,
 				bid.amount,
 				bid.submitted_at
 			FROM bid
 			JOIN auction_participant participant
 				ON participant.auction_participant_id =
 					bid.auction_participant_id
+			JOIN member ON member.member_id = participant.member_id
 			WHERE participant.auction_room_id = :auctionId
 				AND participant.participation_type = 'BIDDER'
 			ORDER BY
@@ -65,6 +68,27 @@ public class JpaAuctionSettlementAdapter
 			latest.amount DESC,
 			latest.submitted_at ASC,
 			latest.bid_id ASC
+		""";
+
+	private static final String FIND_STORED_RESULT = """
+		SELECT
+			result.auction_result_id,
+			result.result_status,
+			result.termination_reason,
+			winner.member_id,
+			winner.nickname,
+			result.highest_bid_amount,
+			result.second_highest_bid_amount,
+			result.final_price,
+			COALESCE(room.ended_at, result.created_at)
+		FROM auction_result result
+		JOIN auction_room room
+			ON room.auction_room_id = result.auction_room_id
+		LEFT JOIN auction_participant participant
+			ON participant.auction_participant_id =
+				result.winner_participant_id
+		LEFT JOIN member winner ON winner.member_id = participant.member_id
+		WHERE result.auction_room_id = :auctionId
 		""";
 
 	private static final String COUNT_BIDS = """
@@ -173,10 +197,33 @@ public class JpaAuctionSettlementAdapter
 				toLong(row[0]),
 				toLong(row[1]),
 				toLong(row[2]),
-				toLong(row[3]),
-				toInstant(row[4])
+				(String) row[3],
+				toLong(row[4]),
+				toInstant(row[5])
 			))
 			.toList();
+	}
+
+	@Override
+	public Optional<StoredResult> findStoredResult(long auctionId) {
+		List<?> rows = entityManager.createNativeQuery(FIND_STORED_RESULT)
+			.setParameter("auctionId", auctionId)
+			.getResultList();
+		if (rows.isEmpty()) {
+			return Optional.empty();
+		}
+		Object[] row = (Object[]) rows.getFirst();
+		return Optional.of(new StoredResult(
+			toLong(row[0]),
+			(String) row[1],
+			(String) row[2],
+			nullableLong(row[3]),
+			(String) row[4],
+			nullableLong(row[5]),
+			nullableLong(row[6]),
+			nullableLong(row[7]),
+			toInstant(row[8])
+		));
 	}
 
 	@Override
@@ -260,6 +307,10 @@ public class JpaAuctionSettlementAdapter
 
 	private static long toLong(Object value) {
 		return ((Number) value).longValue();
+	}
+
+	private static Long nullableLong(Object value) {
+		return value == null ? null : toLong(value);
 	}
 
 	private static Instant toInstant(Object value) {

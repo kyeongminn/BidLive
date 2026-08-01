@@ -18,9 +18,8 @@ import org.springframework.stereotype.Repository;
 /**
  * PostgreSQL에서 경매 결과와 참여자별 정산을 읽는다.
  *
- * <p>⚠️ <b>{@code auction_result}에 쓰는 운영 코드는 아직 없다</b> — 비크리 낙찰 집계가
- * 붙기 전까지 이 어댑터의 헤더 조회는 항상 정산 전(결과 없음)으로 나오고,
- * 서비스가 409를 돌려준다. 읽기 계약을 먼저 고정해 두는 것이 이 구현의 목적이다.
+ * <p>{@code auction_result}는 BID-07 정상 정산과 DEAL-09 강제 종료가 작성하며, 이 어댑터는
+ * 커밋된 결과만 조회 응답으로 변환한다.
  */
 @Repository
 public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersistence {

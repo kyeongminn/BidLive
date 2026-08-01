@@ -19,6 +19,8 @@ import java.util.concurrent.TimeUnit;
 
 import com.ssafy.bidlive.auction.application.AuctionSettlementClaimCommand;
 import com.ssafy.bidlive.auction.application.AuctionSettlementClaimResult;
+import com.ssafy.bidlive.auction.application.AuctionSettlementCompletionCommand;
+import com.ssafy.bidlive.auction.application.AuctionSettlementCompletionResult;
 import com.ssafy.bidlive.common.support.redis.RealtimeAuctionRedisKey;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +44,7 @@ class RedisAuctionSettlementClaimProcessorIntegrationTest {
 	private LettuceConnectionFactory connectionFactory;
 	private StringRedisTemplate redisTemplate;
 	private RedisAuctionSettlementClaimProcessor processor;
+	private RedisAuctionSettlementCompletionProcessor completionProcessor;
 
 	@BeforeAll
 	void startRedis() throws Exception {
@@ -67,6 +70,8 @@ class RedisAuctionSettlementClaimProcessorIntegrationTest {
 		redisTemplate = new StringRedisTemplate(connectionFactory);
 		redisTemplate.afterPropertiesSet();
 		processor = new RedisAuctionSettlementClaimProcessor(redisTemplate);
+		completionProcessor =
+			new RedisAuctionSettlementCompletionProcessor(redisTemplate);
 	}
 
 	@AfterEach
@@ -104,6 +109,43 @@ class RedisAuctionSettlementClaimProcessorIntegrationTest {
 			.isEqualTo(Long.toString(END_AT.toEpochMilli()));
 		assertThat(hashValue("version")).isEqualTo("8");
 		assertThat(hashValue("updatedAt")).isEqualTo(END_AT.toString());
+	}
+
+	@Test
+	void completesSettlingStateAndKeepsAlreadyEndedIdempotent() {
+		initializeAuction("LIVE", END_AT, 7);
+		assertThat(processor.claim(command(END_AT)))
+			.isEqualTo(AuctionSettlementClaimResult.CLAIMED);
+
+		AuctionSettlementCompletionCommand completion =
+			new AuctionSettlementCompletionCommand(
+				AUCTION_ID,
+				END_AT.plusSeconds(1)
+			);
+		assertThat(completionProcessor.complete(completion))
+			.isEqualTo(AuctionSettlementCompletionResult.COMPLETED);
+		assertThat(hashValue("status")).isEqualTo("ENDED");
+		assertThat(hashValue("version")).isEqualTo("9");
+		assertThat(hashValue("updatedAt"))
+			.isEqualTo(END_AT.plusSeconds(1).toString());
+		assertThat(completionProcessor.complete(completion))
+			.isEqualTo(AuctionSettlementCompletionResult.ALREADY_ENDED);
+	}
+
+	@Test
+	void rejectsCompletionForMissingOrNonSettlingState() {
+		AuctionSettlementCompletionCommand completion =
+			new AuctionSettlementCompletionCommand(AUCTION_ID, END_AT);
+		assertThat(completionProcessor.complete(completion))
+			.isEqualTo(
+				AuctionSettlementCompletionResult.AUCTION_NOT_FOUND
+			);
+
+		initializeAuction("LIVE", END_AT, 7);
+		assertThat(completionProcessor.complete(completion))
+			.isEqualTo(
+				AuctionSettlementCompletionResult.AUCTION_NOT_SETTLING
+			);
 	}
 
 	@Test

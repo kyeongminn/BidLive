@@ -23,6 +23,7 @@ class AuctionSettlementPersistenceTest {
 			11L,
 			21L,
 			31L,
+			"입찰자",
 			82_000L,
 			SUBMITTED_AT
 		);
