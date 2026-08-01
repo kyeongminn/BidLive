@@ -3,13 +3,19 @@
 // 명세 근거
 // - 금액 직접 입력 입찰: POST /api/v1/auctions/{auctionId}/bids        (BID-06, `Idempotency-Key` 헤더)
 // - 판매자 방송 연장:    POST /api/v1/auctions/{auctionId}/extensions  (BID-03, 본문 없음·항상 5분)
-// - 입찰 흐름 그래프:    GET  /api/v1/auctions/{auctionId}/bid-flow    (BID-08, ENDED에서만)
+//
+// ⚠️ **`GET /api/v1/auctions/{auctionId}/bid-flow`(BID-08 「입찰 흐름 그래프」)는 폐기됐다** —
+// 명세에서 폐기 확정됐다(2026-08-01). **낙찰** 결과 화면의 입찰 내역은 경매 결과 조회 응답의
+// `bids[]`가 그대로 주고(`SoldAuctionResult`), 유찰 화면은 애초에 입찰 내역을 그리지 않는다
+// (`NoSaleAuctionResult`에는 `bids[]`도 `reservePrice`도 없다 — `shared/api/results.ts`).
+// 즉 이 API를 쓸 화면이 없었다. FE에 있던 `getBidFlow`·`BidFlowResponse`는
+// 호출처가 없어 걷어냈다(S15P11A704-544).
 //
 // WS-03 경매 상태 스냅샷은 여기 없다 — `features/live/socket/realtimeState.ts`가 유일한 구현이다
 // (S15P11A704-388). 예전에 이 파일에도 같은 타입·함수가 있었지만 아무도 쓰지 않는 사본이었다.
 //
 // AGENTS.md 규칙 6(비크리 비공개): 입찰 REST 응답에는 **본인 금액과 홀드 정보만** 들어온다.
-// 타인 금액·최고가·2등가·순위는 종료 후 `bid-flow`/결과 조회에서만, 그것도 마스킹된 채로 온다.
+// 타인 금액·최고가·2등가·순위는 종료 후 결과 조회에서만, 그것도 마스킹된 채로 온다.
 
 import { http } from '@/shared/api/http'
 import { idempotent, newRequestId } from '@/shared/api/idempotency'
@@ -49,7 +55,7 @@ export interface ExtendAuctionResponse {
   remainingExtensions: number
 }
 
-// ── 입찰 흐름 (BID-08) ──
+// ── 마스킹된 입찰 내역 (결과 조회 응답의 `bids[]`가 쓴다) ──
 
 /**
  * 본인 행을 가리키는 `bidderLabel` 값.
@@ -65,13 +71,6 @@ export interface MaskedBidEntry {
   bidderLabel: string
   amount: number
   submittedAt: IsoDateTime
-}
-
-export interface BidFlowResponse {
-  auctionId: Id
-  reservePrice: number
-  finalPrice: number | null
-  items: MaskedBidEntry[]
 }
 
 // ── 참여 역할 ──
@@ -127,23 +126,5 @@ export async function extendAuction(auctionId: Id): Promise<ExtendAuctionRespons
   const { data } = await http.post<ExtendAuctionResponse>(
     `${AUCTIONS_PATH}/${auctionId}/extensions`,
   )
-  return data
-}
-
-/** BID-08 종료된 경매의 마스킹된 전체 입찰 흐름. 진행 중에는 제공되지 않는다 */
-export async function getBidFlow(auctionId: Id): Promise<BidFlowResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    return {
-      auctionId,
-      reservePrice: 50_000,
-      finalPrice: 74_000,
-      items: [
-        { bidderLabel: '김**', amount: 62_000, submittedAt: new Date().toISOString() },
-        { bidderLabel: '나', amount: 82_000, submittedAt: new Date().toISOString() },
-      ],
-    }
-  }
-  const { data } = await http.get<BidFlowResponse>(`${AUCTIONS_PATH}/${auctionId}/bid-flow`)
   return data
 }
