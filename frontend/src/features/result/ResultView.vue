@@ -6,13 +6,14 @@
 //   ② 낙찰자 정산 카드 — 홀드(내 입찰가) → 2등가 차감 → 차액 즉시 복구
 //   ③ 전체 입찰 원장 — 전원 마스킹, 본인 행만 "나", 2등가 행 강조 (AGENTS.md 규칙 6)
 //   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 + PRED-03 신호 수신 시 1회 재조회 + 수동 「다시 확인」
-//      (규칙 7, 신 설계)
+//      (규칙 7, 신 설계). 신호를 받으려면 이 화면도 메인 토픽에 붙어 있어야 한다 — 아래 onMounted.
 //
 // 유찰·강제 종료는 역할 분기 자체가 없고 정산 카드 구성도 달라 별도 라우트다(docs/02) —
 // 결과가 `SOLD`가 아니면 `/rooms/:id/nosale`로 넘긴다.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
+import { isMockApi } from '@/shared/api/mock'
 import { useRoomStore } from '@/stores/room'
 import { useLiveStore } from '@/stores/live'
 import { MY_BID_LABEL } from '@/shared/api/bids'
@@ -226,6 +227,33 @@ async function load() {
 onMounted(() => {
   void room.loadRoomDetail(auctionId.value)
   void load()
+  // PRED-03 신호를 받으려면 이 화면도 메인 토픽(`/topic/auctions/{id}`)에 붙어 있어야 한다
+  // (S15P11A704-546). 라이브·대기방이 언마운트하며 자기 연결을 끊으므로, **결과 화면에 머무는 동안**
+  // 끝나는 정산은 여기서 연 연결로만 들어온다.
+  //
+  // 결과 전용 경량 옵션(메인 토픽만·WS-03 재생 생략)을 새로 만들지 않고 `live.connect`를 그대로 쓴다 —
+  // 딸려 오는 채팅 구독은 **수신만 하고 이 화면이 읽지 않아서** 무해하고("종료된 방이라 안 흐른다"가
+  // 아니다), 스냅샷 404는 라이브가 이미 매번 삼키고 있는 것(realtime-state 컨트롤러 미구현)이라
+  // 새 실패가 아니다. 구독 인가도 `/topic/auctions/{id}`는 상태와 무관하게 열려 있다
+  // (BE StompSubscriptionAuthorizationService).
+  //
+  // ⚠️ 대신 **시청자 집계에는 잡힌다.** BE `ViewerSessionStompEventListener`는 경매 상태를 보지 않고
+  // auctionId로 해석되는 SUBSCRIBE를 전부 시청 세션으로 기록한 뒤 VIEWER_COUNT를 다시 쏜다 —
+  // 결과 화면 체류자가 **종료된 방의 시청자로 집계된다.** 이 화면은 viewerCount를 그리지 않아 렌더에는
+  // 영향이 없고, 메인 토픽 하나만 구독해도 같은 경로로 세므로 경량 옵션으로도 못 피한다(BE 게이트 문제).
+  //
+  // 목 모드는 붙지 않는다: 실 WS가 없어 `connect`가 목 라이브 피드(타이머)를 돌리는데, 그 피드는
+  // PREDICTION_SETTLED를 보내지 않고 결과 화면이 읽지도 않는 집계만 흔든다. 목 결과 화면은 애초에
+  // `resultSource`의 fixture 데모다.
+  if (!isMockApi()) void live.connect(auctionId.value)
+})
+
+onUnmounted(() => {
+  // 다음 화면이 이미 자기 연결을 세웠으면 **그 연결을 끊지 않는다** — 세대 가드가 스토어 안에 있다
+  // (S15P11A704-329). 라이브처럼 지연 `$reset()`을 걸지 않는 이유: 이 화면이 스토어에 남기는 값
+  // (viewerCount·roomId·connectionStatus처럼 연결이 채운 것)을 그때까지 읽는 화면이 없고, 다음 방
+  // 입장의 `joinRoom`이 어차피 통째로 지운다 — 지연 정리를 걸어 경합을 하나 더 만들 이유가 없다.
+  if (!isMockApi()) void live.disconnect()
 })
 
 /**
@@ -237,10 +265,10 @@ onMounted(() => {
  * `settlementStatus` 값은 보지 않는다: 실서버가 `data: {}`를 보내 필드가 없고, `FAILED`여도 다시 물어야
  * 화면이 "집계 중"에 굳지 않는다. 재조회가 또 409면 `loadBands`가 기존 안내 문구로 되돌린다.
  *
- * ⚠️ 이 화면은 소켓을 구독하지 않는다 — 라이브 화면이 언마운트하며 `live.disconnect()`를 부르므로,
- * **지금은 라이브에 머무는 동안 도착한 신호만** 이 값에 남는다. 결과 화면을 열어 둔 채 정산이 끝나는
- * 경로는 밴드 자리의 「다시 확인」 버튼(`PredictionBandChart`의 `retry` → `loadBands`)이 받는다 —
- * 자동으로 풀리게 하려면 결과 라우트도 토픽을 구독해야 한다 — 후속 546.
+ * 신호가 실제로 도달하는 경로는 **이 화면이 직접 연 연결**이다(위 onMounted, S15P11A704-546) —
+ * 라이브가 언마운트하며 자기 연결을 끊으므로 결과 화면을 열어 둔 채 정산이 끝나면 여기서 받는다.
+ * 밴드 자리의 「다시 확인」 버튼(`PredictionBandChart`의 `retry` → `loadBands`)은 그대로 남는다:
+ * 목 모드·연결 실패·신호 유실에서 사용자가 직접 부를 수 있는 유일한 계기다.
  */
 watch(
   () => live.predictionSettlement,
