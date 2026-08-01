@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Objects;
 
+import com.ssafy.bidlive.auction.application.AuctionTimeSyncPublisher;
 import com.ssafy.bidlive.common.event.WsEvent;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -13,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 /** 경매 마감 시각과 메시지 생성 시각을 TIME_SYNC 계약으로 변환해 방 전체에 발행한다. */
 @Component
-public class StompAuctionTimeSyncPublisher {
+public class StompAuctionTimeSyncPublisher implements AuctionTimeSyncPublisher {
 
 	static final String DESTINATION_PATTERN = "/topic/auctions/%d";
 	static final String EVENT_TYPE = "TIME_SYNC";
@@ -41,6 +42,7 @@ public class StompAuctionTimeSyncPublisher {
 		this.clock = Objects.requireNonNull(clock, "clock");
 	}
 
+	@Override
 	public void publish(long auctionId, Instant endAt) {
 		Objects.requireNonNull(endAt, "endAt");
 		messagingTemplate.convertAndSend(
