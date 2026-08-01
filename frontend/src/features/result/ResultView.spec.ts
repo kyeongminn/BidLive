@@ -12,8 +12,9 @@ import type { PredictionResultsResponse } from '@/shared/api/predictions'
 // 신호가 오면 **한 번 더** 부르는 것이 명세 처리 규칙이다 — 폴링은 금지라 이 재조회 계기가 사라지면
 // 화면은 새로고침 전까지 영원히 "정산이 끝나면 공개돼요"로 굳는다. 조용히 깨지는 배선이라 잠근다.
 //
-// 이 화면은 소켓을 안 듣기 때문에(라이브가 언마운트하며 disconnect) 결과 화면을 열어 둔 채 정산이
-// 끝나는 경로는 신호가 아니라 안내 문구 자리의 「다시 확인」 버튼이 받는다 — 아래 두 번째 describe.
+// 신호가 실제로 도달하려면 이 화면이 **직접** 메인 토픽에 붙어 있어야 한다 — 라이브가 언마운트하며
+// 자기 연결을 끊기 때문이다(S15P11A704-546, 아래 세 번째 describe). 「다시 확인」 버튼은 신호가 없는
+// 경우(목 모드·연결 실패)의 수동 계기로 남는다 — 아래 두 번째 describe.
 
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -35,6 +36,14 @@ vi.mock('./resultSource', async () => {
     loadAuctionResult: auctionResultMock,
     loadPredictionResults: predictionResultsMock,
   }
+})
+
+// 소켓 연결은 **실 모드에서만** 선다(546) — 모드 스위치를 값으로 바꿀 수 있게 두고 기본은 목 모드로
+// 둔다(기존 describe들이 연결 없이 신호만 다루던 조건 그대로).
+const { mockApi } = vi.hoisted(() => ({ mockApi: { value: true } }))
+vi.mock('@/shared/api/mock', async () => {
+  const actual = await vi.importActual<typeof import('@/shared/api/mock')>('@/shared/api/mock')
+  return { ...actual, isMockApi: () => mockApi.value }
 })
 
 // 방 제목을 위한 상세 조회는 이 스펙과 무관하다 — 네트워크로 새지 않게 막는다.
@@ -82,6 +91,7 @@ const mountView = () =>
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  mockApi.value = true
   // jsdom엔 matchMedia가 없다 — 낙찰가 카운트업(useCountUp)이 감속 설정을 물어보다 터진다.
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   auctionResultMock.mockResolvedValue(soldResult)
@@ -207,5 +217,46 @@ describe('ResultView — 밴드 미공개 시 수동 재조회', () => {
     await flushPromises()
 
     expect(retryButton(wrapper)).toHaveLength(0)
+  })
+})
+
+// 위 재조회 배선을 실전에서 발화시키는 부분 (S15P11A704-546).
+//
+// 543이 신호→재조회를 깔아 뒀지만 이 화면이 소켓에 붙지 않아 신호가 도착할 길이 없었다 —
+// 라이브가 언마운트하며 `live.disconnect()`를 부르기 때문이다. 연결이 빠지면 watch는 그대로 남은 채
+// **조용히** 죽고, 화면은 새로고침 전까지 안내 문구에 굳는다. 그래서 연결·정리 두 지점을 잠근다.
+//
+// 세대 가드(라이브 언마운트의 늦은 꼬리가 이 화면의 연결을 끊는 경합)는 스토어 쪽 관심사라
+// `stores/live.spec.ts`가 잠근다 — 실 모드 경합은 그 파일에 적힌 이유로 이 하네스에서 재현되지 않는다.
+describe('ResultView — 메인 토픽 구독 (S15P11A704-546)', () => {
+  it('실 모드는 마운트에서 붙고 언마운트에서 끊는다', async () => {
+    mockApi.value = false
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    const live = useLiveStore()
+    const connect = vi.spyOn(live, 'connect').mockResolvedValue()
+    const disconnect = vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(connect).toHaveBeenCalledWith(7) // 질문 큐 옵션은 켜지 않는다(판매자 전용, 541)
+    expect(disconnect).not.toHaveBeenCalled()
+
+    wrapper.unmount()
+
+    expect(disconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('목 모드는 붙지 않는다 — 목 피드는 신호를 안 보내고 결과 화면이 안 읽는 집계만 흔든다', async () => {
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    const live = useLiveStore()
+    const connect = vi.spyOn(live, 'connect').mockResolvedValue()
+    const disconnect = vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+    wrapper.unmount()
+
+    expect(connect).not.toHaveBeenCalled()
+    expect(disconnect).not.toHaveBeenCalled()
   })
 })
