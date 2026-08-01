@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import type { ParticipationType } from '@/shared/lib/participation'
 import type { ChatSendPayload } from '@/features/live/socket/types'
+// 타입만 가져온다(컴파일 시 소거) — 목 번들이 liveSocket을 끌어오지 않는 성질을 깨지 않는다.
+import type { LiveSocketOptions } from '@/features/live/socket/liveSocket'
 import { useAuthStore } from '@/stores/auth'
 import { useRoomStore } from '@/stores/room'
 import { newRequestId } from '@/shared/api/idempotency'
@@ -391,8 +393,11 @@ export const useLiveStore = defineStore('live', {
      * 모드 인식 단일 진입점: 실 모드는 STOMP(liveSocket, 207), 목 모드는 목 라이브 피드(liveFeed, 203).
      * 두 소스 모두 동적 import로 로드한다 — 모드별 번들 분리 + 정적 순환참조 회피.
      * (화면이 목 드라이버 대신 이 액션을 호출하도록 바꾸는 것은 FE1 LiveView 전환, S15P11A704-299.)
+     *
+     * `opts.questions`는 **판매자 화면(콘솔)만** 켠다 — 질문 큐 구독은 BE 인가가 판매자 전용이라
+     * 참가자가 켜면 입장마다 SUBSCRIPTION_DENIED를 받는다(S15P11A704-541). 목 모드와는 무관하다.
      */
-    async connect(roomId: number): Promise<void> {
+    async connect(roomId: number, opts?: LiveSocketOptions): Promise<void> {
       const generation = ++connectionGeneration
       // 이전 소스 정리 — disconnect 없이 재호출(방 전환)돼도 목 피드가 이중으로 돌지 않게(리뷰 1).
       // 실 모드는 connectLiveSocket 선두에서 자체 정리하므로 여기선 목 피드·전송함수만 비운다.
@@ -414,7 +419,7 @@ export const useLiveStore = defineStore('live', {
       } else {
         const socket = await import('@/features/live/socket/liveSocket')
         if (generation !== connectionGeneration) return
-        socket.connectLiveSocket(this, roomId)
+        socket.connectLiveSocket(this, roomId, opts)
         chatPublish = socket.publishChat
         // 재연결 대기 큐 폐기 통지 — 폐기된 낙관 행을 '전송 실패'로 표시한다(S15P11A704-383).
         socket.setChatDroppedHandler((id) => this.markChatFailed(id))
