@@ -30,6 +30,9 @@
 // ⚠️ 다만 목 모드에는 AUCTION_EXTENDED를 보낼 소켓이 없어 **타이머는 그 자리에 머문다**
 //    (목 피드가 endsAt을 쥐고 있다). 목 분기 시절에도 안 움직였으니 새로 깨진 건 없지만,
 //    +5분이 눈에 보이는 시연이 필요하면 목 모드가 아니라 실 모드로 돌린다.
+// ⚠️ 같은 이유로 목 피드가 `AUCTION_STARTED`·`TIME_SYNC`로 `LIVE`와 `endsAt`을 세워 버려서 **실 서버의 방이
+//    아직 WAITING이어도 연장 버튼이 활성화**되고, 누르면 409 `AUCTION_NOT_LIVE`가 화면에 뜬다.
+//    버그가 아니라 목 분기를 걷어낸 결과다 — 화면 판정이 아니라 **서버 판정이 그대로 보이는 것**이다.
 //
 // ※ 결과 화면 둘: `shared/api/results.ts`(S15P11A704-518)도 `predictions.ts`의
 //   `getPredictionResults`(S15P11A704-520)도 실 호출만 한다 — 서버에 `AuctionResultController`·
