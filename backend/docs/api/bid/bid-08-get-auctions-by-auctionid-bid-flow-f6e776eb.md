@@ -12,7 +12,7 @@
 | Notion 도메인 | 입찰 |
 | Method | `GET` |
 | Path / Destination | `/api/v1/auctions/{auctionId}/bid-flow` |
-| 상태 | 확정 |
+| 상태 | 폐기 |
 | 인증 | 불필요 |
 | 공개 범위 | Public |
 | 담당자 | 김택림 |
