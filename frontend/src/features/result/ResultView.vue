@@ -232,9 +232,15 @@ onMounted(() => {
   // 끝나는 정산은 여기서 연 연결로만 들어온다.
   //
   // 결과 전용 경량 옵션(메인 토픽만·WS-03 재생 생략)을 새로 만들지 않고 `live.connect`를 그대로 쓴다 —
-  // 딸려 오는 것(채팅·시청자 구독, 스냅샷 재생)이 종료된 방에서는 값이 흐르지 않는 빈 구독이고,
-  // 스냅샷 404는 라이브가 이미 매번 삼키고 있는 것(realtime-state 컨트롤러 미구현)이라 새 실패가 아니다.
-  // 구독 인가도 `/topic/auctions/{id}`는 상태와 무관하게 열려 있다(BE StompSubscriptionAuthorizationService).
+  // 딸려 오는 채팅 구독은 **수신만 하고 이 화면이 읽지 않아서** 무해하고("종료된 방이라 안 흐른다"가
+  // 아니다), 스냅샷 404는 라이브가 이미 매번 삼키고 있는 것(realtime-state 컨트롤러 미구현)이라
+  // 새 실패가 아니다. 구독 인가도 `/topic/auctions/{id}`는 상태와 무관하게 열려 있다
+  // (BE StompSubscriptionAuthorizationService).
+  //
+  // ⚠️ 대신 **시청자 집계에는 잡힌다.** BE `ViewerSessionStompEventListener`는 경매 상태를 보지 않고
+  // auctionId로 해석되는 SUBSCRIBE를 전부 시청 세션으로 기록한 뒤 VIEWER_COUNT를 다시 쏜다 —
+  // 결과 화면 체류자가 **종료된 방의 시청자로 집계된다.** 이 화면은 viewerCount를 그리지 않아 렌더에는
+  // 영향이 없고, 메인 토픽 하나만 구독해도 같은 경로로 세므로 경량 옵션으로도 못 피한다(BE 게이트 문제).
   //
   // 목 모드는 붙지 않는다: 실 WS가 없어 `connect`가 목 라이브 피드(타이머)를 돌리는데, 그 피드는
   // PREDICTION_SETTLED를 보내지 않고 결과 화면이 읽지도 않는 집계만 흔든다. 목 결과 화면은 애초에
@@ -244,8 +250,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   // 다음 화면이 이미 자기 연결을 세웠으면 **그 연결을 끊지 않는다** — 세대 가드가 스토어 안에 있다
-  // (S15P11A704-329). 라이브처럼 지연 `$reset()`을 걸지 않는 이유: 이 화면이 스토어에 쌓는 게 없고
-  // (종료된 방은 채팅·집계가 흐르지 않는다) 다음 방 입장의 `joinRoom`이 어차피 비운다.
+  // (S15P11A704-329). 라이브처럼 지연 `$reset()`을 걸지 않는 이유: 이 화면이 스토어에 남기는 값
+  // (viewerCount·roomId·connectionStatus처럼 연결이 채운 것)을 그때까지 읽는 화면이 없고, 다음 방
+  // 입장의 `joinRoom`이 어차피 통째로 지운다 — 지연 정리를 걸어 경합을 하나 더 만들 이유가 없다.
   if (!isMockApi()) void live.disconnect()
 })
 
