@@ -19,7 +19,6 @@
 
 import { http } from '@/shared/api/http'
 import { idempotent, newRequestId } from '@/shared/api/idempotency'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
 export const AUCTIONS_PATH = '/auctions'
@@ -110,19 +109,14 @@ export async function placeBid(
   return data
 }
 
-/** BID-03 방송 5분 연장 (판매자 전용, 최대 3회, 남은 시간 1분 이상일 때만) */
+/**
+ * BID-03 방송 5분 연장 (판매자 전용, 최대 3회, 남은 시간 1분 이상일 때만).
+ *
+ * **목 분기 없이 항상 실 호출이다** (S15P11A704-548). 본문도 헤더도 없다 —
+ * 연장에는 `Idempotency-Key`가 없다(명세 미확정, 입찰·예측과 다르다). 임의로 붙이지 않는다.
+ * 목 시절엔 잔여가 늘 「2/3회」로 고정이라 한도·시점 판정이 화면에서 전혀 검증되지 않았다.
+ */
 export async function extendAuction(auctionId: Id): Promise<ExtendAuctionResponse> {
-  if (isMockApi()) {
-    await mockDelay(250)
-    const now = Date.now()
-    return {
-      auctionId,
-      previousEndAt: new Date(now + 60_000).toISOString(),
-      endAt: new Date(now + 360_000).toISOString(),
-      extensionCount: 1,
-      remainingExtensions: 2,
-    }
-  }
   const { data } = await http.post<ExtendAuctionResponse>(
     `${AUCTIONS_PATH}/${auctionId}/extensions`,
   )

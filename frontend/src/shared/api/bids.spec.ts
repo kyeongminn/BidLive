@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { placeBid } from './bids'
+import { extendAuction, placeBid } from './bids'
 import { http } from './http'
 import { IDEMPOTENCY_KEY_HEADER } from './idempotency'
 
@@ -66,5 +66,55 @@ describe('placeBid', () => {
       ]
     expect(keyOf(0)).toBeTruthy()
     expect(keyOf(0)).not.toBe(keyOf(1))
+  })
+})
+
+// BID-03 연장의 **실 모드 경로와 응답 무가공**을 잠근다 (S15P11A704-548).
+//
+// 목 분기를 걷어낸 함수라 되살아나면 조용히 틀린다 — 목은 잔여를 늘 2/3회로 돌려줘서
+// 한도 소진(`EXTENSION_LIMIT_EXCEEDED`)도 마감 임박(`EXTENSION_TOO_LATE`)도 화면에서 재현되지 않는다.
+// 콘솔의 잔여 표시와 버튼 잠금이 이 응답만 보고 판정하므로 가공도 하지 않는다.
+
+function extendResponse() {
+  return {
+    data: {
+      auctionId: 7,
+      previousEndAt: '2026-08-01T12:00:00+09:00',
+      endAt: '2026-08-01T12:05:00+09:00',
+      extensionCount: 1,
+      remainingExtensions: 2,
+    },
+  }
+}
+
+describe('extendAuction', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('목 모드에서도 실 호출로 나간다 — baseURL 기준 상대경로다', async () => {
+    // `isMockApi()`는 기본값이 「켬」이라 목 분기가 있으면 http를 안 탄다.
+    const post = vi.spyOn(http, 'post').mockResolvedValue(extendResponse())
+
+    await extendAuction(7)
+
+    expect(post).toHaveBeenCalledOnce()
+    expect(post.mock.calls[0][0]).toBe('/auctions/7/extensions')
+  })
+
+  it('본문도 멱등키도 싣지 않는다 — 연장은 항상 5분이고 명세에 키가 없다', async () => {
+    const post = vi.spyOn(http, 'post').mockResolvedValue(extendResponse())
+
+    await extendAuction(7)
+
+    expect(post.mock.calls[0][1]).toBeUndefined()
+    const config = post.mock.calls[0][2] as { headers?: Record<string, string> } | undefined
+    expect(config?.headers?.[IDEMPOTENCY_KEY_HEADER]).toBeUndefined()
+  })
+
+  it('응답을 가공하지 않고 그대로 돌려준다 — 마감 시각·잔여 횟수는 전부 서버 값이다', async () => {
+    vi.spyOn(http, 'post').mockResolvedValue(extendResponse())
+
+    expect(await extendAuction(7)).toEqual(extendResponse().data)
   })
 })

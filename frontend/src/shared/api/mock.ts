@@ -14,8 +14,7 @@
 //   스토어를 구동한다(`stores/live.ts` `connect()`). REST가 전부 실 호출이 된 지금, 목 스위치가
 //   바꾸는 것 중 **가장 큰 덩어리가 이것**이다.
 //
-// (나) **서버 컨트롤러는 이미 생겼고 FE 목 분기만 남았다** — 걷어내는 게 후속 작업이다(548·549):
-//   입찰 연장(BID-03) — `AuctionExtensionController`, `POST /auctions/{id}/extensions` (`shared/api/bids.ts`) ·
+// (나) **서버 컨트롤러는 이미 생겼고 FE 목 분기만 남았다** — 걷어내는 게 후속 작업이다(549):
 //   WebRTC 미디어 — `LiveTokenController`, `POST /rooms/{roomId}/live/publisher`·`/subscriber`
 //   (`features/live/media/api.ts`). 여기 있는 동안은 연동이 깨져도 화면이 멀쩡하다.
 //
@@ -24,6 +23,13 @@
 // PRED-05 일일 리더보드는 2026-08-01에 실 호출로 바뀌었다 (S15P11A704-547) —
 // `getDailyLeaderboard`에 목 분기가 없고 `mocks/leaderboard.ts`도 지웠다.
 // 인증이 필요해서 비로그인 홈 티커는 401을 받고 조용히 접힌다(목 시절엔 항상 채워져 보였다).
+//
+// BID-03 입찰 연장도 같은 날 실 호출로 바뀌었다 (S15P11A704-548) — `extendAuction`에 목 분기가 없다.
+// 목 모드 콘솔의 「＋ 방송 5분 연장」도 이제 실 서버를 때린다. 판매자 판정·시작·삭제가 이미 실 호출이라
+// 콘솔은 원래 실 방이 있어야 열리는 화면이고, 연장만 목이었을 땐 잔여가 늘 「2/3회」로 보였다.
+// ⚠️ 다만 목 모드에는 AUCTION_EXTENDED를 보낼 소켓이 없어 **타이머는 그 자리에 머문다**
+//    (목 피드가 endsAt을 쥐고 있다). 목 분기 시절에도 안 움직였으니 새로 깨진 건 없지만,
+//    +5분이 눈에 보이는 시연이 필요하면 목 모드가 아니라 실 모드로 돌린다.
 //
 // ※ 결과 화면 둘: `shared/api/results.ts`(S15P11A704-518)도 `predictions.ts`의
 //   `getPredictionResults`(S15P11A704-520)도 실 호출만 한다 — 서버에 `AuctionResultController`·
