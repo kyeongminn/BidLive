@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Objects;
 
+import com.ssafy.bidlive.auction.application.AuctionTimeSyncPublisher;
 import com.ssafy.bidlive.auction.domain.AuctionStartedEvent;
 import com.ssafy.bidlive.common.event.WsEvent;
 import org.springframework.core.annotation.Order;
@@ -41,9 +42,14 @@ public class StompAuctionStartedEventPublisher {
 	private static final ZoneId KOREA_ZONE = ZoneId.of("Asia/Seoul");
 
 	private final SimpMessagingTemplate messagingTemplate;
+	private final AuctionTimeSyncPublisher timeSyncPublisher;
 
-	public StompAuctionStartedEventPublisher(SimpMessagingTemplate messagingTemplate) {
+	public StompAuctionStartedEventPublisher(
+		SimpMessagingTemplate messagingTemplate,
+		AuctionTimeSyncPublisher timeSyncPublisher
+	) {
 		this.messagingTemplate = Objects.requireNonNull(messagingTemplate, "messagingTemplate");
+		this.timeSyncPublisher = Objects.requireNonNull(timeSyncPublisher, "timeSyncPublisher");
 	}
 
 	@Order(LISTENER_ORDER)
@@ -59,6 +65,7 @@ public class StompAuctionStartedEventPublisher {
 				)
 			)
 		);
+		timeSyncPublisher.publish(event.auctionId(), event.endAt());
 	}
 
 	private static OffsetDateTime atKorea(java.time.Instant instant) {

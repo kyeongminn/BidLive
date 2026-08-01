@@ -2,35 +2,51 @@ package com.ssafy.bidlive.auction.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
 
+import com.ssafy.bidlive.auction.application.AuctionTimeSyncPublisher;
 import com.ssafy.bidlive.auction.domain.AuctionStartedEvent;
 import com.ssafy.bidlive.common.event.WsEvent;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 /** `AUCTION_STARTED`의 destination·type·data가 이벤트 명세와 같은지 검증한다. */
 class StompAuctionStartedEventPublisherTest {
 
 	@Test
-	void sendsAuctionStartedToRoomTopicWithOnlyTimeFields() {
+	void sendsAuctionStartedThenTimeSyncToRoomTopic() {
 		SimpMessagingTemplate messagingTemplate = mock(SimpMessagingTemplate.class);
-		new StompAuctionStartedEventPublisher(messagingTemplate)
-			.onAuctionStarted(new AuctionStartedEvent(
-				100L,
-				25L,
-				50_000L,
-				Instant.parse("2026-07-21T11:02:13Z"),
-				Instant.parse("2026-07-21T11:17:13Z")
-			));
+		AuctionTimeSyncPublisher timeSyncPublisher = mock(
+			AuctionTimeSyncPublisher.class
+		);
+		Instant endAt = Instant.parse("2026-07-21T11:17:13Z");
+		StompAuctionStartedEventPublisher publisher =
+			new StompAuctionStartedEventPublisher(
+				messagingTemplate,
+				timeSyncPublisher
+			);
+
+		publisher.onAuctionStarted(new AuctionStartedEvent(
+			100L,
+			25L,
+			50_000L,
+			Instant.parse("2026-07-21T11:02:13Z"),
+			endAt
+		));
 
 		ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-		verify(messagingTemplate).convertAndSend(eq("/topic/auctions/100"), payload.capture());
+		InOrder order = inOrder(messagingTemplate, timeSyncPublisher);
+		order.verify(messagingTemplate).convertAndSend(
+			eq("/topic/auctions/100"),
+			payload.capture()
+		);
+		order.verify(timeSyncPublisher).publish(100L, endAt);
 
 		@SuppressWarnings("unchecked")
 		WsEvent<StompAuctionStartedEventPublisher.AuctionStartedData> event =

@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Objects;
 
+import com.ssafy.bidlive.auction.application.AuctionTimeSyncPublisher;
 import com.ssafy.bidlive.auction.domain.AuctionExtendedEvent;
 import com.ssafy.bidlive.common.event.WsEvent;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -22,11 +23,11 @@ public class StompAuctionExtendedEventPublisher {
 	private static final ZoneId KOREA_ZONE = ZoneId.of("Asia/Seoul");
 
 	private final SimpMessagingTemplate messagingTemplate;
-	private final StompAuctionTimeSyncPublisher timeSyncPublisher;
+	private final AuctionTimeSyncPublisher timeSyncPublisher;
 
 	public StompAuctionExtendedEventPublisher(
 		SimpMessagingTemplate messagingTemplate,
-		StompAuctionTimeSyncPublisher timeSyncPublisher
+		AuctionTimeSyncPublisher timeSyncPublisher
 	) {
 		this.messagingTemplate = Objects.requireNonNull(
 			messagingTemplate,

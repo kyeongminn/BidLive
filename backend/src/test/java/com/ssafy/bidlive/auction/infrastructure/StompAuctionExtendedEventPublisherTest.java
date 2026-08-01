@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 
+import com.ssafy.bidlive.auction.application.AuctionTimeSyncPublisher;
 import com.ssafy.bidlive.auction.domain.AuctionExtendedEvent;
 import com.ssafy.bidlive.common.event.WsEvent;
 import org.junit.jupiter.api.Test;
@@ -26,8 +27,8 @@ class StompAuctionExtendedEventPublisherTest {
 		SimpMessagingTemplate messagingTemplate = mock(
 			SimpMessagingTemplate.class
 		);
-		StompAuctionTimeSyncPublisher timeSyncPublisher = mock(
-			StompAuctionTimeSyncPublisher.class
+		AuctionTimeSyncPublisher timeSyncPublisher = mock(
+			AuctionTimeSyncPublisher.class
 		);
 		StompAuctionExtendedEventPublisher publisher =
 			new StompAuctionExtendedEventPublisher(
