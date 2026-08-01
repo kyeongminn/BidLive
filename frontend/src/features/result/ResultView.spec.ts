@@ -11,6 +11,9 @@ import type { PredictionResultsResponse } from '@/shared/api/predictions'
 // 이 화면은 진입 시 PRED-02를 1회 부르고, 정산 전이면 409로 안내 문구에 머문다. 정산이 끝났다는
 // 신호가 오면 **한 번 더** 부르는 것이 명세 처리 규칙이다 — 폴링은 금지라 이 재조회 계기가 사라지면
 // 화면은 새로고침 전까지 영원히 "정산이 끝나면 공개돼요"로 굳는다. 조용히 깨지는 배선이라 잠근다.
+//
+// 이 화면은 소켓을 안 듣기 때문에(라이브가 언마운트하며 disconnect) 결과 화면을 열어 둔 채 정산이
+// 끝나는 경로는 신호가 아니라 안내 문구 자리의 「다시 확인」 버튼이 받는다 — 아래 두 번째 describe.
 
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
@@ -154,5 +157,40 @@ describe('ResultView — PREDICTION_SETTLED 재조회', () => {
     await flushPromises()
 
     expect(predictionResultsMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ResultView — 밴드 미공개 시 수동 재조회', () => {
+  // 밴드 차트는 실물로 마운트해야 버튼이 나온다.
+  const mountWithChart = () =>
+    mount(ResultView, {
+      global: {
+        stubs: { MyPredictionCard: true, ResultBidLedger: true, ResultSettlementCard: true },
+      },
+    })
+
+  const retryButton = (wrapper: ReturnType<typeof mountWithChart>) =>
+    wrapper.findAll('button').filter((button) => button.text() === '다시 확인')
+
+  it('밴드가 안 열렸으면 버튼이 나오고, 누르면 PRED-02를 한 번 더 부른다', async () => {
+    predictionResultsMock.mockRejectedValueOnce(notReadyError())
+    const wrapper = mountWithChart()
+    await flushPromises()
+    expect(retryButton(wrapper)).toHaveLength(1)
+
+    predictionResultsMock.mockResolvedValueOnce(bandsResponse)
+    await retryButton(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(predictionResultsMock).toHaveBeenCalledTimes(2)
+    expect(retryButton(wrapper)).toHaveLength(0) // 밴드가 열리면 버튼도 사라진다
+  })
+
+  it('밴드가 공개된 상태에는 버튼이 없다', async () => {
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    const wrapper = mountWithChart()
+    await flushPromises()
+
+    expect(retryButton(wrapper)).toHaveLength(0)
   })
 })

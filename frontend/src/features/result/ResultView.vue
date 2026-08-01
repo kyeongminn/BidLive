@@ -5,7 +5,8 @@
 //   ① `viewerRole` 4분기 렌더 — 역할은 **서버가 판정하는 사실**이라 쿼리로 지정할 수 없다(docs/02).
 //   ② 낙찰자 정산 카드 — 홀드(내 입찰가) → 2등가 차감 → 차액 즉시 복구
 //   ③ 전체 입찰 원장 — 전원 마스킹, 본인 행만 "나", 2등가 행 강조 (AGENTS.md 규칙 6)
-//   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 + PRED-03 신호 수신 시 1회 재조회 (규칙 7, 신 설계)
+//   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 + PRED-03 신호 수신 시 1회 재조회 + 수동 「다시 확인」
+//      (규칙 7, 신 설계)
 //
 // 유찰·강제 종료는 역할 분기 자체가 없고 정산 카드 구성도 달라 별도 라우트다(docs/02) —
 // 결과가 `SOLD`가 아니면 `/rooms/:id/nosale`로 넘긴다.
@@ -220,7 +221,8 @@ onMounted(() => {
  *
  * ⚠️ 이 화면은 소켓을 구독하지 않는다 — 라이브 화면이 언마운트하며 `live.disconnect()`를 부르므로,
  * **지금은 라이브에 머무는 동안 도착한 신호만** 이 값에 남는다. 결과 화면을 열어 둔 채 정산이 끝나는
- * 경로까지 덮으려면 결과 라우트도 토픽을 구독해야 한다(별건).
+ * 경로는 밴드 자리의 「다시 확인」 버튼(`PredictionBandChart`의 `retry` → `loadBands`)이 받는다 —
+ * 자동으로 풀리게 하려면 결과 라우트도 토픽을 구독해야 한다(별건).
  */
 watch(
   () => live.predictionSettlement,
@@ -433,7 +435,12 @@ function goShipping() {
               내 예측 결과는 정산이 반영된 뒤 베팅 포인트 내역에서 확인할 수 있어요.
             </p>
 
-            <PredictionBandChart :bands="bands" :loading="bandsLoading" :error-text="bandsError" />
+            <PredictionBandChart
+              :bands="bands"
+              :loading="bandsLoading"
+              :error-text="bandsError"
+              @retry="loadBands"
+            />
           </div>
         </div>
 
