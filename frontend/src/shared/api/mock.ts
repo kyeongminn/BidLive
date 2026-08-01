@@ -4,14 +4,21 @@
 // 백엔드가 구현한 엔드포인트의 목 분기는 전부 걷어냈다 — 목이 남아 있으면 연동이 깨져도
 // 화면이 멀쩡해서 **어긋난 걸 아무도 못 잡는다.**
 //
-// 아직 목으로 남은 것 (2026-08-01 기준) — **서버에 해당 컨트롤러가 없다:**
-//   질문(Q&A) 큐·처리 ·
-//   입찰 연장(BID-03) · 실시간 상태 스냅샷 ·
-//   WebRTC 미디어 · 채팅 이력 · 콘솔 시연 상태 ·
+// 아직 목으로 남은 것 (2026-08-01 기준). **이유가 둘로 갈린다 — 섞어 적으면 또 낡는다.**
+//
+// (가) **서버에 해당 컨트롤러가 없다:**
+//   질문(Q&A) 큐·처리(`/auctions/{id}/questions`) · 실시간 상태 스냅샷(`/auctions/{id}/realtime-state`) ·
+//   채팅 이력(`/auctions/{id}/chats`) · 콘솔 시연 상태 ·
 //   경매 결과 조회·예측 결과 분포 — **API 목이 아니라 화면 데모다**(아래 ※) ·
 //   **라이브·대기방 소켓** — 목 모드에서는 STOMP 대신 `mocks/liveFeed`·`mocks/waitingRoom`이
 //   스토어를 구동한다(`stores/live.ts` `connect()`). REST가 전부 실 호출이 된 지금, 목 스위치가
 //   바꾸는 것 중 **가장 큰 덩어리가 이것**이다.
+//
+// (나) **서버 컨트롤러는 이미 생겼고 FE 목 분기만 남았다** — 걷어내는 게 후속 작업이다(548·549):
+//   입찰 연장(BID-03) — `AuctionExtensionController`, `POST /auctions/{id}/extensions` (`shared/api/bids.ts`) ·
+//   WebRTC 미디어 — `LiveTokenController`, `POST /rooms/{roomId}/live/publisher`·`/subscriber`
+//   (`features/live/media/api.ts`). 여기 있는 동안은 연동이 깨져도 화면이 멀쩡하다.
+//
 // 그 외 API 모듈에는 목 분기가 없다 — 스위치를 켜도 실 호출로 나간다.
 //
 // PRED-05 일일 리더보드는 2026-08-01에 실 호출로 바뀌었다 (S15P11A704-547) —

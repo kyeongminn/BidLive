@@ -118,11 +118,12 @@ export async function getPredictionResults(auctionId: Id): Promise<PredictionRes
 
 // ── PRED-05 일일 낙찰가 예측 리더보드 ──
 //
-// 명세 「일일 낙찰가 예측 리더보드 조회」: 당일 **정산된** 예측만 집계하고
+// 명세 「일일 낙찰가 예측 리더보드 조회」: 그 날짜에 **정산된** 예측만 집계하고
 // `payoutRate = totalPayoutPoints ÷ totalStakedPoints × 100`으로 순위를 매긴다.
 // 진행 중·취소·유찰 환불 건과 스테이크 0인 사용자는 제외된다 — 순위 계산은 전적으로 서버 몫이다.
 //
-// 비고: 홈은 `size=10`, 마이페이지는 커서 페이지로 쓴다(기본 20, 최대 100).
+// ⚠️ **기본 조회 날짜는 오늘이 아니라 어제다**(Asia/Seoul). 화면 문구도 전부 어제 기준이어야 한다.
+// 비고: 홈은 `size=10`, 마이페이지는 커서 페이지로 쓴다(기본 10, 최대 100).
 
 export const LEADERBOARD_PATH = '/predictions/leaderboards/daily'
 
@@ -138,7 +139,10 @@ export interface LeaderboardEntry {
 }
 
 export interface LeaderboardQuery extends CursorPageQuery {
-  /** `YYYY-MM-DD`. 생략하면 Asia/Seoul 기준 오늘 */
+  /**
+   * `YYYY-MM-DD`. **생략하면 Asia/Seoul 기준 어제다** — 오늘이 아니다.
+   * 오늘·미래 날짜는 `400 INVALID_RANKING_DATE`로 막힌다(전날 집계가 끝난 스냅샷만 연다).
+   */
   date?: string
 }
 
