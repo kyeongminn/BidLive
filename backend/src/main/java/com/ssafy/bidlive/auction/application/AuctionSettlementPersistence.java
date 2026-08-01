@@ -15,6 +15,8 @@ public interface AuctionSettlementPersistence {
 
 	List<FinalBid> findFinalBids(long auctionId);
 
+	List<OutstandingBidHold> findOutstandingBidHolds(long auctionId);
+
 	BidCounts countBids(long auctionId);
 
 	OptionalLong createResultIfAbsent(ResultWrite result);
@@ -48,6 +50,22 @@ public interface AuctionSettlementPersistence {
 				amount,
 				submittedAt
 			);
+		}
+	}
+
+	/** 아직 차감하거나 돌려줘야 하는 입찰별 거래 포인트 홀드다. */
+	record OutstandingBidHold(
+		long bidId,
+		long memberId,
+		long remainingHold
+	) {
+
+		public OutstandingBidHold {
+			if (bidId <= 0 || memberId <= 0 || remainingHold <= 0) {
+				throw new IllegalArgumentException(
+					"outstanding bid hold values must be positive"
+				);
+			}
 		}
 	}
 

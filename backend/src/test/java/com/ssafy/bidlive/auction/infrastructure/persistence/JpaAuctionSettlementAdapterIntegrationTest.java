@@ -3,8 +3,13 @@ package com.ssafy.bidlive.auction.infrastructure.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
 
 import com.ssafy.bidlive.auction.application.AuctionSettlementPersistence.ResultWrite;
+import com.ssafy.bidlive.auction.application.AuctionSettlementPointResult;
+import com.ssafy.bidlive.auction.application.AuctionSettlementPointService;
+import com.ssafy.bidlive.auction.domain.VickreyPriceDecisionType;
+import com.ssafy.bidlive.auction.domain.VickreySettlementDecision;
 import com.ssafy.bidlive.auction.domain.VickreySettlementOutcome;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 실제 PostgreSQL에서 BID-07 대상·최종 입찰 조회와 결과·종료 저장을 검증한다. */
+/** 실제 PostgreSQL에서 BID-07 조회·포인트 원장·결과 저장을 검증한다. */
 @SpringBootTest
 @Transactional
 class JpaAuctionSettlementAdapterIntegrationTest {
@@ -24,6 +29,9 @@ class JpaAuctionSettlementAdapterIntegrationTest {
 
 	@Autowired
 	private JpaAuctionSettlementAdapter adapter;
+
+	@Autowired
+	private AuctionSettlementPointService pointService;
 
 	@Autowired
 	private EntityManager entityManager;
@@ -84,6 +92,36 @@ class JpaAuctionSettlementAdapterIntegrationTest {
 				(9762, 9763, 74000, 1, 'settlement-bid-2', '2026-07-20T12:13:00Z'),
 				(9763, 9762, 82000, 2, 'settlement-bid-3', '2026-07-20T12:14:00Z')
 			""");
+		execute("""
+			INSERT INTO wallet (
+				wallet_id, member_id, wallet_type,
+				available_balance, held_balance
+			)
+			VALUES
+				(9762, 9762, 'TRADE', 18000, 82000),
+				(9763, 9763, 'TRADE', 26000, 74000)
+			""");
+		execute("""
+			INSERT INTO trade_point_ledger (
+				wallet_id, transaction_type,
+				available_delta, held_delta,
+				available_balance_after, held_balance_after,
+				reference_type, reference_id, idempotency_key
+			)
+			VALUES
+				(
+					9762, 'HOLD', -60000, 60000, 40000, 60000,
+					'BID', 9761, 'settlement-hold-1'
+				),
+				(
+					9763, 'HOLD', -74000, 74000, 26000, 74000,
+					'BID', 9762, 'settlement-hold-2'
+				),
+				(
+					9762, 'HOLD', -22000, 22000, 18000, 82000,
+					'BID', 9763, 'settlement-hold-3'
+				)
+			""");
 		entityManager.flush();
 	}
 
@@ -114,6 +152,53 @@ class JpaAuctionSettlementAdapterIntegrationTest {
 			.isEqualTo(2);
 		assertThat(adapter.countBids(AUCTION_ID).totalBidCount())
 			.isEqualTo(3);
+	}
+
+	@Test
+	void readsOutstandingHoldsInWalletLockOrder() {
+		assertThat(adapter.findOutstandingBidHolds(AUCTION_ID))
+			.extracting("bidId", "memberId", "remainingHold")
+			.containsExactly(
+				org.assertj.core.groups.Tuple.tuple(
+					9761L, 9762L, 60_000L
+				),
+				org.assertj.core.groups.Tuple.tuple(
+					9763L, 9762L, 22_000L
+				),
+				org.assertj.core.groups.Tuple.tuple(
+					9762L, 9763L, 74_000L
+				)
+			);
+	}
+
+	@Test
+	void writesSettlementAndReleaseLedgersToRealWallets() {
+		VickreySettlementDecision decision =
+			VickreySettlementDecision.sold(
+				9762L,
+				82_000L,
+				74_000L,
+				74_000L,
+				VickreyPriceDecisionType.SECOND_PRICE
+			);
+
+		AuctionSettlementPointResult result = pointService.settle(
+			AUCTION_ID,
+			decision
+		);
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(result.settledAmount()).isEqualTo(74_000L);
+		assertThat(result.releasedAmount()).isEqualTo(82_000L);
+		assertThat(walletBalances(9762L)).containsExactly(26_000L, 0L);
+		assertThat(walletBalances(9763L)).containsExactly(100_000L, 0L);
+		assertThat(settlementLedgerRows()).containsExactly(
+			"bid-07:9761:bid:9761:settle:0:-60000",
+			"bid-07:9761:bid:9762:release:74000:-74000",
+			"bid-07:9761:bid:9763:release:8000:-8000",
+			"bid-07:9761:bid:9763:settle:0:-14000"
+		);
 	}
 
 	@Test
@@ -211,6 +296,33 @@ class JpaAuctionSettlementAdapterIntegrationTest {
 
 	private Instant actualEndedAt() {
 		return toInstant(roomColumn("ended_at"));
+	}
+
+	private Object[] walletBalances(long memberId) {
+		return (Object[]) entityManager.createNativeQuery("""
+			SELECT available_balance, held_balance
+			FROM wallet
+			WHERE member_id = :memberId
+				AND wallet_type = 'TRADE'
+			""")
+			.setParameter("memberId", memberId)
+			.getSingleResult();
+	}
+
+	private List<String> settlementLedgerRows() {
+		List<?> rows = entityManager.createNativeQuery("""
+			SELECT idempotency_key, available_delta, held_delta
+			FROM trade_point_ledger
+			WHERE idempotency_key LIKE 'bid-07:%'
+			ORDER BY idempotency_key
+			""")
+			.getResultList();
+		return rows.stream()
+			.map(Object[].class::cast)
+			.map(row -> row[0] + ":" +
+				((Number) row[1]).longValue() + ":" +
+				((Number) row[2]).longValue())
+			.toList();
 	}
 
 	private Object roomColumn(String column) {

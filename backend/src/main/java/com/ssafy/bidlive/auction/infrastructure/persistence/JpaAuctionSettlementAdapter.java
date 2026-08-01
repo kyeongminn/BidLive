@@ -78,6 +78,28 @@ public class JpaAuctionSettlementAdapter
 			AND participant.participation_type = 'BIDDER'
 		""";
 
+	/** 지갑 잠금 순서를 고정할 수 있도록 회원·입찰 순으로 미정산 홀드를 읽는다. */
+	private static final String FIND_OUTSTANDING_HOLDS = """
+		SELECT
+			bid.bid_id,
+			wallet.member_id,
+			SUM(ledger.held_delta)
+		FROM trade_point_ledger ledger
+		JOIN wallet ON wallet.wallet_id = ledger.wallet_id
+		JOIN bid ON bid.bid_id = ledger.reference_id
+		JOIN auction_participant participant
+			ON participant.auction_participant_id =
+				bid.auction_participant_id
+		WHERE ledger.reference_type = 'BID'
+			AND ledger.transaction_type IN (
+				'HOLD', 'RELEASE', 'SETTLEMENT'
+			)
+			AND participant.auction_room_id = :auctionId
+		GROUP BY bid.bid_id, wallet.member_id
+		HAVING SUM(ledger.held_delta) > 0
+		ORDER BY wallet.member_id, bid.bid_id
+		""";
+
 	private static final String INSERT_RESULT = """
 		INSERT INTO auction_result (
 			auction_room_id,
@@ -153,6 +175,21 @@ public class JpaAuctionSettlementAdapter
 				toLong(row[2]),
 				toLong(row[3]),
 				toInstant(row[4])
+			))
+			.toList();
+	}
+
+	@Override
+	public List<OutstandingBidHold> findOutstandingBidHolds(long auctionId) {
+		List<?> rows = entityManager.createNativeQuery(FIND_OUTSTANDING_HOLDS)
+			.setParameter("auctionId", auctionId)
+			.getResultList();
+		return rows.stream()
+			.map(Object[].class::cast)
+			.map(row -> new OutstandingBidHold(
+				toLong(row[0]),
+				toLong(row[1]),
+				toLong(row[2])
 			))
 			.toList();
 	}
