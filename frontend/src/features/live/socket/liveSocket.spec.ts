@@ -276,6 +276,15 @@ describe('questions 구독 — 판매자 경로만 (S15P11A704-541)', () => {
     connectLiveSocket(fakeStore(), 42, { questions: true })
     expect(destinations()).toContain(`${MAIN}/questions`)
   })
+
+  it('자동 재연결(onConnect 재실행) 후에도 /questions를 다시 구독한다', () => {
+    connectLiveSocket(fakeStore(), 42, { questions: true })
+    const client = clients[0]
+
+    client.onConnect?.() // 재연결 — stompjs는 재접속마다 onConnect를 다시 부른다
+    // opts가 클로저에 남아 있어 재구독된다(연결 1회차 + 재연결 1회차 = 2건)
+    expect(client.subs.filter((s) => s.dest === `${MAIN}/questions`)).toHaveLength(2)
+  })
 })
 
 describe('runReplay — 스냅샷 조회 실패 폴백', () => {

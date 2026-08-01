@@ -307,6 +307,9 @@ onMounted(async () => {
   // 그 시간만큼 뷰 없는 소켓이 스토어를 갱신하고, 다음 화면이 그 값을 읽는다.
   // 질문 큐 구독은 콘솔(판매자)에서만 켠다 — BE 인가가 판매자 전용이라 참가자 화면이 켜면
   // SUBSCRIPTION_DENIED만 돌아온다(S15P11A704-541).
+  // 단, 비판매자가 콘솔 URL을 직접 열면 여기서도 한 번 나간다 — 콘솔 라우트에 진입 가드가 없고
+  // connect가 방 상세(판매자 판정) 응답보다 먼저라, SUBSCRIPTION_DENIED 개인 에러 1건을 받는다.
+  // 무해하다(화면은 「판매자만」 카드로 막히고 warn 1줄) — 라우트 가드가 생기기 전까지 남는 경로다.
   const connecting = live.connect(auctionId.value, { questions: true })
   void connecting.then(() => {
     if (cancelled) void live.disconnect()
