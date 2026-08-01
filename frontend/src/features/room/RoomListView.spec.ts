@@ -218,9 +218,13 @@ describe('RoomListView 곧 시작해요 스트립', () => {
     }
   }
 
+  let upcomingSpy: ReturnType<typeof vi.spyOn>
+
   async function mountWith(state: { upcoming?: typeof SOON; hidden?: number } = {}) {
     const store = useRoomStore()
     vi.spyOn(store, 'loadRooms').mockResolvedValue()
+    // 스트립 조회는 이 화면이 건다 — 실제로 나가면 준비해 둔 항목을 덮어쓴다
+    upcomingSpy = vi.spyOn(store, 'loadUpcoming').mockResolvedValue()
     store.upcoming = state.upcoming ?? SOON
     store.upcomingHidden = state.hidden ?? 3
     const wrapper = mountList()
@@ -269,6 +273,22 @@ describe('RoomListView 곧 시작해요 스트립', () => {
 
   it('잘린 방이 없으면 더보기 카드를 띄우지 않는다 — 빈 대기 탭으로 보내게 된다', async () => {
     expect(stripOf(await mountWith({ hidden: 0 }))?.more).toBeUndefined()
+  })
+
+  it('진행중 탭에서만 조회한다 — 스트립이 없는 화면에서 요청이 나가면 안 된다', async () => {
+    currentQuery.value = { state: 'ended' }
+    await mountWith()
+    expect(upcomingSpy).not.toHaveBeenCalled()
+  })
+
+  it('칩·검색어가 바뀌어도 다시 묻지 않는다 — ROOM-08은 조건을 받지 않는다', async () => {
+    await mountWith()
+    expect(upcomingSpy).toHaveBeenCalledTimes(1)
+
+    currentQuery.value = { cat: 'ELECTRONICS', q: '렌즈' }
+    await flushPromises()
+
+    expect(upcomingSpy).toHaveBeenCalledTimes(1)
   })
 
   it('더보기 카드는 잘린 개수와 함께 대기 탭으로 보낸다', async () => {

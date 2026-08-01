@@ -244,9 +244,6 @@ export const useRoomStore = defineStore('room', {
      */
     async loadRooms(query: RoomListQuery = {}): Promise<void> {
       const token = (requestSeq += 1)
-      // 「곧 시작해요」 스트립은 진행중 탭에만 붙는다. 목록 조회에 얹어 두면 탭·칩·검색어가
-      // 바뀔 때마다 같이 갱신되므로 화면에 별도 폴링·타이머를 둘 필요가 없다.
-      if (query.status === 'LIVE') void this.loadUpcoming()
       // **조건이 바뀌면 지금 목록을 먼저 비운다.** 응답이 올 때까지 두면 종료 탭을 눌러도
       // 진행중 카드가 그대로 보인다 — 사용자에겐 "탭이 안 먹었다"가 아니라 **잘못된 탭 내용**이다.
       // 같은 조건을 다시 받는 경우(홈 재진입 등)는 비우지 않는다. 멀쩡한 화면을 깜빡이게 할 뿐이다.
@@ -317,6 +314,10 @@ export const useRoomStore = defineStore('room', {
 
     /**
      * ROOM-08 곧 시작 경매 (`GET /auction-rooms/upcoming`).
+     *
+     * **부르는 쪽은 스트립을 그리는 화면이다**(`RoomListView`). 예전에는 `loadRooms`가 `status=LIVE`일 때
+     * 같이 걸었는데, 그러면 스트립이 없는 홈(`MainView`)에서도 요청이 나가고 칩·검색어를 만질 때마다
+     * 같은 내용을 다시 받았다 — 응답이 질의 조건과 무관하다는 점에서 둘 다 낭비다.
      *
      * **실패하면 조용히 비운다.** 스트립은 목록 위에 얹힌 보조 정보라, 여기서 `loadError`를 세우면
      * 멀쩡한 카드 그리드 위에 빨간 문구가 뜨고 사용자는 목록이 깨진 줄 안다.
