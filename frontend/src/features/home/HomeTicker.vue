@@ -1,5 +1,8 @@
 <script setup lang="ts">
-// PRED-05 오늘 예측 수익률 리더보드 티커 (S15P11A704-309). 디자인 원본 `main`·`livelist`의 `.ticker`.
+// PRED-05 어제 예측 수익률 리더보드 티커 (S15P11A704-309). 디자인 원본 `main`·`livelist`의 `.ticker`.
+//
+// ⚠️ **오늘이 아니라 어제 순위다** — 날짜를 생략한 조회의 기본값이 Asia/Seoul 어제이고,
+// 오늘 날짜를 넘기면 400이다. 문구를 "오늘"로 되돌리면 화면이 조용히 거짓말한다.
 //
 // 트랙을 2벌 복제해 `-50%`까지 흐르면 첫 벌의 시작과 정확히 겹친다 — 원본 `.tk-half` 2개 구조 그대로다.
 // 두 번째 벌은 같은 내용의 시각적 반복이라 `aria-hidden`으로 스크린리더에서 뺀다.
@@ -14,7 +17,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getDailyLeaderboard, type LeaderboardEntry } from '@/shared/api/predictions'
 import { formatPayoutRate, rankMark } from '@/shared/lib/leaderboard'
 
-/** 명세 비고: 홈은 `size=10`, 마이페이지는 커서 페이지(기본 20) */
+/** 명세 비고: 홈은 `size=10`, 마이페이지는 커서 페이지(기본 10, 최대 100) */
 const HOME_SIZE = 10
 
 const entries = ref<LeaderboardEntry[]>([])
@@ -82,7 +85,7 @@ onBeforeUnmount(() => {
     v-if="pending"
     class="border-line bg-surface text-faint rounded-full border py-[9px] text-center text-[12.5px] leading-5"
   >
-    오늘의 예측 순위를 불러오는 중이에요
+    어제의 예측 순위를 불러오는 중이에요
   </div>
 
   <!-- 클릭하면 마이페이지 리더보드 탭으로 (탭은 S15P11A704-336에서 생겼다) -->
@@ -90,7 +93,7 @@ onBeforeUnmount(() => {
     v-else-if="entries.length > 0"
     :to="{ name: 'my-page', query: { tab: 'board' } }"
     class="ticker border-line bg-surface relative block overflow-hidden rounded-full border py-[9px]"
-    title="오늘 낙찰가 예측 수익률 순위 · 눌러서 전체 보기"
+    title="어제 낙찰가 예측 수익률 순위 · 눌러서 전체 보기"
   >
     <div ref="trackEl" class="flex" :class="scrolling ? 'tk-track w-max' : 'w-full justify-center'">
       <!-- 흐르지 않을 땐 복제본을 두지 않는다 — 같은 이름이 두 번 보인다 -->

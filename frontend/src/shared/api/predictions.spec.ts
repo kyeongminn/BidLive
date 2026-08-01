@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPredictionResults, submitPrediction } from './predictions'
+import { getDailyLeaderboard, getPredictionResults, submitPrediction } from './predictions'
 import { http } from './http'
 import { IDEMPOTENCY_KEY_HEADER } from './idempotency'
 
@@ -105,5 +105,67 @@ describe('getPredictionResults', () => {
     await getPredictionResults(7)
 
     expect(get).toHaveBeenCalledOnce()
+  })
+})
+
+// PRED-05 일일 리더보드의 **실 모드 경로와 쿼리 전달**을 잠근다 (S15P11A704-547).
+//
+// 목 분기를 걷어낸 함수라 되살아나면 조용히 틀린다 — 목은 항상 8명이 채워져 있어서
+// 홈 티커도 마이페이지 탭도 「잘 도는 화면」으로 보인다.
+// 쿼리를 흘리면 마이페이지가 커서를 잃고 제자리걸음이다 —
+// 서버 기본 `size`는 10이라 홈의 `size=10`은 흘려도 티가 안 난다(그래서 더 조용히 틀린다).
+//
+// `rankingDate`가 **어제**인 것도 일부러다 — 기본 조회 날짜는 Asia/Seoul 어제이고
+// 오늘·미래를 넘기면 400이다. 픽스처를 오늘로 바꾸면 화면 문구를 「오늘」로 되돌려도 안 걸린다.
+
+function leaderboardResponse() {
+  return {
+    data: {
+      rankingDate: '2026-07-31',
+      calculatedAt: '2026-08-01T00:10:00+09:00',
+      items: [
+        {
+          rank: 1,
+          nickname: '가온',
+          settledPredictionCount: 3,
+          totalStakedPoints: 1_500,
+          totalPayoutPoints: 4_500,
+          payoutRate: 300,
+        },
+      ],
+      myRank: null,
+      nextCursor: null,
+      hasNext: false,
+    },
+  }
+}
+
+describe('getDailyLeaderboard', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('목 모드에서도 실 호출로 나간다 — baseURL 기준 상대경로다', async () => {
+    // `isMockApi()`는 기본값이 「켬」이라 목 분기가 있으면 http를 안 탄다.
+    const get = vi.spyOn(http, 'get').mockResolvedValue(leaderboardResponse())
+
+    await getDailyLeaderboard()
+
+    expect(get).toHaveBeenCalledOnce()
+    expect(get.mock.calls[0][0]).toBe('/predictions/leaderboards/daily')
+  })
+
+  it('date·size·cursor를 그대로 쿼리로 넘긴다', async () => {
+    const get = vi.spyOn(http, 'get').mockResolvedValue(leaderboardResponse())
+
+    await getDailyLeaderboard({ date: '2026-07-31', size: 10, cursor: 'c1' })
+
+    expect(get.mock.calls[0][1]).toEqual({ params: { date: '2026-07-31', size: 10, cursor: 'c1' } })
+  })
+
+  it('응답을 가공하지 않고 그대로 돌려준다 — 순위·수익률은 전부 서버 값이다', async () => {
+    vi.spyOn(http, 'get').mockResolvedValue(leaderboardResponse())
+
+    expect(await getDailyLeaderboard()).toEqual(leaderboardResponse().data)
   })
 })

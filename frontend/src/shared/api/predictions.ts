@@ -10,9 +10,7 @@
 
 import { http } from '@/shared/api/http'
 import { newRequestId } from '@/shared/api/idempotency'
-import { isMockApi, mockDelay } from '@/shared/api/mock'
 import { AUCTIONS_PATH } from '@/shared/api/bids'
-import { mockDailyLeaderboard } from '@/mocks/leaderboard'
 import type { CursorPageQuery, Id, IsoDateTime } from '@/shared/api/types'
 
 // ── 베팅 접수 (PRED-01) ──
@@ -120,11 +118,12 @@ export async function getPredictionResults(auctionId: Id): Promise<PredictionRes
 
 // ── PRED-05 일일 낙찰가 예측 리더보드 ──
 //
-// 명세 「일일 낙찰가 예측 리더보드 조회」: 당일 **정산된** 예측만 집계하고
+// 명세 「일일 낙찰가 예측 리더보드 조회」: 그 날짜에 **정산된** 예측만 집계하고
 // `payoutRate = totalPayoutPoints ÷ totalStakedPoints × 100`으로 순위를 매긴다.
 // 진행 중·취소·유찰 환불 건과 스테이크 0인 사용자는 제외된다 — 순위 계산은 전적으로 서버 몫이다.
 //
-// 비고: 홈은 `size=10`, 마이페이지는 커서 페이지로 쓴다(기본 20, 최대 100).
+// ⚠️ **기본 조회 날짜는 오늘이 아니라 어제다**(Asia/Seoul). 화면 문구도 전부 어제 기준이어야 한다.
+// 비고: 홈은 `size=10`, 마이페이지는 커서 페이지로 쓴다(기본 10, 최대 100).
 
 export const LEADERBOARD_PATH = '/predictions/leaderboards/daily'
 
@@ -140,13 +139,17 @@ export interface LeaderboardEntry {
 }
 
 export interface LeaderboardQuery extends CursorPageQuery {
-  /** `YYYY-MM-DD`. 생략하면 Asia/Seoul 기준 오늘 */
+  /**
+   * `YYYY-MM-DD`. **생략하면 Asia/Seoul 기준 어제다** — 오늘이 아니다.
+   * 오늘·미래 날짜는 `400 INVALID_RANKING_DATE`로 막힌다(전날 집계가 끝난 스냅샷만 연다).
+   */
   date?: string
 }
 
 export interface DailyLeaderboardResponse {
   rankingDate: string
-  calculatedAt: IsoDateTime
+  /** 빈 날짜(집계 스냅샷 없음)면 null */
+  calculatedAt: IsoDateTime | null
   items: LeaderboardEntry[]
   /** 내가 집계 대상이 아니면 null (그날 정산된 예측이 없거나 스테이크가 0) */
   myRank: LeaderboardEntry | null
@@ -154,14 +157,15 @@ export interface DailyLeaderboardResponse {
   hasNext: boolean
 }
 
-/** PRED-05 일일 리더보드 — 순위·수익률 계산은 서버가 끝낸 값을 그대로 쓴다 */
+/**
+ * PRED-05 일일 리더보드 — 순위·수익률 계산은 서버가 끝낸 값을 그대로 쓴다.
+ *
+ * 목 분기는 없다 (S15P11A704-547) — 서버에 리더보드 컨트롤러가 붙었다.
+ * 인증이 필요한 엔드포인트라 비로그인 홈 티커는 401을 받는데, 티커가 조용히 접어서 처리한다.
+ */
 export async function getDailyLeaderboard(
   query: LeaderboardQuery = {},
 ): Promise<DailyLeaderboardResponse> {
-  if (isMockApi()) {
-    await mockDelay()
-    return mockDailyLeaderboard()
-  }
   const { data } = await http.get<DailyLeaderboardResponse>(LEADERBOARD_PATH, { params: query })
   return data
 }
