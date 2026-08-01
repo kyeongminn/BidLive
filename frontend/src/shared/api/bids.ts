@@ -5,8 +5,10 @@
 // - 판매자 방송 연장:    POST /api/v1/auctions/{auctionId}/extensions  (BID-03, 본문 없음·항상 5분)
 //
 // ⚠️ **`GET /api/v1/auctions/{auctionId}/bid-flow`(BID-08 「입찰 흐름 그래프」)는 폐기됐다** —
-// 명세에서 폐기 확정됐다(2026-08-01). 결과 화면의 입찰 내역은 경매 결과 조회 응답의 `bids[]`로
-// 그리므로 중복이었다(`shared/api/results.ts`). FE에 있던 `getBidFlow`·`BidFlowResponse`는
+// 명세에서 폐기 확정됐다(2026-08-01). **낙찰** 결과 화면의 입찰 내역은 경매 결과 조회 응답의
+// `bids[]`가 그대로 주고(`SoldAuctionResult`), 유찰 화면은 애초에 입찰 내역을 그리지 않는다
+// (`NoSaleAuctionResult`에는 `bids[]`도 `reservePrice`도 없다 — `shared/api/results.ts`).
+// 즉 이 API를 쓸 화면이 없었다. FE에 있던 `getBidFlow`·`BidFlowResponse`는
 // 호출처가 없어 걷어냈다(S15P11A704-544).
 //
 // WS-03 경매 상태 스냅샷은 여기 없다 — `features/live/socket/realtimeState.ts`가 유일한 구현이다
