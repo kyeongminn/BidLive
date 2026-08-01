@@ -3,6 +3,7 @@ package com.ssafy.bidlive.prediction.infrastructure.redis;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -25,6 +26,7 @@ public class RedisPredictionLeaderboardTop10Cache
 		RedisPredictionLeaderboardTop10Cache.class
 	);
 	private static final Duration CACHE_TTL = Duration.ofHours(48);
+	private static final ZoneId SEOUL_ZONE = ZoneId.of("Asia/Seoul");
 
 	private final StringRedisTemplate redisTemplate;
 	private final ObjectMapper objectMapper;
@@ -41,8 +43,7 @@ public class RedisPredictionLeaderboardTop10Cache
 
 	@Override
 	public Optional<PredictionLeaderboardTop10Snapshot> find(
-		LocalDate rankingDate,
-		OffsetDateTime calculatedAt
+		LocalDate rankingDate
 	) {
 		String key = PredictionLeaderboardRedisKey.top10(rankingDate);
 		try {
@@ -54,10 +55,12 @@ public class RedisPredictionLeaderboardTop10Cache
 				value,
 				PredictionLeaderboardTop10Snapshot.class
 			);
-			if (!snapshot.rankingDate().equals(rankingDate)
-				|| !snapshot.calculatedAt().isEqual(calculatedAt)) {
+			if (!snapshot.rankingDate().equals(rankingDate)) {
 				return Optional.empty();
 			}
+			OffsetDateTime calculatedAt = snapshot.calculatedAt()
+				.atZoneSameInstant(SEOUL_ZONE)
+				.toOffsetDateTime();
 			return Optional.of(new PredictionLeaderboardTop10Snapshot(
 				snapshot.rankingDate(),
 				calculatedAt,

@@ -63,7 +63,7 @@ class PredictionLeaderboardResponseTest {
 	void serializesEmptyLeaderboardAccordingToApiContract() {
 		PredictionLeaderboardResponse response = new PredictionLeaderboardResponse(
 			LocalDate.parse("2026-07-22"),
-			OffsetDateTime.parse("2026-07-22T00:05:00+09:00"),
+			null,
 			List.of(),
 			null,
 			null,
@@ -73,6 +73,7 @@ class PredictionLeaderboardResponseTest {
 		JsonNode json = jsonMapper.valueToTree(response);
 
 		assertThat(json.get("items").isArray()).isTrue();
+		assertThat(json.get("calculatedAt").isNull()).isTrue();
 		assertThat(json.get("items")).isEmpty();
 		assertThat(json.get("myRank").isNull()).isTrue();
 		assertThat(json.get("nextCursor").isNull()).isTrue();

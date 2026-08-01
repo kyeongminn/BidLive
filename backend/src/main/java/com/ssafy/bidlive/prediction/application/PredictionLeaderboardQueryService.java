@@ -1,49 +1,68 @@
 package com.ssafy.bidlive.prediction.application;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-/** 상위 10명 캐시와 DB 본인 순위 조회를 결합해 기본 리더보드를 구성한다. */
+/** 조회 조건에 따라 상위 10명 캐시 또는 DB 커서 페이지와 본인 순위를 결합한다. */
 @Service
 public class PredictionLeaderboardQueryService {
 
+	private static final ZoneId SEOUL_ZONE = ZoneId.of("Asia/Seoul");
+	private static final int DEFAULT_PAGE_SIZE = 10;
+	private static final int MAX_PAGE_SIZE = 100;
+
 	private final PredictionLeaderboardTop10Cache cache;
 	private final PredictionLeaderboardQueryPersistence persistence;
+	private final Clock clock;
 
+	@Autowired
 	public PredictionLeaderboardQueryService(
 		PredictionLeaderboardTop10Cache cache,
 		PredictionLeaderboardQueryPersistence persistence
 	) {
-		this.cache = cache;
-		this.persistence = persistence;
+		this(cache, persistence, Clock.system(SEOUL_ZONE));
 	}
 
-	public PredictionLeaderboardQueryResult queryTop10(
-		LocalDate rankingDate,
-		OffsetDateTime calculatedAt,
+	PredictionLeaderboardQueryService(
+		PredictionLeaderboardTop10Cache cache,
+		PredictionLeaderboardQueryPersistence persistence,
+		Clock clock
+	) {
+		this.cache = cache;
+		this.persistence = persistence;
+		this.clock = clock;
+	}
+
+	public PredictionLeaderboardQueryResult query(
+		LocalDate requestedDate,
+		int size,
+		String encodedCursor,
 		long memberId
 	) {
-		validate(rankingDate, calculatedAt, memberId);
-		PredictionLeaderboardTop10Snapshot top10 = cache.find(
-			rankingDate,
-			calculatedAt
-		).orElseGet(() -> loadAndCache(rankingDate, calculatedAt));
-		PredictionLeaderboardEntry myRank = persistence.findMyRank(
-			rankingDate,
-			calculatedAt,
-			memberId
-		).orElse(null);
-
-		return new PredictionLeaderboardQueryResult(
-			top10.rankingDate(),
-			top10.calculatedAt(),
-			top10.items(),
-			myRank,
-			top10.nextCursor(),
-			top10.hasNext()
+		LocalDate rankingDate = resolveRankingDate(requestedDate);
+		validate(size, memberId);
+		PredictionLeaderboardCursor cursor = decodeCursor(
+			encodedCursor,
+			rankingDate
 		);
+
+		if (cursor == null && size == DEFAULT_PAGE_SIZE) {
+			return queryTop10(rankingDate, memberId);
+		}
+
+		PredictionLeaderboardPage page = persistence.findPage(
+			rankingDate,
+			cursor,
+			size
+		);
+		validateSnapshotCursor(cursor, page);
+		return combineWithMyRank(page, memberId);
 	}
 
 	public PredictionLeaderboardTop10Snapshot refreshTop10(
@@ -52,6 +71,69 @@ public class PredictionLeaderboardQueryService {
 	) {
 		validateSnapshot(rankingDate, calculatedAt);
 		return loadAndCache(rankingDate, calculatedAt);
+	}
+
+	private PredictionLeaderboardQueryResult queryTop10(
+		LocalDate rankingDate,
+		long memberId
+	) {
+		PredictionLeaderboardTop10Snapshot cached = cache.find(
+			rankingDate
+		).orElse(null);
+		if (cached != null) {
+			return combineWithMyRank(cached, memberId);
+		}
+
+		PredictionLeaderboardPage page = persistence.findPage(
+			rankingDate,
+			null,
+			DEFAULT_PAGE_SIZE
+		);
+		if (page.calculatedAt() != null) {
+			cache.save(toTop10Snapshot(page));
+		}
+		return combineWithMyRank(page, memberId);
+	}
+
+	private PredictionLeaderboardQueryResult combineWithMyRank(
+		PredictionLeaderboardPage page,
+		long memberId
+	) {
+		if (page.calculatedAt() == null) {
+			return emptyResult(page.rankingDate());
+		}
+		PredictionLeaderboardEntry myRank = persistence.findMyRank(
+			page.rankingDate(),
+			page.calculatedAt(),
+			memberId
+		).orElse(null);
+		return new PredictionLeaderboardQueryResult(
+			page.rankingDate(),
+			page.calculatedAt(),
+			page.items(),
+			myRank,
+			page.nextCursor(),
+			page.hasNext()
+		);
+	}
+
+	private PredictionLeaderboardQueryResult combineWithMyRank(
+		PredictionLeaderboardTop10Snapshot snapshot,
+		long memberId
+	) {
+		PredictionLeaderboardEntry myRank = persistence.findMyRank(
+			snapshot.rankingDate(),
+			snapshot.calculatedAt(),
+			memberId
+		).orElse(null);
+		return new PredictionLeaderboardQueryResult(
+			snapshot.rankingDate(),
+			snapshot.calculatedAt(),
+			snapshot.items(),
+			myRank,
+			snapshot.nextCursor(),
+			snapshot.hasNext()
+		);
 	}
 
 	private PredictionLeaderboardTop10Snapshot loadAndCache(
@@ -66,15 +148,88 @@ public class PredictionLeaderboardQueryService {
 		return snapshot;
 	}
 
-	private void validate(
-		LocalDate rankingDate,
-		OffsetDateTime calculatedAt,
-		long memberId
-	) {
-		validateSnapshot(rankingDate, calculatedAt);
+	private LocalDate resolveRankingDate(LocalDate requestedDate) {
+		LocalDate today = LocalDate.now(clock.withZone(SEOUL_ZONE));
+		LocalDate rankingDate = requestedDate == null
+			? today.minusDays(1)
+			: requestedDate;
+		if (!rankingDate.isBefore(today)) {
+			throw new IllegalArgumentException(
+				"rankingDate must be before today in Asia/Seoul"
+			);
+		}
+		return rankingDate;
+	}
+
+	private void validate(int size, long memberId) {
+		if (size < 1 || size > MAX_PAGE_SIZE) {
+			throw new IllegalArgumentException(
+				"size must be between 1 and 100"
+			);
+		}
 		if (memberId <= 0) {
 			throw new IllegalArgumentException("memberId must be positive");
 		}
+	}
+
+	private PredictionLeaderboardCursor decodeCursor(
+		String encodedCursor,
+		LocalDate rankingDate
+	) {
+		if (encodedCursor == null) {
+			return null;
+		}
+		if (encodedCursor.isBlank()) {
+			throw new IllegalArgumentException(
+				"prediction leaderboard cursor"
+			);
+		}
+		PredictionLeaderboardCursor cursor =
+			PredictionLeaderboardCursor.decode(encodedCursor);
+		if (!cursor.rankingDate().equals(rankingDate)) {
+			throw new IllegalArgumentException(
+				"cursor rankingDate does not match request"
+			);
+		}
+		return cursor;
+	}
+
+	private void validateSnapshotCursor(
+		PredictionLeaderboardCursor cursor,
+		PredictionLeaderboardPage page
+	) {
+		if (cursor != null
+			&& page.calculatedAt() != null
+			&& !cursor.calculatedAt().isEqual(page.calculatedAt())) {
+			throw new IllegalArgumentException(
+				"cursor calculatedAt does not match snapshot"
+			);
+		}
+	}
+
+	private PredictionLeaderboardTop10Snapshot toTop10Snapshot(
+		PredictionLeaderboardPage page
+	) {
+		return new PredictionLeaderboardTop10Snapshot(
+			page.rankingDate(),
+			page.calculatedAt(),
+			page.items(),
+			page.nextCursor(),
+			page.hasNext()
+		);
+	}
+
+	private PredictionLeaderboardQueryResult emptyResult(
+		LocalDate rankingDate
+	) {
+		return new PredictionLeaderboardQueryResult(
+			rankingDate,
+			null,
+			List.of(),
+			null,
+			null,
+			false
+		);
 	}
 
 	private void validateSnapshot(

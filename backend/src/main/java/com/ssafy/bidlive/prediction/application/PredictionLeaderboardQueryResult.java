@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-/** 상위 10명 캐시 결과와 DB에서 조회한 로그인 회원 순위를 결합한 결과다. */
+/** 한 페이지의 일일 리더보드와 로그인 회원의 전체 순위를 결합한 결과다. */
 public record PredictionLeaderboardQueryResult(
 	LocalDate rankingDate,
 	OffsetDateTime calculatedAt,
@@ -15,11 +15,19 @@ public record PredictionLeaderboardQueryResult(
 ) {
 
 	public PredictionLeaderboardQueryResult {
-		if (rankingDate == null || calculatedAt == null || items == null) {
+		if (rankingDate == null || items == null) {
 			throw new IllegalArgumentException(
-				"rankingDate, calculatedAt and items must not be null"
+				"rankingDate and items must not be null"
 			);
 		}
 		items = List.copyOf(items);
+		if (calculatedAt == null && (!items.isEmpty()
+			|| myRank != null
+			|| nextCursor != null
+			|| hasNext)) {
+			throw new IllegalArgumentException(
+				"empty leaderboard must not contain snapshot data"
+			);
+		}
 	}
 }
