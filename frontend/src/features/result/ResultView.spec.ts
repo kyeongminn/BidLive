@@ -116,20 +116,35 @@ describe('ResultView — PREDICTION_SETTLED 재조회', () => {
     expect(predictionResultsMock).toHaveBeenCalledTimes(1)
   })
 
-  it('조회가 도는 중에 같은 신호가 또 와도 중복 조회하지 않는다', async () => {
+  // 조회 중에 온 신호를 버리면 그 신호가 통째로 증발한다 — 이미 나가 있던 응답은 정산 전 상태일 수
+  // 있어서, 겹쳤다는 이유로 버리면 화면이 "집계 중"에 굳는다. 큐에 세워 두고 끝나면 한 번 더 부른다.
+  it('조회 중에 온 신호는 큐잉했다가 끝난 뒤 한 번 더 부른다 — 연속 신호는 1회로 합쳐진다', async () => {
     predictionResultsMock.mockRejectedValueOnce(notReadyError())
     const live = useLiveStore()
     mountView()
     await flushPromises()
 
-    // 응답이 오지 않는 조회를 물려 두고 그 사이에 신호를 두 번 보낸다.
-    predictionResultsMock.mockReturnValue(new Promise(() => {}))
+    // 응답을 붙잡아 둔 조회를 물려 두고 그 사이에 신호를 두 번 보낸다.
+    let settle: (response: PredictionResultsResponse) => void = () => {}
+    predictionResultsMock.mockReturnValueOnce(
+      new Promise<PredictionResultsResponse>((resolve) => {
+        settle = resolve
+      }),
+    )
     live.predictionSettlement = { settlementStatus: 'PARTIAL', settledCount: 3 }
     await flushPromises()
+    expect(predictionResultsMock).toHaveBeenCalledTimes(2) // 진입 1 + 신호 1
+
     live.predictionSettlement = { settlementStatus: 'COMPLETED', settledCount: 128 }
     await flushPromises()
+    expect(predictionResultsMock).toHaveBeenCalledTimes(2) // 도는 중엔 겹쳐 부르지 않는다
 
-    expect(predictionResultsMock).toHaveBeenCalledTimes(2) // 진입 1 + 신호 1
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    settle(bandsResponse)
+    await flushPromises()
+
+    // 큐잉된 신호로 딱 한 번 더. 신호 2개가 2회가 되지도, 재조회가 재조회를 부르지도 않는다.
+    expect(predictionResultsMock).toHaveBeenCalledTimes(3)
   })
 
   it('FAILED 신호도 재조회한다 — 알리지 않으면 화면이 집계 중에 굳는다', async () => {
