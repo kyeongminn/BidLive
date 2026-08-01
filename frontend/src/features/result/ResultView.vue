@@ -5,14 +5,15 @@
 //   ① `viewerRole` 4분기 렌더 — 역할은 **서버가 판정하는 사실**이라 쿼리로 지정할 수 없다(docs/02).
 //   ② 낙찰자 정산 카드 — 홀드(내 입찰가) → 2등가 차감 → 차액 즉시 복구
 //   ③ 전체 입찰 원장 — 전원 마스킹, 본인 행만 "나", 2등가 행 강조 (AGENTS.md 규칙 6)
-//   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 (규칙 7, 신 설계)
+//   ④ PRED-02 밴드 결과 — 종료 후 1회 조회 + PRED-03 신호 수신 시 1회 재조회 (규칙 7, 신 설계)
 //
 // 유찰·강제 종료는 역할 분기 자체가 없고 정산 카드 구성도 달라 별도 라우트다(docs/02) —
 // 결과가 `SOLD`가 아니면 `/rooms/:id/nosale`로 넘긴다.
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { useRoomStore } from '@/stores/room'
+import { useLiveStore } from '@/stores/live'
 import { MY_BID_LABEL } from '@/shared/api/bids'
 import { isSoldResult, type ResultViewerRole, type SoldAuctionResult } from '@/shared/api/results'
 import type {
@@ -30,6 +31,7 @@ import { isResultNotReady, loadAuctionResult, loadPredictionResults } from './re
 const route = useRoute()
 const router = useRouter()
 const room = useRoomStore()
+const live = useLiveStore()
 
 const auctionId = computed(() => Number(route.params.id) || 0)
 
@@ -153,7 +155,7 @@ async function loadBands() {
   bandsLoading.value = true
   bandsError.value = ''
   try {
-    // PRED-02는 종료 + 예측 정산 완료 후에만 열린다. 화면당 1회만 부른다(폴링 금지).
+    // PRED-02는 종료 + 예측 정산 완료 후에만 열린다. 진입 1회 + PRED-03 신호 1회만 부른다(폴링 금지).
     const response = await loadPredictionResults(auctionId.value)
     bands.value = response.bands
   } catch (error) {
@@ -206,6 +208,28 @@ onMounted(() => {
   void room.loadRoomDetail(auctionId.value)
   void load()
 })
+
+/**
+ * PRED-03 `PREDICTION_SETTLED` 소비 (S15P11A704-543).
+ *
+ * 명세 처리 규칙: "클라이언트는 이벤트를 수신하면 `GET /auctions/{id}/prediction-results`를 호출한다."
+ * 마운트 시 조회가 409(정산 전)로 떨어진 뒤에 정산이 끝나는 경우가 있어, 신호가 오면 **한 번 더** 부른다.
+ * 폴링·타이머는 쓰지 않는다(규칙 5) — 재조회 계기는 서버 이벤트뿐이다.
+ * `settlementStatus` 값은 보지 않는다: 실서버가 `data: {}`를 보내 필드가 없고, `FAILED`여도 다시 물어야
+ * 화면이 "집계 중"에 굳지 않는다. 재조회가 또 409면 `loadBands`가 기존 안내 문구로 되돌린다.
+ *
+ * ⚠️ 이 화면은 소켓을 구독하지 않는다 — 라이브 화면이 언마운트하며 `live.disconnect()`를 부르므로,
+ * **지금은 라이브에 머무는 동안 도착한 신호만** 이 값에 남는다. 결과 화면을 열어 둔 채 정산이 끝나는
+ * 경로까지 덮으려면 결과 라우트도 토픽을 구독해야 한다(별건).
+ */
+watch(
+  () => live.predictionSettlement,
+  (settlement) => {
+    // 같은 이벤트가 중복 수신돼도 객체가 그대로면 watch가 안 돈다. 방을 뜨며 null로 리셋된 것도 무시.
+    if (settlement === null || bandsLoading.value) return
+    void loadBands()
+  },
+)
 
 function goRoomList() {
   router.push({ name: 'room-list' })

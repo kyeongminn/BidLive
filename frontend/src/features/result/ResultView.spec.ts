@@ -1,0 +1,158 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { useLiveStore } from '@/stores/live'
+import ResultView from './ResultView.vue'
+import type { SoldAuctionResult } from '@/shared/api/results'
+import type { PredictionResultsResponse } from '@/shared/api/predictions'
+
+// PRED-03 `PREDICTION_SETTLED` 소비 (S15P11A704-543).
+//
+// 이 화면은 진입 시 PRED-02를 1회 부르고, 정산 전이면 409로 안내 문구에 머문다. 정산이 끝났다는
+// 신호가 오면 **한 번 더** 부르는 것이 명세 처리 규칙이다 — 폴링은 금지라 이 재조회 계기가 사라지면
+// 화면은 새로고침 전까지 영원히 "정산이 끝나면 공개돼요"로 굳는다. 조용히 깨지는 배선이라 잠근다.
+
+vi.mock('vue-router', async () => {
+  const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
+  return {
+    ...actual,
+    useRoute: () => ({ params: { id: '7' }, fullPath: '/rooms/7/result' }),
+    useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  }
+})
+
+const { auctionResultMock, predictionResultsMock } = vi.hoisted(() => ({
+  auctionResultMock: vi.fn<() => Promise<SoldAuctionResult>>(),
+  predictionResultsMock: vi.fn<() => Promise<PredictionResultsResponse>>(),
+}))
+vi.mock('./resultSource', async () => {
+  const actual = await vi.importActual<typeof import('./resultSource')>('./resultSource')
+  return {
+    ...actual,
+    loadAuctionResult: auctionResultMock,
+    loadPredictionResults: predictionResultsMock,
+  }
+})
+
+// 방 제목을 위한 상세 조회는 이 스펙과 무관하다 — 네트워크로 새지 않게 막는다.
+vi.mock('@/shared/api/rooms', async () => {
+  const actual = await vi.importActual<typeof import('@/shared/api/rooms')>('@/shared/api/rooms')
+  return { ...actual, getAuctionRoom: vi.fn().mockRejectedValue(new Error('상세는 이 스펙 밖')) }
+})
+
+const soldResult: SoldAuctionResult = {
+  auctionId: 7,
+  resultType: 'SOLD',
+  viewerRole: 'PREDICTOR',
+  winnerLabel: '낙**',
+  finalPrice: 52_000,
+  priceDecisionType: 'SECOND_PRICE',
+  myBidSettlement: null,
+  myPredictionSettlement: null,
+  bids: [],
+  predictionBands: [],
+}
+
+const bandsResponse: PredictionResultsResponse = {
+  auctionId: 7,
+  settlementStatus: 'COMPLETED',
+  bands: [{ band: 'WITHIN_1', participantCount: 2, multiplier: 5, totalPayoutAmount: 3000 }],
+}
+
+/** 정산 전 PRED-02 — 409 PREDICTION_RESULT_NOT_AVAILABLE */
+function notReadyError() {
+  return { response: { status: 409, data: { code: 'PREDICTION_RESULT_NOT_AVAILABLE' } } }
+}
+
+const mountView = () =>
+  mount(ResultView, {
+    global: {
+      stubs: {
+        MyPredictionCard: true,
+        PredictionBandChart: true,
+        ResultBidLedger: true,
+        ResultSettlementCard: true,
+      },
+    },
+  })
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+  // jsdom엔 matchMedia가 없다 — 낙찰가 카운트업(useCountUp)이 감속 설정을 물어보다 터진다.
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  auctionResultMock.mockResolvedValue(soldResult)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('ResultView — PREDICTION_SETTLED 재조회', () => {
+  it('신호가 오면 PRED-02를 다시 부른다 — 진입 시 409로 비어 있던 밴드가 채워진다', async () => {
+    predictionResultsMock.mockRejectedValueOnce(notReadyError())
+    const live = useLiveStore()
+    mountView()
+    await flushPromises()
+    expect(predictionResultsMock).toHaveBeenCalledTimes(1)
+
+    predictionResultsMock.mockResolvedValueOnce(bandsResponse)
+    live.predictionSettlement = { settlementStatus: 'COMPLETED', settledCount: 128 }
+    await flushPromises()
+
+    expect(predictionResultsMock).toHaveBeenCalledTimes(2)
+    expect(predictionResultsMock).toHaveBeenLastCalledWith(7)
+  })
+
+  it('신호가 없으면 진입 1회로 끝난다 — 폴링·타이머는 없다', async () => {
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    mountView()
+    await flushPromises()
+    await flushPromises()
+
+    expect(predictionResultsMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('조회가 도는 중에 같은 신호가 또 와도 중복 조회하지 않는다', async () => {
+    predictionResultsMock.mockRejectedValueOnce(notReadyError())
+    const live = useLiveStore()
+    mountView()
+    await flushPromises()
+
+    // 응답이 오지 않는 조회를 물려 두고 그 사이에 신호를 두 번 보낸다.
+    predictionResultsMock.mockReturnValue(new Promise(() => {}))
+    live.predictionSettlement = { settlementStatus: 'PARTIAL', settledCount: 3 }
+    await flushPromises()
+    live.predictionSettlement = { settlementStatus: 'COMPLETED', settledCount: 128 }
+    await flushPromises()
+
+    expect(predictionResultsMock).toHaveBeenCalledTimes(2) // 진입 1 + 신호 1
+  })
+
+  it('FAILED 신호도 재조회한다 — 알리지 않으면 화면이 집계 중에 굳는다', async () => {
+    predictionResultsMock.mockRejectedValue(notReadyError())
+    const live = useLiveStore()
+    mountView()
+    await flushPromises()
+
+    live.predictionSettlement = { settlementStatus: 'FAILED', settledCount: 0 }
+    await flushPromises()
+
+    expect(predictionResultsMock).toHaveBeenCalledTimes(2)
+  })
+
+  // 방을 뜨며 live.$reset()이 도는 경로. null 복귀를 재조회로 오해하면 안 된다.
+  it('null로 리셋되는 것은 신호가 아니다', async () => {
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    const live = useLiveStore()
+    live.predictionSettlement = { settlementStatus: 'COMPLETED', settledCount: 1 }
+    mountView()
+    await flushPromises()
+    expect(predictionResultsMock).toHaveBeenCalledTimes(1)
+
+    live.predictionSettlement = null
+    await flushPromises()
+
+    expect(predictionResultsMock).toHaveBeenCalledTimes(1)
+  })
+})
