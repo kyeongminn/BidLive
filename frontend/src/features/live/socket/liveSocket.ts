@@ -137,11 +137,25 @@ async function reauth(): Promise<void> {
   }
 }
 
+/** 구독 옵션 — 인가가 걸린 토픽만 여기서 켠다(기본은 전부 끈 상태) */
+export interface LiveSocketOptions {
+  /**
+   * 질문 큐(`/questions`) 구독 여부. **판매자만 켠다** — BE `StompSubscriptionAuthorizationService`가
+   * 비판매자의 SUBSCRIBE 프레임을 폐기하고 `SUBSCRIPTION_DENIED`를 개인 에러 큐로 돌려주므로,
+   * 켠 채로 두면 참가자 전원이 입장마다 에러를 받는다(S15P11A704-541).
+   */
+  questions?: boolean
+}
+
 /**
  * 방 입장 — 연결하고 토픽을 구독한다. 이전 연결이 있으면 먼저 끊는다(방 전환).
  * onConnect는 최초 연결과 자동 재연결마다 실행되므로, 재연결 시 재구독 + 스냅샷 재복원이 함께 일어난다.
  */
-export function connectLiveSocket(store: LiveStore, roomId: number): void {
+export function connectLiveSocket(
+  store: LiveStore,
+  roomId: number,
+  opts?: LiveSocketOptions,
+): void {
   disconnectLiveSocket()
 
   // RECEIPT 폴백 타이머 — onConnect가 걸고, receipt 수신·연결 종료 시 정리한다(연결당 하나).
@@ -193,10 +207,13 @@ export function connectLiveSocket(store: LiveStore, roomId: number): void {
       if (e?.type === 'VIEWER_COUNT') handleViewerCount(store, e.data as ViewerCountData)
     })
     // 질문 큐(CHAT-06) — QUESTION_ADDED/REMOVED로 콘솔 큐 실시간 유지(S15P11A704-364). 추가/멱등이라 버퍼링 대상 아님.
-    client.subscribe(`${base}/questions`, (m) => {
-      const e = parse(m)
-      if (e) dispatchQuestionTopic(store, e)
-    })
+    // 판매자 전용 구독이다 — 비판매자가 걸면 SUBSCRIPTION_DENIED만 돌아온다(위 LiveSocketOptions).
+    if (opts?.questions) {
+      client.subscribe(`${base}/questions`, (m) => {
+        const e = parse(m)
+        if (e) dispatchQuestionTopic(store, e)
+      })
+    }
     client.subscribe('/user/queue/moderation', (m) => {
       const e = parse(m)
       if (e) dispatchModeration(store, e)

@@ -305,7 +305,9 @@ onMounted(async () => {
   // 연결을 첫 await 앞에서 시작한다 — 방 상세를 기다리는 동안 지표가 비어 있지 않게.
   // 정리는 **연결 프라미스에만** 건다. 질문 큐(실 모드에서 최대 5번 순차 요청)까지 기다리면
   // 그 시간만큼 뷰 없는 소켓이 스토어를 갱신하고, 다음 화면이 그 값을 읽는다.
-  const connecting = live.connect(auctionId.value)
+  // 질문 큐 구독은 콘솔(판매자)에서만 켠다 — BE 인가가 판매자 전용이라 참가자 화면이 켜면
+  // SUBSCRIPTION_DENIED만 돌아온다(S15P11A704-541).
+  const connecting = live.connect(auctionId.value, { questions: true })
   void connecting.then(() => {
     if (cancelled) void live.disconnect()
   })

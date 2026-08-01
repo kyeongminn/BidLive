@@ -261,6 +261,23 @@ describe('runReplay — 재생 완료 후 실시간 전환(출구)', () => {
   })
 })
 
+// 질문 큐는 BE 인가가 판매자 전용이라, 참가자가 구독하면 SUBSCRIPTION_DENIED가 개인 에러 큐로 돌아온다.
+// "구독하지 않는다"는 조용히 깨지는 종류라 양쪽 분기를 다 못 박는다.
+describe('questions 구독 — 판매자 경로만 (S15P11A704-541)', () => {
+  const destinations = () => clients[0].subs.map((s) => s.dest)
+
+  it('옵션 없이 연결하면(참가자·대기방) /questions를 구독하지 않는다', () => {
+    connectLiveSocket(fakeStore(), 42)
+    expect(destinations()).not.toContain(`${MAIN}/questions`)
+    expect(destinations()).toContain(MAIN) // 앵커 — 다른 구독은 정상적으로 걸렸다
+  })
+
+  it('questions 옵션을 켜면(콘솔) /questions를 구독한다', () => {
+    connectLiveSocket(fakeStore(), 42, { questions: true })
+    expect(destinations()).toContain(`${MAIN}/questions`)
+  })
+})
+
 describe('runReplay — 스냅샷 조회 실패 폴백', () => {
   it('스냅샷 조회가 실패해도 버퍼를 도착 순서대로 반영하고 실시간으로 전환한다', async () => {
     mockFetch.mockRejectedValueOnce(new Error('boom'))
