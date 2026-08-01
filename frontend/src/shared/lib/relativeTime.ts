@@ -56,3 +56,29 @@ export function formatScheduledAt(iso: string | null): string {
   if (Number.isNaN(d.getTime())) return ''
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 }
+
+/**
+ * **곧 시작할** 경매 표기 — "21:30 · 12분 후". ROOM-08 스트립 카드에 쓴다.
+ *
+ * 상대 표기는 **서버 시각 기준**이다 (규칙 5 — 단말 시계 단독 계산 금지).
+ * `serverOffset`을 아직 못 받았으면 절대 시각만 남긴다 — 몇 분 남았는지 지어내지 않는다.
+ * 1분 미만은 "곧 시작"이다: `0분 후`도, 이미 지난 값의 `-1분 후`도 보여줄 값이 아니다.
+ *
+ * 분 단위라 초 틱이 필요 없어 호출부는 로드 시점 1회만 계산한다.
+ *
+ * @param serverOffset 서버-단말 시각 차이(ms). 모르면 null (`roomStore.serverOffset`)
+ * @param now          기준 시각 (테스트에서 고정하려고 주입받는다)
+ */
+export function formatUpcomingAt(
+  iso: string,
+  serverOffset: number | null,
+  now: number = Date.now(),
+): string {
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return ''
+  const d = new Date(at)
+  const clock = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  if (serverOffset === null) return clock
+  const minutes = Math.round((at - (now + serverOffset)) / 60_000)
+  return minutes < 1 ? `${clock} · 곧 시작` : `${clock} · ${minutes}분 후`
+}

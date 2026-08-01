@@ -7,6 +7,7 @@ import { roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/roo
 import type { RoomState } from '@/mocks/rooms'
 import { useCategoryStore } from '@/stores/category'
 import { cssUrl } from '@/shared/lib/cssUrl'
+import { formatUpcomingAt } from '@/shared/lib/relativeTime'
 import RoomCard from './RoomCard.vue'
 
 const route = useRoute()
@@ -226,23 +227,8 @@ const upcomingRooms = computed(() => {
   return roomStore.upcoming.filter((room) => room.productTitle.toLowerCase().includes(keyword))
 })
 
-const pad2 = (n: number) => String(n).padStart(2, '0')
-
-/**
- * "21:30 · 12분 후". 상대 표기는 **서버 시각 기준**이다 (규칙 5 — 단말 시계 단독 금지).
- * 오프셋을 아직 못 받았으면 절대 시각만 보여준다 — 몇 분 남았는지 지어내지 않는다.
- * 로드 시점 1회 계산이면 충분하다(분 단위라 초 틱을 붙일 이유가 없다).
- */
-function upcomingLabel(iso: string): string {
-  const at = Date.parse(iso)
-  if (Number.isNaN(at)) return ''
-  const d = new Date(at)
-  const clock = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
-  const offset = roomStore.serverOffset
-  if (offset === null) return clock
-  const minutes = Math.round((at - (Date.now() + offset)) / 60_000)
-  return minutes < 1 ? `${clock} · 곧 시작` : `${clock} · ${minutes}분 후`
-}
+/** "21:30 · 12분 후" — 상대 표기는 서버 시각 기준이다 (규칙 5) */
+const upcomingLabel = (iso: string) => formatUpcomingAt(iso, roomStore.serverOffset)
 
 /**
  * 탭 옆 숫자 (S15P11A704-417). **없으면 아무것도 그리지 않는다** —
