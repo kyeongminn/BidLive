@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { ParticipationType } from '@/shared/lib/participation'
-import type { ChatSendPayload } from '@/features/live/socket/types'
+import type { ChatSendPayload, PredictionSettledData } from '@/features/live/socket/types'
 // 타입만 가져온다(컴파일 시 소거) — 목 번들이 liveSocket을 끌어오지 않는 성질을 깨지 않는다.
 import type { LiveSocketOptions } from '@/features/live/socket/liveSocket'
 import { useAuthStore } from '@/stores/auth'
@@ -330,6 +330,17 @@ export const useLiveStore = defineStore('live', {
     // **스냅샷이 유일한 갱신 주체**다 — 제출 시 여기를 patch하지 않는다.
     myPredictedPrice: null as number | null,
     myStakeAmount: null as number | null,
+    /**
+     * PRED-03 `PREDICTION_SETTLED` 수신 사실 (S15P11A704-543). null = 미수신.
+     *
+     * 명세 처리 규칙이 "수신하면 PRED-02를 호출한다"라 **신호를 스토어에 남긴다** —
+     * 화면이 이걸 watch해서 예측 결과를 재조회한다(폴링 금지, 규칙 5의 자체 계산 금지와 같은 취지).
+     * 페이로드 자체는 분포·배당이 아니다(규칙 7): 배치 종료 상태와 반영 건수뿐이고,
+     * 실서버는 지금 그마저도 `data: {}`로 비워 보낸다(`PredictionSettledMessage.completed()`) —
+     * 그래서 **필드 값으로 분기하지 않고 "왔다"만 쓴다.**
+     * 방 스코프라 joinRoom($reset)에서 함께 지워진다.
+     */
+    predictionSettlement: null as PredictionSettledData | null,
 
     // ── Vibe (BID-04) ──
     vibeFeed: [] as string[], // "누군가 베팅 중...🔥". 상한 유지는 핸들러(202)가 한다 — 실소켓이면 무한 증가 주의

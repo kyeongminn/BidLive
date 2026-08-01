@@ -28,6 +28,7 @@ import type {
   ChatMutedData,
   QuestionAddedData,
   QuestionRemovedData,
+  PredictionSettledData,
 } from './types'
 
 type LiveStore = ReturnType<typeof useLiveStore>
@@ -101,8 +102,20 @@ function handleAuctionCanceled(store: LiveStore, _data: AuctionCanceledData): vo
 }
 
 /**
+ * 예측 정산 배치 종료 (PRED-03, S15P11A704-543).
+ *
+ * 분포·배당은 여기 실리지 않는다(규칙 7) — 명세 처리 규칙대로 **수신 사실만 남기고**
+ * 실제 조회는 화면이 PRED-02(`GET /auctions/{id}/prediction-results`)로 한다.
+ * `settlementStatus`가 `FAILED`여도 그대로 담는다: 발행을 생략하지 않는 이유가
+ * "화면이 집계 중에 굳지 않게"라서, 실패도 재조회 트리거로 흘려보내야 한다.
+ * (재조회가 다시 409면 화면은 기존 "정산이 끝나면 공개돼요" 안내로 떨어진다.)
+ */
+function handlePredictionSettled(store: LiveStore, data: PredictionSettledData): void {
+  store.predictionSettlement = data
+}
+
+/**
  * 메인 토픽 이벤트 라우팅. 명세에 없는 타입(BID-10 SETTLING 등)은 무시·로깅한다(§6-8).
- * PREDICTION_SETTLED는 정산 완료 "신호"라 스토어 상태를 바꾸지 않는다 — 분포는 PRED-02 REST 조회.
  */
 export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
   switch (event.type) {
@@ -123,7 +136,7 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
     case 'AUCTION_CANCELED':
       return handleAuctionCanceled(store, event.data as AuctionCanceledData)
     case 'PREDICTION_SETTLED':
-      return // 신호만 — 상태 변경 없음
+      return handlePredictionSettled(store, event.data as PredictionSettledData)
     default:
       // BID-10 SETTLING 타입명 등 명세 미확정 이벤트. 확정 시 위 분기에 추가한다(socket/types.ts).
       console.warn('[live/socket] 미정의 메인 토픽 이벤트 무시:', event.type)

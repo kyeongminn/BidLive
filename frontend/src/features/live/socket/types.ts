@@ -125,6 +125,10 @@ export type AuctionCanceledEvent = SocketEvent<'AUCTION_CANCELED', AuctionCancel
  * PREDICTION_SETTLED (PRED-03) — 정산 배치 종료 **신호만**. 개인 배당은 PRED-02 REST로 조회.
  *
  * 확정 명세(`backend/docs/api/prediction/events/prediction-settled.md`) 기준이다.
+ * 명세 처리 규칙이 "수신하면 PRED-02를 호출한다"라, 핸들러는 이 payload를
+ * `live.predictionSettlement`에 담고 화면이 그걸 watch해 재조회한다(S15P11A704-543).
+ * ⚠️ 실서버는 아직 `data: {}`를 보낸다(`PredictionSettledMessage.completed()`) — 아래 두 필드가
+ * 런타임에 없을 수 있으므로 **값으로 분기하지 말고 "수신했다"만 쓴다.**
  * 폐기된 구간(bucket) 설계 어휘였던 `winningBucket`·`totalPool`은 명세에서 사라졌다 —
  * 분포·배당은 이 페이로드에 실리지 않고(규칙 7) 배치 종료 상태와 반영 건수만 온다.
  * (구 명세의 `PREDICTION_UPDATED`는 실시간 분포 비공개 원칙에 따라 삭제됐다 — 정의하지 않는다.)
