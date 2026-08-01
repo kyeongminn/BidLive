@@ -25,7 +25,7 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
-/** 상위 10명 JSON 캐시의 TTL·버전 검사·Redis 장애 fallback을 검증한다. */
+/** 상위 10명 JSON 캐시의 TTL·날짜 검사·Redis 장애 fallback을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class RedisPredictionLeaderboardTop10CacheTest {
 
@@ -57,7 +57,7 @@ class RedisPredictionLeaderboardTop10CacheTest {
 
 	@Test
 	void storesJsonWithFortyEightHourTtlAndReadsItBack() throws Exception {
-		PredictionLeaderboardTop10Snapshot snapshot = snapshot();
+		PredictionLeaderboardTop10Snapshot snapshot = snapshot(RANKING_DATE);
 
 		cache.save(snapshot);
 
@@ -68,20 +68,18 @@ class RedisPredictionLeaderboardTop10CacheTest {
 			org.mockito.ArgumentMatchers.eq(Duration.ofHours(48))
 		);
 		when(valueOperations.get(KEY)).thenReturn(json.getValue());
-		assertThat(cache.find(RANKING_DATE, CALCULATED_AT))
-			.contains(snapshot);
+		assertThat(cache.find(RANKING_DATE)).contains(snapshot);
 	}
 
 	@Test
-	void treatsDifferentCalculatedAtAsStaleCache() throws Exception {
+	void rejectsPayloadForDifferentRankingDate() throws Exception {
 		when(valueOperations.get(KEY)).thenReturn(
-			objectMapper.writeValueAsString(snapshot())
+			objectMapper.writeValueAsString(
+				snapshot(RANKING_DATE.minusDays(1))
+			)
 		);
 
-		assertThat(cache.find(
-			RANKING_DATE,
-			CALCULATED_AT.plusMinutes(1)
-		)).isEmpty();
+		assertThat(cache.find(RANKING_DATE)).isEmpty();
 	}
 
 	@Test
@@ -90,7 +88,7 @@ class RedisPredictionLeaderboardTop10CacheTest {
 			new RedisConnectionFailureException("redis unavailable")
 		);
 
-		assertThat(cache.find(RANKING_DATE, CALCULATED_AT)).isEmpty();
+		assertThat(cache.find(RANKING_DATE)).isEmpty();
 	}
 
 	@Test
@@ -103,12 +101,16 @@ class RedisPredictionLeaderboardTop10CacheTest {
 			org.mockito.ArgumentMatchers.eq(Duration.ofHours(48))
 		);
 
-		assertThatCode(() -> cache.save(snapshot())).doesNotThrowAnyException();
+		assertThatCode(() ->
+			cache.save(snapshot(RANKING_DATE))
+		).doesNotThrowAnyException();
 	}
 
-	private PredictionLeaderboardTop10Snapshot snapshot() {
+	private PredictionLeaderboardTop10Snapshot snapshot(
+		LocalDate rankingDate
+	) {
 		return new PredictionLeaderboardTop10Snapshot(
-			RANKING_DATE,
+			rankingDate,
 			CALCULATED_AT,
 			List.of(new PredictionLeaderboardEntry(
 				1L,

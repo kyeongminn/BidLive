@@ -153,6 +153,30 @@ class PredictionLeaderboardAggregationServiceIntegrationTest {
 		assertThat(top10.items()).isEqualTo(rerun.entries());
 		assertThat(top10.hasNext()).isFalse();
 		assertThat(top10.nextCursor()).isNull();
+
+		PredictionLeaderboardPage firstPage =
+			queryPersistence.findPage(RANKING_DATE, null, 2);
+		PredictionLeaderboardCursor firstCursor =
+			PredictionLeaderboardCursor.decode(firstPage.nextCursor());
+		PredictionLeaderboardPage secondPage =
+			queryPersistence.findPage(RANKING_DATE, firstCursor, 2);
+
+		assertThat(firstPage.items()).extracting(
+			PredictionLeaderboardEntry::rank
+		).containsExactly(1L, 2L);
+		assertThat(firstPage.hasNext()).isTrue();
+		assertThat(firstCursor).isEqualTo(
+			new PredictionLeaderboardCursor(
+				RANKING_DATE,
+				rerun.calculatedAt(),
+				2L,
+				secondMember
+			)
+		);
+		assertThat(secondPage.items()).extracting(
+			PredictionLeaderboardEntry::rank
+		).containsExactly(3L, 4L);
+		assertThat(secondPage.hasNext()).isTrue();
 		assertThat(queryPersistence.findMyRank(
 			RANKING_DATE,
 			rerun.calculatedAt(),
