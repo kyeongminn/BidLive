@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 import RoomListView from './RoomListView.vue'
@@ -43,6 +43,19 @@ const RouterLinkStub = { props: ['to'], template: '<a><slot /></a>' }
 function mountList() {
   return mount(RoomListView, { global: { stubs: { RouterLink: RouterLinkStub } } })
 }
+
+/**
+ * **테스트마다 화면을 내린다.** 안 내리면 앞 테스트의 화면이 계속 살아서 `currentQuery`를 감시한다 —
+ * 다음 테스트의 `beforeEach`가 쿼리를 되돌리는 순간 그 화면들이 일제히 깨어나고,
+ * 같은 `beforeEach`의 `vi.restoreAllMocks()`가 목을 이미 걷어낸 뒤라 **실제 `loadUpcoming`이 나간다.**
+ *
+ * 그게 두 가지를 망가뜨린다.
+ * 1. 피니아 액션은 호출될 때마다 `setActivePinia`를 자기 피니아로 돌려놓는다 —
+ *    그래서 뒤 테스트의 `useRoomStore()`가 **앞 테스트의 스토어**를 집어 온다.
+ * 2. 그 실요청은 서버가 없어 거절되고, 거절이 뒤 테스트의 `flushPromises()` 안에서 처리되면서
+ *    `catch`가 `upcoming`·`upcomingHidden`을 0으로 비운다 — 방금 세팅한 값이 사라진다.
+ */
+enableAutoUnmount(afterEach)
 
 /** 마지막으로 서버에 나간 목록 조건 */
 function lastQuery(spy: ReturnType<typeof vi.spyOn>) {
