@@ -21,6 +21,7 @@ import com.ssafy.bidlive.member.application.MemberPersistence;
 import com.ssafy.bidlive.member.domain.Member;
 import com.ssafy.bidlive.member.domain.MemberRole;
 import com.ssafy.bidlive.member.domain.MemberStatus;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,7 +36,23 @@ public class ChatMessageDeletionService {
 	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
+	@Autowired
 	public ChatMessageDeletionService(
+		ChatMessageDeletionPersistence persistence,
+		AuctionOwnershipReader ownershipReader,
+		MemberPersistence memberPersistence,
+		ApplicationEventPublisher eventPublisher
+	) {
+		this(
+			persistence,
+			ownershipReader,
+			memberPersistence,
+			eventPublisher,
+			Clock.systemUTC()
+		);
+	}
+
+	ChatMessageDeletionService(
 		ChatMessageDeletionPersistence persistence,
 		AuctionOwnershipReader ownershipReader,
 		MemberPersistence memberPersistence,
