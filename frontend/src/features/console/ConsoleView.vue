@@ -201,7 +201,11 @@ async function endBroadcast() {
   actionError.value = null
   try {
     await endLiveStream(auctionId.value)
-    // 실 모드에서는 종료 이벤트가 상태를 바꾼다. 목에는 그 주체가 없어 시연 상태만 되돌린다.
+    // ⚠️ **실 모드에서는 이 버튼이 화면 상태를 되돌리지 못한다.** `displayState`는 `live.auctionStatus`
+    // 하나만 보는데 방송 종료(LIVE-02)는 그 값을 건드리지 않는다. 서버가 `LIVE_ENDED`를 쏘긴 하지만
+    // 목적지가 `/topic/rooms/{roomId}/live`라 구독하는 코드가 프론트에 아예 없고, 붙여도 BE 구독
+    // 인가가 이 destination을 몰라 SUBSCRIPTION_DENIED로 폐기된다 — BE 선행이 필요하다(후속 `563`).
+    // 그래서 아래 한 줄이 실제로 도는 건 목 모드뿐이다.
     if (isMockApi()) demoState.value = 'wait'
   } catch (error) {
     applyActionError(error)

@@ -15,10 +15,11 @@
 // ⚠️ **목 모드에서는 성공해도 배너가 안 바뀐다.** 목 소켓 드라이버가 `NOTICE_*`를 발행하지 않아
 //    갱신 경로 자체가 비어 있다 — 목으로 눌러 보고 "고장 났다"고 읽지 말 것. 실 서버에서만 에코가 온다.
 //
-// ⚠️ `messageId`는 **ULID 문자열**을 보낸다. 문서 계약도, 소켓 `NOTICE_PINNED`도, WS-03 스냅샷도,
-//    FE 스토어(`ChatMessage.id`)도 전부 문자열이다. 그런데 실서버 `PinnedNoticeController`가 이 값을
-//    `Long.parseLong`으로 검증해 지금은 400 `INVALID_MESSAGE_ID`가 난다 — **BE 실물 결함이고 수정 대기 중**이다.
-//    문서 계약이 기준이므로 FE는 숫자로 바꾸지 않는다(바꾸면 BE가 고쳐질 때 조용히 반대로 깨진다).
+// `messageId`는 **ULID 문자열**을 보낸다. 문서 계약도, 소켓 `NOTICE_PINNED`도, WS-03 스냅샷도,
+//    FE 스토어(`ChatMessage.id`)도 전부 문자열이다. 한때 실서버 `PinnedNoticeController`가 이 값을
+//    `Long.parseLong`으로 검증해 400 `INVALID_MESSAGE_ID`가 났지만 **S15P11A704-613에서 고쳐졌다** —
+//    이제 `ChatMessageId`가 26자 정규 ULID를 검증하고, 반대로 숫자 문자열이 400이 된다.
+//    문서 계약대로 보내면 된다(숫자로 바꾸지 말 것).
 
 import { http } from '@/shared/api/http'
 import type { Id } from '@/shared/api/types'
