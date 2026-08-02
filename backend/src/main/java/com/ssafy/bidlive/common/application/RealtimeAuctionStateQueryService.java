@@ -2,6 +2,7 @@ package com.ssafy.bidlive.common.application;
 
 import static com.ssafy.bidlive.common.application.RealtimeAuctionStateQueryException.Reason.AUCTION_NOT_FOUND;
 import static com.ssafy.bidlive.common.application.RealtimeAuctionStateQueryException.Reason.AUCTION_STATE_UNAVAILABLE;
+import static com.ssafy.bidlive.auction.domain.AuctionExtensionPolicy.remainingExtensions;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -129,6 +130,7 @@ public class RealtimeAuctionStateQueryService {
 				endAt,
 				remainingSeconds,
 				state.extendCount(),
+				remainingExtensions(state.extendCount()),
 				state.bidCount(),
 				state.bidParticipantCount(),
 				viewerCount,
@@ -137,7 +139,8 @@ public class RealtimeAuctionStateQueryService {
 				personalState.myStakeAmount(),
 				personalState.participationType(),
 				pinnedNotice,
-				personalState.amIMuted()
+				personalState.mutedUntil() != null,
+				personalState.mutedUntil()
 			);
 		} catch (RealtimeAuctionStateQueryException exception) {
 			throw exception;
@@ -164,16 +167,17 @@ public class RealtimeAuctionStateQueryService {
 			throw new RealtimeAuctionStateQueryException(AUCTION_STATE_UNAVAILABLE);
 		}
 
-		boolean amIMuted = chatMuteReader.findMutedUntil(auctionId, memberId)
+		OffsetDateTime mutedUntil = chatMuteReader.findMutedUntil(auctionId, memberId)
 			.filter(until -> until.isAfter(clock.instant()))
-			.isPresent();
+			.map(until -> OffsetDateTime.ofInstant(until, ZoneOffset.UTC))
+			.orElse(null);
 		if (bid.isPresent()) {
 			return new PersonalState(
 				bid.get().amount(),
 				null,
 				null,
 				ParticipationType.BID,
-				amIMuted
+				mutedUntil
 			);
 		}
 		if (prediction.isPresent()) {
@@ -183,7 +187,7 @@ public class RealtimeAuctionStateQueryService {
 				stored.predictedPrice(),
 				stored.stakeAmount(),
 				ParticipationType.PREDICTION,
-				amIMuted
+				mutedUntil
 			);
 		}
 		return new PersonalState(
@@ -191,7 +195,7 @@ public class RealtimeAuctionStateQueryService {
 			null,
 			null,
 			ParticipationType.NONE,
-			amIMuted
+			mutedUntil
 		);
 	}
 
@@ -200,7 +204,7 @@ public class RealtimeAuctionStateQueryService {
 		Long myPredictedPrice,
 		Long myStakeAmount,
 		ParticipationType participationType,
-		boolean amIMuted
+		OffsetDateTime mutedUntil
 	) {
 		private static PersonalState anonymous() {
 			return new PersonalState(
@@ -208,7 +212,7 @@ public class RealtimeAuctionStateQueryService {
 				null,
 				null,
 				ParticipationType.NONE,
-				false
+				null
 			);
 		}
 	}

@@ -13,6 +13,16 @@ public final class AuctionExtensionPolicy {
 	private AuctionExtensionPolicy() {
 	}
 
+	/** 현재 연장 횟수에 대응하는 서버 정책 기준 잔여 연장 횟수를 반환합니다. */
+	public static int remainingExtensions(int extensionCount) {
+		if (extensionCount < 0 || extensionCount > MAX_EXTENSION_COUNT) {
+			throw new IllegalArgumentException(
+				"extensionCount must be between 0 and " + MAX_EXTENSION_COUNT
+			);
+		}
+		return MAX_EXTENSION_COUNT - extensionCount;
+	}
+
 	/**
 	 * 오류 우선순위는 권한 → LIVE 상태 → 횟수 → 남은 시간이다.
 	 *

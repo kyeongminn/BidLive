@@ -12,6 +12,7 @@ public record RealtimeAuctionStateResponse(
 	OffsetDateTime endAt,
 	long remainingSeconds,
 	int extendCount,
+	int remainingExtensions,
 	long bidCount,
 	long bidParticipantCount,
 	long viewerCount,
@@ -20,7 +21,8 @@ public record RealtimeAuctionStateResponse(
 	Long myStakeAmount,
 	RealtimeParticipationType myParticipationType,
 	PinnedNoticeResponse pinnedNotice,
-	boolean amIMuted
+	boolean amIMuted,
+	OffsetDateTime mutedUntil
 ) {
 
 	public RealtimeAuctionStateResponse {
@@ -29,10 +31,16 @@ public record RealtimeAuctionStateResponse(
 		Objects.requireNonNull(endAt, "endAt");
 		requireNonNegative(remainingSeconds, "remainingSeconds");
 		requireNonNegative(extendCount, "extendCount");
+		requireNonNegative(remainingExtensions, "remainingExtensions");
 		requireNonNegative(bidCount, "bidCount");
 		requireNonNegative(bidParticipantCount, "bidParticipantCount");
 		requireNonNegative(viewerCount, "viewerCount");
 		Objects.requireNonNull(myParticipationType, "myParticipationType");
+		if (amIMuted != (mutedUntil != null)) {
+			throw new IllegalArgumentException(
+				"amIMuted and mutedUntil must describe the same mute state"
+			);
+		}
 	}
 
 	/** application 조회 결과를 외부 realtime-state 응답 계약으로 변환합니다. */
@@ -46,6 +54,7 @@ public record RealtimeAuctionStateResponse(
 			result.endAt(),
 			result.remainingSeconds(),
 			result.extendCount(),
+			result.remainingExtensions(),
 			result.bidCount(),
 			result.bidParticipantCount(),
 			result.viewerCount(),
@@ -61,7 +70,8 @@ public record RealtimeAuctionStateResponse(
 					result.pinnedNotice().messageId(),
 					result.pinnedNotice().content()
 				),
-			result.amIMuted()
+			result.amIMuted(),
+			result.mutedUntil()
 		);
 	}
 

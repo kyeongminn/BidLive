@@ -86,12 +86,14 @@ class RealtimeAuctionStateQueryServiceTest {
 
 		assertThat(result.stateVersion()).isEqualTo(184L);
 		assertThat(result.remainingSeconds()).isEqualTo(431L);
+		assertThat(result.remainingExtensions()).isEqualTo(2);
 		assertThat(result.bidParticipantCount()).isEqualTo(5L);
 		assertThat(result.viewerCount()).isEqualTo(23L);
 		assertThat(result.myBidAmount()).isNull();
 		assertThat(result.myParticipationType()).isEqualTo(NONE);
 		assertThat(result.pinnedNotice().messageId()).isEqualTo("01J8W3P2N9KQ4T");
 		assertThat(result.amIMuted()).isFalse();
+		assertThat(result.mutedUntil()).isNull();
 		verify(bidQueryPersistence, never()).findMyBid(AUCTION_ID, MEMBER_ID);
 	}
 
@@ -113,6 +115,9 @@ class RealtimeAuctionStateQueryServiceTest {
 		assertThat(result.myStakeAmount()).isNull();
 		assertThat(result.myParticipationType()).isEqualTo(BID);
 		assertThat(result.amIMuted()).isTrue();
+		assertThat(result.mutedUntil()).isEqualTo(
+			OffsetDateTime.ofInstant(NOW.plusSeconds(30), ZoneOffset.UTC)
+		);
 	}
 
 	@Test
@@ -139,6 +144,8 @@ class RealtimeAuctionStateQueryServiceTest {
 		assertThat(result.myPredictedPrice()).isEqualTo(50_000L);
 		assertThat(result.myStakeAmount()).isEqualTo(1_000L);
 		assertThat(result.myParticipationType()).isEqualTo(PREDICTION);
+		assertThat(result.amIMuted()).isFalse();
+		assertThat(result.mutedUntil()).isNull();
 	}
 
 	@Test
