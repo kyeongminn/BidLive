@@ -233,8 +233,11 @@ onMounted(() => {
   //
   // 결과 전용 경량 옵션(메인 토픽만·WS-03 재생 생략)을 새로 만들지 않고 `live.connect`를 그대로 쓴다 —
   // 딸려 오는 채팅 구독은 **수신만 하고 이 화면이 읽지 않아서** 무해하고("종료된 방이라 안 흐른다"가
-  // 아니다), 스냅샷 404는 라이브가 이미 매번 삼키고 있는 것(realtime-state 컨트롤러 미구현)이라
-  // 새 실패가 아니다. 구독 인가도 `/topic/auctions/{id}`는 상태와 무관하게 열려 있다
+  // 아니다), 딸려 오는 WS-03 스냅샷 조회도 새 실패가 아니다. ⚠️ **컨트롤러는 실재한다** —
+  // `RealtimeAuctionStateController`(`GET /auctions/{id}/realtime-state`)가 붙어 있고,
+  // 674의 마감 캐치업이 바로 그 스냅샷을 근거로 동작한다. 여기서 실패하더라도 그건 종료된 방이라
+  // Redis 상태 Hash를 못 읽는 경우이고, 라이브가 이미 매번 삼키는 실패인 데다 이 화면은 스냅샷 값을
+  // 하나도 읽지 않는다. 구독 인가도 `/topic/auctions/{id}`는 상태와 무관하게 열려 있다
   // (BE StompSubscriptionAuthorizationService).
   //
   // ⚠️ 대신 **시청자 집계에는 잡힌다.** BE `ViewerSessionStompEventListener`는 경매 상태를 보지 않고
