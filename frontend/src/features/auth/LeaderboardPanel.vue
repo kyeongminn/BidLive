@@ -39,21 +39,23 @@ const isEmpty = computed(() => items.value.length === 0)
 // ── PRED-04 예측 업적 (S15P11A704-561) ──
 //
 // 와이어프레임에 업적 화면이 없어서(명세 P2) 새 탭·모달을 만들지 않고 이 패널 머리에 얹는다.
-// 등급명·뱃지명·적중률은 **전부 서버가 계산해 문자열까지 내려준 값**이라 화면에 판정 로직이 없다.
+// 등급명·뱃지명·누적 집계는 **전부 서버가 계산해 문자열까지 내려준 값**이라 화면에 판정 로직이 없다.
 //
-// ⚠️ 마이페이지 헤더의 활동 요약(`GET /members/me`의 `predictionHitRate`)과는 **소스가 다르다**.
-// 저쪽은 프로필 집계고 여기는 정산된 예측만 세므로 두 숫자가 어긋나 보일 수 있다 —
-// 한쪽을 다른 쪽으로 맞추려 들지 말고, 어긋나면 서버 두 집계의 정의부터 확인한다.
+// 적중률은 여기 싣지 않는다 — 마이페이지 헤더 활동 요약(`GET /members/me`의 `predictionHitRate`)이
+// 이미 같은 화면에서 말하고 있고, 그 값은 **여기와 같은 집계다**(BE 대조: 같은 조인·같은 필터,
+// 차이는 반올림 자릿수뿐 — scale 2 대 1이고 화면은 양쪽 다 `Math.round`라 항상 같은 정수다).
+// 즉 두 숫자는 같은 게 정상이고, **어긋나면 표기를 맞출 게 아니라 데이터 버그로 봐야 한다.**
+// 이 카드가 존재하는 이유는 헤더에 없는 것 — 등급·뱃지·배당이다.
 const achievements = ref<PredictionAchievementsResponse | null>(null)
+const achievementsPending = ref(true)
 
-/** 요약 한 줄. 적중률은 헤더 활동 요약과 같은 정수 반올림으로 맞춘다 */
+/** 요약 한 줄. 헤더 활동 요약에 없는 값만 담는다 */
 const achievementSummary = computed(() => {
   const a = achievements.value
   if (a === null) return ''
-  return `참여 ${a.predictionCount}회 · 적중률 ${Math.round(a.hitRate)}%`
+  // 배당은 리더보드의 지급액과 같은 베팅 포인트다 — 같은 패널 안에서 단위를 갈라 쓰지 않는다
+  return `참여 ${a.predictionCount}회 · 누적 배당 ${formatPoint(a.totalRewardPoints, 'BETTING')}`
 })
-
-const earnedOn = (iso: string) => `획득 ${new Date(iso).toLocaleDateString('ko-KR')}`
 
 async function loadLeaderboard() {
   try {
@@ -70,13 +72,15 @@ async function loadLeaderboard() {
 /**
  * 업적은 **곁들이**라서 실패하면 조용히 접는다 — 오류 문구를 띄우면
  * 리더보드가 멀쩡히 떠 있는데도 화면 전체가 고장 난 것처럼 읽힌다(홈 티커가 401을 접는 것과 같은 판단).
- * 조회 자체도 리더보드와 분리해서 던진다 — 한쪽이 느리거나 죽어도 다른 쪽이 기다리거나 딸려 죽지 않는다.
+ * 조회도 리더보드와 분리해서 던진다 — 한쪽 실패가 다른 쪽으로 옮지 않는다(테스트가 양방향으로 잠근다).
  */
 async function loadAchievements() {
   try {
     achievements.value = await getMyPredictionAchievements()
   } catch {
     achievements.value = null
+  } finally {
+    achievementsPending.value = false
   }
 }
 
@@ -104,16 +108,32 @@ onMounted(() => {
       </div>
 
       <ul v-if="achievements.badges.length > 0" class="mt-2 flex flex-wrap gap-1.5">
+        <!--
+          획득일은 싣지 않는다. `title`은 포인터로 호버해야만 보여서 키보드·터치에서는 도달할 수 없고,
+          `<li>`는 포커스도 못 받는다 — 절반의 사용자에게만 있는 정보가 된다.
+          와이어프레임에 업적 화면 자체가 없어 접근 가능한 자리를 만들 근거도 아직 없다.
+        -->
         <li
           v-for="badge in achievements.badges"
           :key="badge.badgeCode"
-          :title="earnedOn(badge.earnedAt)"
           class="border-line text-ink rounded-full border px-2 py-0.5 text-[11px]"
         >
           {{ badge.name }}
         </li>
       </ul>
       <p v-else class="text-faint mt-2 text-[11.5px]">아직 획득한 뱃지가 없어요.</p>
+    </section>
+
+    <!--
+      조회 중에는 **자리를 비우지 않는다** — 나중에 나타나면 아래 리더보드가 통째로 밀린다(홈 티커와 같은 판단).
+      실패하면 그때 통째로 접는다(위 `v-if`가 이미 그렇게 한다). 높이는 실제 내용과 맞춰 못 박는다:
+      등급 칩 줄 26px(12px×1.5 + `py-1`) + `mt-2` 8px + 뱃지 줄 20.5px(11px×1.5 + `py-0.5`).
+    -->
+    <section
+      v-else-if="achievementsPending"
+      class="border-line bg-surface mb-3 rounded-2xl border px-4 py-3"
+    >
+      <p class="text-faint text-[11.5px] leading-[54.5px]">예측 업적을 불러오는 중이에요</p>
     </section>
 
     <p class="text-faint text-[11.5px] leading-relaxed">

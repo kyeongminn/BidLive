@@ -6,9 +6,10 @@ import type { PredictionAchievementsResponse } from '@/shared/api/predictions'
 
 // PRED-04 업적 섹션 (S15P11A704-561).
 //
-// 잡는 건 "깨져도 화면이 멀쩡해 보이는" 분기 셋이다:
-// 업적이 죽었을 때 리더보드까지 딸려 죽는 것, 뱃지 0개 줄, 등급명을 서버 값으로 쓰는지.
-// 셋 다 화면에는 그냥 「업적이 없는 사용자」로 보여서 눈으로는 구분이 안 된다.
+// 잡는 건 "깨져도 화면이 멀쩡해 보이는" 것들이다:
+// 한쪽 조회 실패가 다른 쪽으로 옮는 것, 뱃지 0개 줄, 등급명·요약을 서버 값으로 쓰는지,
+// 조회 중 자리표시자(사라지면 도착할 때 아래 목록이 밀린다).
+// 전부 화면에는 그냥 「업적이 없는 사용자」나 「살짝 움직인 목록」으로 보여서 눈으로는 구분이 안 된다.
 
 function achievements(
   over: Partial<PredictionAchievementsResponse> = {},
@@ -56,7 +57,9 @@ describe('LeaderboardPanel 예측 업적', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('시세 예언자 II')
-    expect(wrapper.text()).toContain('참여 12회 · 적중률 42%')
+    // 적중률은 헤더 활동 요약이 이미 말한다 — 카드는 헤더에 없는 것만 싣는다
+    expect(wrapper.text()).toContain('참여 12회 · 누적 배당 18,000BP')
+    expect(wrapper.text()).not.toContain('적중률')
     expect(wrapper.text()).toContain('첫 적중')
   })
 
@@ -68,8 +71,18 @@ describe('LeaderboardPanel 예측 업적', () => {
     const wrapper = mount(LeaderboardPanel)
     await flushPromises()
 
-    expect(wrapper.find('ul').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="내 예측 업적"] ul').exists()).toBe(false)
     expect(wrapper.text()).toContain('아직 획득한 뱃지가 없어요.')
+  })
+
+  it('조회 중에는 자리를 비우지 않는다 — 늦게 나타나면 아래 리더보드가 밀린다', async () => {
+    mockLeaderboard()
+    vi.spyOn(predictionsApi, 'getMyPredictionAchievements').mockResolvedValue(achievements())
+    const wrapper = mount(LeaderboardPanel)
+
+    expect(wrapper.text()).toContain('예측 업적을 불러오는 중이에요')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('예측 업적을 불러오는 중이에요')
   })
 
   it('업적 조회가 실패해도 리더보드는 그대로 뜬다 — 곁들이가 본문을 막으면 안 된다', async () => {

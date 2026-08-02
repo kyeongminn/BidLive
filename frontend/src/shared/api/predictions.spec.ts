@@ -175,11 +175,11 @@ describe('getDailyLeaderboard', () => {
   })
 })
 
-// PRED-04 예측 업적의 **실 모드 경로와 응답 무가공**을 잠근다 (S15P11A704-561).
+// PRED-04 예측 업적의 **경로 앵커**만 잠근다 (S15P11A704-561).
 //
 // 경로가 어긋나면 404가 나는데 화면은 업적 실패를 조용히 접으므로 「아직 뱃지가 없다」와 구분이 안 된다 —
-// 눈으로는 영영 안 잡히는 종류다. 등급·뱃지 표시명을 프론트에서 만들어 붙이면
-// 서버가 문구를 고쳐도 화면만 옛말을 한다.
+// 눈으로는 영영 안 잡히는 종류다. 등급·뱃지 표시명을 서버 값 그대로 쓰는지는
+// `LeaderboardPanel.spec.ts`가 화면 쪽에서 본다.
 
 function achievementsResponse() {
   return {
@@ -208,11 +208,5 @@ describe('getMyPredictionAchievements', () => {
 
     expect(get.mock.calls[0][0]).toBe('/members/me/prediction-achievements')
     expect(get.mock.calls[0][1]).toBeUndefined()
-  })
-
-  it('응답을 가공하지 않고 그대로 돌려준다 — 등급·뱃지 표시명은 전부 서버 값이다', async () => {
-    vi.spyOn(http, 'get').mockResolvedValue(achievementsResponse())
-
-    expect(await getMyPredictionAchievements()).toEqual(achievementsResponse().data)
   })
 })
