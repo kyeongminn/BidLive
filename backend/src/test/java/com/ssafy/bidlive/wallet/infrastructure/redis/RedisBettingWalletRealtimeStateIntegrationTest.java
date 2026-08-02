@@ -18,7 +18,7 @@ import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-/** 실제 Redis에서 BETTING 가용 잔액의 최초 적재와 기존 값 보존을 검증한다. */
+/** 실제 Redis에서 BETTING 잔액의 최초 적재와 정산 증가를 검증한다. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RedisBettingWalletRealtimeStateIntegrationTest {
 
@@ -98,6 +98,15 @@ class RedisBettingWalletRealtimeStateIntegrationTest {
 		realtimeState.initializeIfAbsent(MEMBER_ID, 2_000L);
 
 		assertThat(availableBalance()).isEqualTo("1700");
+	}
+
+	@Test
+	void increasesAvailableBalanceAfterSettlement() {
+		realtimeState.initializeIfAbsent(MEMBER_ID, 1_700L);
+
+		realtimeState.increaseAvailableBalance(MEMBER_ID, 1_500L);
+
+		assertThat(availableBalance()).isEqualTo("3200");
 	}
 
 	private String availableBalance() {

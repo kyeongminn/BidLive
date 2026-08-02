@@ -5,6 +5,7 @@ import java.util.Objects;
 import com.ssafy.bidlive.wallet.application.BettingPointSettlementPersistence.LockedWallet;
 import com.ssafy.bidlive.wallet.application.BettingPointSettlementPersistence.NewSettlement;
 import com.ssafy.bidlive.wallet.application.BettingPointSettlementPersistence.SettlementRecord;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,11 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class BettingPointSettlementService {
 
 	private final BettingPointSettlementPersistence persistence;
+	private final ApplicationEventPublisher eventPublisher;
 
 	public BettingPointSettlementService(
-		BettingPointSettlementPersistence persistence
+		BettingPointSettlementPersistence persistence,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this.persistence = persistence;
+		this.eventPublisher = eventPublisher;
 	}
 
 	@Transactional
@@ -73,6 +77,10 @@ public class BettingPointSettlementService {
 			availableBalanceAfter,
 			wallet.heldBalance(),
 			command.idempotencyKey()
+		));
+		eventPublisher.publishEvent(new BettingWalletBalanceChangedEvent(
+			saved.memberId(),
+			saved.amount()
 		));
 		return result(saved, false);
 	}

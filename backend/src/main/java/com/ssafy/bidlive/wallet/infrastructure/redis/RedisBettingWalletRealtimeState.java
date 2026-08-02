@@ -5,7 +5,7 @@ import com.ssafy.bidlive.wallet.application.BettingWalletRealtimeState;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Redis BETTING 가용 잔액을 회원별로 한 번만 초기화한다. */
+/** Redis BETTING 가용 잔액을 최초 적재하고 정산 지급액을 증가시킨다. */
 @Repository
 public class RedisBettingWalletRealtimeState
 	implements BettingWalletRealtimeState {
@@ -43,6 +43,22 @@ public class RedisBettingWalletRealtimeState
 			RealtimeWalletRedisKey.bettingAvailableBalancesKey(),
 			memberId.toString(),
 			Long.toString(availableBalance)
+		);
+	}
+
+	@Override
+	public void increaseAvailableBalance(Long memberId, long amount) {
+		validateMemberId(memberId);
+		if (amount <= 0) {
+			throw new IllegalArgumentException(
+				"BETTING wallet increase amount must be positive"
+			);
+		}
+
+		redisTemplate.opsForHash().increment(
+			RealtimeWalletRedisKey.bettingAvailableBalancesKey(),
+			memberId.toString(),
+			amount
 		);
 	}
 
