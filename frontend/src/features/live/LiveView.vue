@@ -173,9 +173,19 @@ watch(
  *
  * 종료 판정은 **`'ENDED'` 하나뿐**이다. 이 경로로 오는 상태값은 스냅샷이 싣는 것뿐이고, 그 값 집합은
  * BE `RealtimeAuctionStatus`(=Redis Hash를 읽는 `RealtimeAuctionStateSnapshot.Status`)의
- * `WAITING`|`LIVE`|`ENDED` 3값이 전부다. 그리고 그 `ENDED`가 관측되는 시점은 안전하다 —
- * `AuctionSettlementService`가 **DB 정산 트랜잭션을 커밋한 뒤에** Redis completion으로 `ENDED`를
- * 세우므로, 스냅샷에서 `ENDED`를 본 시점엔 결과 API가 이미 열려 있다.
+ * `WAITING`|`LIVE`|`ENDED` 3값이 전부다. 다만 그 `ENDED`를 쓰는 경로는 둘이고, **결과 API가 이미
+ * 열려 있는지는 경로마다 다르다.**
+ *   - **정산**: `AuctionSettlementService`가 DB 정산 트랜잭션을 **커밋한 뒤에** Redis completion으로
+ *     `ENDED`를 세운다 — 여기서 `ENDED`를 본 시점엔 결과 API가 늘 열려 있다.
+ *   - **강제 종료(DEAL-09)**: `RedisAuctionStateCloser`가 **`BEFORE_COMMIT`**에 쓴다. 입력 차단이
+ *     트랜잭션 **안**에 있어야 Redis 실패 때 상태 전이·홀드 해제가 함께 롤백되기 때문인 의도적
+ *     설계다(537). 그래서 커밋 전 밀리초 창에서는 결과 행(`createResultIfAbsent`)이 아직 안 보여
+ *     결과 API가 닫혀(409) 있을 수 있고, 그때는 `ResultView`의 「아직 집계 중이에요」 안내로
+ *     떨어진다 — **자동 갱신은 없고** 사용자가 「다시 확인」을 눌러야 한다. 창이 짧고 착지점이
+ *     안내 화면이라 여기서 더 하지 않는다.
+ *
+ * 그래서 이 캐치업이 건지는 건 정산 유실만이 아니다 — `AUCTION_CANCELED`를 놓친 뷰어도 스냅샷의
+ * `ENDED`로 결과 화면까지 가고, 거기서 `nosale`로 넘어간다.
  *
  * 정산 세부 상태(`'SETTLING'` 등)는 **일부러 넣지 않는다.** 소켓으로 오는 값은 위 `endEvent` 가드가
  * 늘 먼저 막아 여기까지 오지 않고, 반대로 BE가 나중에 enum을 넓혀 `SETTLING`을 내보내기 시작하면
