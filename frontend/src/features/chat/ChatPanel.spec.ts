@@ -1105,10 +1105,13 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
     expect(pinButtons(wrapper)).toHaveLength(1)
   })
 
-  it('아직 서버 id가 없는 행(전송 중·전송 실패)은 제외한다 — 임시 id로는 고정할 수 없다', async () => {
+  // 판별 기준은 pending·failed 플래그가 아니라 임시 id(`opt-`)다 — 목 모드 낙관 행은 두 플래그가 모두
+  // 없는 채로 `opt-` id만 갖고 남는다(!296 리뷰). 플래그로 가리면 그 행에 버튼이 새고 임시 id가 서버로 나간다.
+  it('아직 서버 id가 없는 행은 제외한다 — 플래그가 아니라 임시 id로 가린다', async () => {
     const { wrapper } = await mounted({ canPin: true }, [
       { ...msg('p'), pending: true },
       { ...msg('f'), failed: true },
+      msg('o'), // 플래그 없는 낙관 행 — 목 모드에서 실제로 이 모양으로 남는다
       confirmed('T'),
     ])
     expect(pinButtons(wrapper)).toHaveLength(1)

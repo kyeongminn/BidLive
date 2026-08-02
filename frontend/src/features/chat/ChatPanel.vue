@@ -824,9 +824,12 @@ function demoDuplicateMessage() {
                focus 쪽은 미디어 조건 없이 둔다 — 키보드는 hover를 못 만드는 유일한 비-터치 경로다.
                hover 소스는 행의 `group/row`다(이름 있는 그룹 규약, LiveLayout.vue:52-57) — 이름 없는 `group`을
                쓰면 행 안에 다른 `group`이 생기는 순간 조용히 그쪽에 붙는다.
-               서버 확정 ULID(m.id)를 보내야 하므로 아직 id가 임시(`opt-`)인 pending·failed 행은 제외한다. -->
+               서버 확정 ULID(m.id)를 보내야 하므로 아직 id가 임시(`opt-`)인 행은 제외한다 — 판별은 id
+               프리픽스로 한다(isMyOptimistic·loadOlderChat 커서와 같은 이디엄). pending·failed 플래그로
+               가리면 목 모드처럼 플래그 없이 낙관 행만 남는 경로에서 버튼이 새고, 누르면 임시 id가 그대로
+               서버로 나간다(!296 리뷰). -->
           <button
-            v-if="canPin && !m.pending && !m.failed"
+            v-if="canPin && !m.id.startsWith('opt-')"
             type="button"
             class="text-faint hover:text-dim ml-1.5 text-[11px] font-medium underline underline-offset-2 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus:pointer-events-auto focus:opacity-100 disabled:no-underline motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
             :aria-label="pinLabel(m)"
