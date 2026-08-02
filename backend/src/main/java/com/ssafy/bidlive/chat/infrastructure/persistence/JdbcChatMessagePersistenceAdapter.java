@@ -3,6 +3,7 @@ package com.ssafy.bidlive.chat.infrastructure.persistence;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import com.ssafy.bidlive.chat.application.ChatMessagePersistence;
 import com.ssafy.bidlive.chat.application.ChatMessagePersistenceResult;
@@ -37,6 +38,7 @@ public class JdbcChatMessagePersistenceAdapter
 			message_type,
 			content,
 			moderation_status,
+			masked_fields,
 			question_queue_status,
 			created_at
 		)
@@ -48,6 +50,7 @@ public class JdbcChatMessagePersistenceAdapter
 			:messageType,
 			:content,
 			'PENDING',
+			string_to_array(:maskedFields, ',')::VARCHAR(30)[],
 			:questionQueueStatus,
 			:createdAt
 		)
@@ -91,6 +94,13 @@ public class JdbcChatMessagePersistenceAdapter
 				message.isQuestion() ? "QUESTION" : "CHAT"
 			)
 			.addValue("content", message.content().value())
+			.addValue(
+				"maskedFields",
+				message.maskedFields().stream()
+					.sorted()
+					.map(Enum::name)
+					.collect(Collectors.joining(","))
+			)
 			.addValue(
 				"questionQueueStatus",
 				message.isQuestion() ? "PENDING" : null,

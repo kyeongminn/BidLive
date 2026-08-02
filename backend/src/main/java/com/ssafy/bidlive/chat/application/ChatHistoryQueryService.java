@@ -50,7 +50,8 @@ public class ChatHistoryQueryService {
 		ChatMessageId cursor = parseCursor(before);
 		int pageSize = normalizeSize(size);
 		verifyRoomAccess(auctionId, authenticatedMemberId);
-		return persistence.findBefore(auctionId, cursor, pageSize);
+		return persistence.findBefore(auctionId, cursor, pageSize)
+			.orElseThrow(() -> new ChatHistoryException(INVALID_CURSOR));
 	}
 
 	private void verifyRoomAccess(long auctionId, long memberId) {

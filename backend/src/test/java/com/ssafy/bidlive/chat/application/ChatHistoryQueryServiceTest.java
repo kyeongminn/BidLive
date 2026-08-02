@@ -59,7 +59,7 @@ class ChatHistoryQueryServiceTest {
 			AUCTION_ID,
 			new ChatMessageId(CURSOR),
 			20
-		)).thenReturn(expected);
+		)).thenReturn(Optional.of(expected));
 
 		ChatHistoryPage actual = service.getHistory(
 			AUCTION_ID,
@@ -80,7 +80,7 @@ class ChatHistoryQueryServiceTest {
 	void appliesDefaultPageSizeToFirstPage() {
 		allowPublicRoom(MemberStatus.ACTIVE);
 		when(persistence.findBefore(AUCTION_ID, null, 30))
-			.thenReturn(new ChatHistoryPage(List.of(), false));
+			.thenReturn(Optional.of(new ChatHistoryPage(List.of(), false)));
 
 		service.getHistory(AUCTION_ID, MEMBER_ID, null, null);
 
@@ -95,7 +95,7 @@ class ChatHistoryQueryServiceTest {
 		when(memberPersistence.findById(MEMBER_ID))
 			.thenReturn(Optional.of(activeMember));
 		when(persistence.findBefore(AUCTION_ID, null, 30))
-			.thenReturn(new ChatHistoryPage(List.of(), false));
+			.thenReturn(Optional.of(new ChatHistoryPage(List.of(), false)));
 
 		service.getHistory(AUCTION_ID, MEMBER_ID, null, null);
 
@@ -191,6 +191,21 @@ class ChatHistoryQueryServiceTest {
 			INVALID_PAGE_SIZE
 		);
 		verifyNoInteractions(persistence);
+	}
+
+	@Test
+	void rejectsCursorThatDoesNotBelongToAuctionHistory() {
+		allowPublicRoom(MemberStatus.ACTIVE);
+		when(persistence.findBefore(
+			AUCTION_ID,
+			new ChatMessageId(CURSOR),
+			30
+		)).thenReturn(Optional.empty());
+
+		assertError(
+			() -> service.getHistory(AUCTION_ID, MEMBER_ID, CURSOR, null),
+			INVALID_CURSOR
+		);
 	}
 
 	private void allowPublicRoom(MemberStatus status) {
