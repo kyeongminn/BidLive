@@ -71,6 +71,26 @@ FilterResult filter(String content)
 - DB·애플리케이션 로그의 평문 원문 미노출
 - 권한 없는 감사 원문 조회 차단과 보존기간 삭제
 
+## 구현 메모 (2026-08-02, S15P11A704-252)
+
+- `maskedFields`가 비어 있지 않은 신규 채팅만 감사 대상으로 등록한다. 멱등 재전송과
+  정상 문장은 감사 레코드를 추가하지 않는다.
+- 채팅 메시지가 커밋된 뒤 원문을 AES-256-GCM으로 암호화해 `chat_moderation_log`에
+  저장한다. `messageId`, `auctionId`, `memberId`를 AAD로 결합하므로 암호문을 다른 채팅
+  문맥으로 옮겨 복호화할 수 없다.
+- `message_id` 고유 제약과 `ON CONFLICT DO NOTHING`으로 같은 메시지의 감사 레코드를
+  한 건만 유지한다. 감사 보존기간을 원본 채팅의 물리 생명주기와 분리하기 위해
+  `chat_message` 외래 키는 두지 않는다.
+- 감사 암호화·저장 실패는 원문이나 내부 오류 메시지 없이 실패 유형만 기록하며, 이미
+  커밋된 채팅을 롤백하거나 전송 결과를 실패로 바꾸지 않는다.
+- 암호화 키는 `CHAT_MODERATION_AUDIT_ENCRYPTION_KEY_BASE64`에 32바이트 키의 Base64 값을,
+  키 버전은 `CHAT_MODERATION_AUDIT_ENCRYPTION_KEY_VERSION`에 설정한다. 키가 없거나 잘못된
+  경우 평문 저장으로 우회하지 않고 해당 감사 기록만 안전하게 실패한다.
+- 보존기간은 `moderation.audit-retention-days`로 설정하며 기본값은 30일이다. 만료 정리
+  주기는 `moderation.audit-cleanup-delay`로 설정하며 기본값은 1시간이다.
+- 운영 코드에는 감사 원문 조회 API가 없다. 복호화 조회가 필요해지면 운영 보안 역할과
+  조회 행위 자체의 별도 감사 계약을 먼저 추가해야 한다.
+
 ## 출처
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
