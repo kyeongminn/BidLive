@@ -219,6 +219,28 @@ describe('ChatPanel — 앞단 트림 스크롤 보정 (S15P11A704-392)', () => 
     expect(geo.scrollTop).toBe(30)
   })
 
+  // 완전히 위(전체 보정)·시야 안(무보정) 사이에 **걸친** 행이 있다 — 전체를 세면 과보정, 건너뛰면 미보정이라
+  // 어느 쪽이든 그 차이만큼 화면이 튄다(!319 리뷰). 시야 밖으로 나가 있던 위쪽 부분만 되돌린다.
+  it('미지원 + 상단 경계에 걸친 행이 사라지면 시야 위 부분만 보정한다 (CHAT_DELETED)', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('a'), msg('b'), msg('c'), msg('d'), msg('e')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    const geo = stubGeometry(wrapper, {
+      rowHeight: 20,
+      scrollTop: 30,
+      scrollHeight: 1000,
+      clientHeight: 300,
+    })
+
+    // b(index 1)는 20~40을 차지하고 시야는 30부터다 — 위 10px만 시야 밖이었다
+    live.chat = [msg('a'), msg('c'), msg('d'), msg('e')]
+    await flushPromises()
+
+    expect(geo.scrollTop).toBe(20) // 30 - 10, 전체 높이(20)를 빼지 않는다
+  })
+
   it('overflow-anchor 지원(Chrome·FF): 네이티브 앵커링에 맡기고 수동 보정하지 않는다', async () => {
     // 같은 상황이지만 지원 브라우저 → 수동 보정을 건너뛰어 scrollTop을 안 건드린다(멀쩡한 경로 무변경).
     const geo = await mountAndTrim(true, 500)
@@ -1356,6 +1378,35 @@ describe('ChatPanel — 메시지 삭제 액션 (S15P11A704-681)', () => {
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('메시지를 삭제하지 못했어요')
+  })
+
+  // 진행 문구의 출처를 안 가리면 삭제 한 번에 옆의 고정 버튼까지 「고정 중…」이 된다 — 누른 적 없는 요청이
+  // 나간 것처럼 보인다(!319 리뷰). 잠금은 반대로 전부 걸어야 한다(두 요청이 겹치면 안 된다).
+  it('삭제 중에는 삭제 버튼만 「삭제 중…」이고, 고정 버튼은 문구를 유지한 채 잠기기만 한다', async () => {
+    let release = (): void => {}
+    deleteChatMessageMock.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve
+      }),
+    )
+    const { wrapper } = await mounted({ canDelete: true, canPin: true })
+
+    await deleteButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels).toContain('삭제 중…')
+    expect(labels).toContain('고정') // 「고정 중…」이 아니다
+    expect(
+      wrapper
+        .findAll('button')
+        .filter((b) => b.text() === '고정')
+        .every((b) => (b.element as HTMLButtonElement).disabled),
+    ).toBe(true)
+
+    release()
+    await flushPromises()
+    expect(wrapper.findAll('button').map((b) => b.text())).toContain('삭제')
   })
 })
 

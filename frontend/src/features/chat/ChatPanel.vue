@@ -315,11 +315,16 @@ const supportsScrollAnchor =
 // 메시지 행만 [data-chat-row]로 집는다 — el.children 순서에 기대지 않아 날짜 구분선·시스템 행이 껴도 안전(리뷰 3).
 // jsdom 등 레이아웃이 없으면 offsetTop이 0이라 보정이 no-op(무해).
 //
-// **시야 위에서 사라진 행만 센다**(S15P11A704-681). scrollTop을 줄이는 보정은 「내가 보던 것이 위로 밀렸다」를
+// **시야 위로 사라진 만큼만 센다**(S15P11A704-681). scrollTop을 줄이는 보정은 「내가 보던 것이 위로 밀렸다」를
 // 되돌리는 것인데, 그건 사라진 행이 시야보다 **위**에 있었을 때만 참이다. 시야 안·아래 행이 사라지면 아래가
 // 위로 당겨질 뿐 보던 지점은 그대로라, 거기에 보정까지 걸면 화면이 그 높이만큼 튄다.
 // 상한 트림(capChat)은 항상 앞단이라 이 구분이 없어도 됐지만, CHAT_DELETED(681)는 **아무 위치의 행이나** 지운다
 // — 사용자가 직접 닫은 실패 행(skipTrimOnce)이 같은 이유로 이미 예외였던 것을, 모든 제거 경로에 일반화한다.
+//
+// 상단 경계에 **걸친** 행은 위쪽 부분만 센다(!319 리뷰) — 위 절반이 시야 밖, 아래 절반이 시야 안인 행이
+// 사라지면 밀리는 양도 그 절반이다. 전체를 세면 그만큼 과보정하고, 아예 건너뛰면 그만큼 미보정이라
+// 어느 쪽이든 화면이 튄다. `min(bottom, scrollTop) - offsetTop`이 세 경우(완전히 위·걸침·시야 안)를 한 식으로
+// 덮는다: 완전히 위면 전체 높이, 걸치면 scrollTop까지, 시야 안·아래면 음수라 max(0)이 0으로 접는다.
 function measureRemovedPx(el: HTMLElement, indices: number[]): number {
   if (indices.length === 0) return 0
   const rows = el.querySelectorAll<HTMLElement>('[data-chat-row]')
@@ -329,8 +334,7 @@ function measureRemovedPx(el: HTMLElement, indices: number[]): number {
     if (!row) continue
     const nextRow = rows[i + 1]
     const bottom = nextRow ? nextRow.offsetTop : el.scrollHeight
-    if (bottom > el.scrollTop) continue // 시야 안·아래에서 사라진 행 — 보정 대상이 아니다
-    sum += bottom - row.offsetTop
+    sum += Math.max(0, Math.min(bottom, el.scrollTop) - row.offsetTop)
   }
   return sum
 }
@@ -469,15 +473,20 @@ function dismissFailed(m: ChatMessage) {
  * 삭제 실패 문구까지 같이 지우면 관계없는 공지 변경에 사유가 사라진다. 플래그를 따로 두지 않고 한 값에
  * 묶는 이유는 둘이 어긋날 수 없게 하기 위해서다.
  */
-const actionError = ref<{ source: 'pin' | 'delete'; message: string } | null>(null)
+type ActionSource = 'pin' | 'delete'
+const actionError = ref<{ source: ActionSource; message: string } | null>(null)
 
 /**
  * 호출 중 잠금 (리뷰 반영). 성공해도 화면은 소켓 에코를 기다리므로 누른 직후 **아무 일도 일어나지 않은 것처럼
  * 보인다** — 그 사이 버튼을 잠가 요청이 나갔다는 것을 알리고, 연타로 같은 요청이 겹치는 것도 막는다.
- * 요청별로 쪼개지 않는다 — 한 번에 하나만 누를 수 있으면 충분하고, 행마다 상태를 들면 목록이 흐르는 동안
- * 그 상태를 어느 키에 매달지부터 문제가 된다.
+ * 행마다 상태를 들지는 않는다 — 목록이 흐르는 동안 그 상태를 어느 키에 매달지부터 문제가 된다.
+ *
+ * **불리언이 아니라 출처를 담는다**(!319 리뷰) — 잠금은 전부 걸어야 하지만(`!== null`) 문구는 그렇지 않다.
+ * 한 값이 참·거짓뿐이면 삭제를 누른 순간 옆 행의 고정 버튼까지 「고정 중…」이 되어, 누른 적 없는 요청이
+ * 나간 것처럼 보인다. 출처는 actionError와 같은 어휘를 쓴다(`ActionSource`) — 둘이 갈리면 실패 문구와
+ * 진행 문구가 서로 다른 액션을 가리키게 된다. 고정·해제가 한 값('pin')인 것도 그 어휘를 따른 것이다.
  */
-const actionBusy = ref(false)
+const actionBusy = ref<ActionSource | null>(null)
 
 // NOTICE_* 에코가 오면(= pinnedNotice 변화) 실패 스트립을 지운다 — 다시 눌러 성공한 뒤에도 옛 실패 문구가
 // 남아 있으면 화면이 스스로 모순된다. 별도 닫기 버튼은 두지 않는다(성공이 곧 해소다).
@@ -493,7 +502,7 @@ watch(pinned, () => {
 
 async function pin(m: ChatMessage) {
   actionError.value = null
-  actionBusy.value = true
+  actionBusy.value = 'pin'
   try {
     await pinNotice(props.roomId, m.id)
   } catch (caught) {
@@ -502,13 +511,13 @@ async function pin(m: ChatMessage) {
       message: `공지로 고정하지 못했어요 — ${toApiError(caught).message}`,
     }
   } finally {
-    actionBusy.value = false
+    actionBusy.value = null
   }
 }
 
 async function unpin() {
   actionError.value = null
-  actionBusy.value = true
+  actionBusy.value = 'pin'
   try {
     await unpinNotice(props.roomId)
   } catch (caught) {
@@ -517,7 +526,7 @@ async function unpin() {
       message: `공지를 해제하지 못했어요 — ${toApiError(caught).message}`,
     }
   } finally {
-    actionBusy.value = false
+    actionBusy.value = null
   }
 }
 
@@ -530,7 +539,7 @@ async function unpin() {
  */
 async function removeMessage(m: ChatMessage) {
   actionError.value = null
-  actionBusy.value = true
+  actionBusy.value = 'delete'
   try {
     await deleteChatMessage(props.roomId, m.id)
     // 성공은 화면에 아무 흔적을 남기지 않는다 — 행이 사라지는 것은 CHAT_DELETED 에코가 오고 나서다.
@@ -542,7 +551,7 @@ async function removeMessage(m: ChatMessage) {
       message: `메시지를 삭제하지 못했어요 — ${toApiError(caught).message}`,
     }
   } finally {
-    actionBusy.value = false
+    actionBusy.value = null
   }
 }
 
@@ -748,10 +757,10 @@ function demoDuplicateMessage() {
         type="button"
         class="text-terra-tint-text flex-none rounded px-1 text-[11px] font-medium underline underline-offset-2 hover:no-underline disabled:no-underline disabled:opacity-60"
         aria-label="고정 공지 해제"
-        :disabled="actionBusy"
+        :disabled="actionBusy !== null"
         @click="unpin"
       >
-        {{ actionBusy ? '해제 중…' : '해제' }}
+        {{ actionBusy === 'pin' ? '해제 중…' : '해제' }}
       </button>
     </div>
 
@@ -917,20 +926,20 @@ function demoDuplicateMessage() {
             type="button"
             :class="ROW_ACTION_CLASS"
             :aria-label="rowActionLabel(m, '공지로 고정')"
-            :disabled="actionBusy"
+            :disabled="actionBusy !== null"
             @click="pin(m)"
           >
-            {{ actionBusy ? '고정 중…' : '고정' }}
+            {{ actionBusy === 'pin' ? '고정 중…' : '고정' }}
           </button>
           <button
             v-if="canDelete && !isMyOptimistic(m)"
             type="button"
             :class="ROW_ACTION_CLASS"
             :aria-label="rowActionLabel(m, '삭제')"
-            :disabled="actionBusy"
+            :disabled="actionBusy !== null"
             @click="removeMessage(m)"
           >
-            {{ actionBusy ? '삭제 중…' : '삭제' }}
+            {{ actionBusy === 'delete' ? '삭제 중…' : '삭제' }}
           </button>
         </div>
       </div>
