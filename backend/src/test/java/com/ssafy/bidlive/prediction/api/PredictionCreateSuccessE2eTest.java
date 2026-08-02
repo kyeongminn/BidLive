@@ -47,7 +47,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 실제 Redis와 PostgreSQL에서 PRED-01의 저장·중복·동시성 계약을 검증한다. */
+/** 실제 Redis와 PostgreSQL에서 PRED-01의 지갑 초기화·저장·동시성을 검증한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class PredictionCreateSuccessE2eTest {
@@ -95,7 +95,7 @@ class PredictionCreateSuccessE2eTest {
 		throws Exception {
 		Fixture fixture = createFixture();
 		UUID clientRequestId = UUID.randomUUID();
-		List<String> redisKeys = initializeRedis(fixture, clientRequestId);
+		List<String> redisKeys = initializeAuctionRedis(fixture, clientRequestId);
 
 		MvcResult mvcResult = performPrediction(
 			fixture,
@@ -159,7 +159,7 @@ class PredictionCreateSuccessE2eTest {
 		throws Exception {
 		Fixture fixture = createFixture();
 		UUID clientRequestId = UUID.randomUUID();
-		List<String> redisKeys = initializeRedis(fixture, clientRequestId);
+		List<String> redisKeys = initializeAuctionRedis(fixture, clientRequestId);
 		String accessToken = bearerAccessToken(fixture.predictorId());
 
 		MvcResult firstResult = performPrediction(
@@ -207,7 +207,7 @@ class PredictionCreateSuccessE2eTest {
 		Fixture fixture = createFixture();
 		UUID firstRequestId = UUID.randomUUID();
 		UUID secondRequestId = UUID.randomUUID();
-		List<String> redisKeys = initializeRedis(fixture, firstRequestId);
+		List<String> redisKeys = initializeAuctionRedis(fixture, firstRequestId);
 		String accessToken = bearerAccessToken(fixture.predictorId());
 		CountDownLatch ready = new CountDownLatch(2);
 		CountDownLatch start = new CountDownLatch(1);
@@ -313,7 +313,7 @@ class PredictionCreateSuccessE2eTest {
 		).andReturn();
 	}
 
-	private List<String> initializeRedis(
+	private List<String> initializeAuctionRedis(
 		Fixture fixture,
 		UUID clientRequestId
 	) {
@@ -334,11 +334,6 @@ class PredictionCreateSuccessE2eTest {
 		state.put("version", "0");
 		state.put("updatedAt", now.minusSeconds(1).toString());
 		redisTemplate.opsForHash().putAll(keys.get(0), state);
-		redisTemplate.opsForHash().put(
-			keys.get(3),
-			fixture.predictorId().toString(),
-			Long.toString(INITIAL_BALANCE)
-		);
 		return keys;
 	}
 
