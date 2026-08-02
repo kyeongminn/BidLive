@@ -15,6 +15,7 @@ import com.ssafy.bidlive.wallet.application.BettingPointGrantPersistence.LockedB
 import com.ssafy.bidlive.wallet.application.BettingPointGrantPersistence.MemberRecord;
 import com.ssafy.bidlive.wallet.application.BettingPointGrantPersistence.NewGrant;
 import com.ssafy.bidlive.wallet.domain.BettingPointGrantPolicy;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,11 +26,14 @@ public class BettingPointGrantService {
 	private static final int MAX_SOURCE_ID_LENGTH = 100;
 
 	private final BettingPointGrantPersistence persistence;
+	private final ApplicationEventPublisher eventPublisher;
 
 	public BettingPointGrantService(
-		BettingPointGrantPersistence persistence
+		BettingPointGrantPersistence persistence,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this.persistence = persistence;
+		this.eventPublisher = eventPublisher;
 	}
 
 	@Transactional
@@ -98,6 +102,10 @@ public class BettingPointGrantService {
 			command.occurredAt(),
 			availableBalanceAfter,
 			wallet.heldBalance()
+		));
+		eventPublisher.publishEvent(new BettingWalletBalanceChangedEvent(
+			saved.memberId(),
+			saved.amount()
 		));
 		return result(saved, false);
 	}

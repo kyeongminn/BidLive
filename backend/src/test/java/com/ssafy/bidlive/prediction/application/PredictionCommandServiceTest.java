@@ -7,6 +7,7 @@ import static com.ssafy.bidlive.prediction.domain.PredictionParticipationFailure
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -25,14 +26,16 @@ import com.ssafy.bidlive.wallet.application.BettingPointBetErrorCode;
 import com.ssafy.bidlive.wallet.application.BettingPointBetException;
 import com.ssafy.bidlive.wallet.application.BettingPointBetResult;
 import com.ssafy.bidlive.wallet.application.BettingPointBetService;
+import com.ssafy.bidlive.wallet.application.BettingWalletRealtimeInitializationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** PRED-01 승인 예측의 DB 저장과 Wallet BET 차감 조율을 검증한다. */
+/** PRED-01의 Redis 지갑 초기화, DB 저장과 BET 차감 순서를 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class PredictionCommandServiceTest {
 
@@ -50,6 +53,10 @@ class PredictionCommandServiceTest {
 	@Mock
 	private BettingPointBetService bettingPointBetService;
 
+	@Mock
+	private BettingWalletRealtimeInitializationService
+		bettingWalletRealtimeInitializationService;
+
 	private PredictionCommandService service;
 
 	@BeforeEach
@@ -62,6 +69,7 @@ class PredictionCommandServiceTest {
 			participationProcessor,
 			persistence,
 			bettingPointBetService,
+			bettingWalletRealtimeInitializationService,
 			clock
 		);
 	}
@@ -120,6 +128,13 @@ class PredictionCommandServiceTest {
 			300L,
 			"PREDICTION_BET:" + CLIENT_REQUEST_ID
 		));
+		InOrder order = inOrder(
+			bettingWalletRealtimeInitializationService,
+			participationProcessor
+		);
+		order.verify(bettingWalletRealtimeInitializationService)
+			.initializeIfAbsent(25L);
+		order.verify(participationProcessor).process(any());
 	}
 
 	@Test
@@ -131,6 +146,8 @@ class PredictionCommandServiceTest {
 
 		assertThat(result.predictionId()).isEqualTo(701L);
 		verify(participationProcessor, never()).process(any());
+		verify(bettingWalletRealtimeInitializationService, never())
+			.initializeIfAbsent(any());
 		verify(persistence, never()).save(any());
 		verify(bettingPointBetService, never()).deduct(any());
 	}
@@ -163,6 +180,8 @@ class PredictionCommandServiceTest {
 
 		assertRejected(() -> create(), PREDICTION_ALREADY_EXISTS);
 		verify(participationProcessor, never()).process(any());
+		verify(bettingWalletRealtimeInitializationService, never())
+			.initializeIfAbsent(any());
 		verify(bettingPointBetService, never()).deduct(any());
 	}
 

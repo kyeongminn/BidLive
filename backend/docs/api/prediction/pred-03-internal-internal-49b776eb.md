@@ -83,6 +83,8 @@ auction_result 확정
 - 동일 예측은 한 번만 정산한다.
 - `NO_BID`, `HOST_LEFT`, `FORCED`이면 전액 환불하고 `REFUNDED` 처리한다.
 - `prediction_result` 행의 생성은 해당 예측의 정산 완료를 의미한다.
+- `PAYOUT`·`REFUND` 원장과 BETTING 지갑 변경이 커밋되면 지급액만큼 Redis의
+  BETTING 가용 잔액을 증가시킨다.
 - 등급 점수와 뱃지는 최초 `prediction_result` 생성에 성공한 경우에만 반영한다.
 - 회원별 현재 등급은 `prediction_achievement`에 갱신한다.
 - 획득한 뱃지는 `prediction_badge`에 기록하며 같은 회원에게 같은 `badgeCode`를 중복

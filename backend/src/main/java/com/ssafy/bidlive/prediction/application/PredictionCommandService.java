@@ -15,11 +15,12 @@ import com.ssafy.bidlive.wallet.application.BettingPointBetCommand;
 import com.ssafy.bidlive.wallet.application.BettingPointBetErrorCode;
 import com.ssafy.bidlive.wallet.application.BettingPointBetException;
 import com.ssafy.bidlive.wallet.application.BettingPointBetService;
+import com.ssafy.bidlive.wallet.application.BettingWalletRealtimeInitializationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Redis 승인 예측을 PostgreSQL과 BETTING 지갑 원장에 함께 반영한다. */
+/** BETTING 지갑을 Redis에 적재한 뒤 승인 예측을 PostgreSQL 원장에 반영한다. */
 @Service
 public class PredictionCommandService {
 
@@ -28,18 +29,23 @@ public class PredictionCommandService {
 	private final PredictionParticipationProcessor participationProcessor;
 	private final PredictionParticipationPersistence persistence;
 	private final BettingPointBetService bettingPointBetService;
+	private final BettingWalletRealtimeInitializationService
+		bettingWalletRealtimeInitializationService;
 	private final Clock clock;
 
 	@Autowired
 	public PredictionCommandService(
 		PredictionParticipationProcessor participationProcessor,
 		PredictionParticipationPersistence persistence,
-		BettingPointBetService bettingPointBetService
+		BettingPointBetService bettingPointBetService,
+		BettingWalletRealtimeInitializationService
+			bettingWalletRealtimeInitializationService
 	) {
 		this(
 			participationProcessor,
 			persistence,
 			bettingPointBetService,
+			bettingWalletRealtimeInitializationService,
 			Clock.systemDefaultZone()
 		);
 	}
@@ -48,11 +54,15 @@ public class PredictionCommandService {
 		PredictionParticipationProcessor participationProcessor,
 		PredictionParticipationPersistence persistence,
 		BettingPointBetService bettingPointBetService,
+		BettingWalletRealtimeInitializationService
+			bettingWalletRealtimeInitializationService,
 		Clock clock
 	) {
 		this.participationProcessor = participationProcessor;
 		this.persistence = persistence;
 		this.bettingPointBetService = bettingPointBetService;
+		this.bettingWalletRealtimeInitializationService =
+			bettingWalletRealtimeInitializationService;
 		this.clock = clock;
 	}
 
@@ -100,6 +110,9 @@ public class PredictionCommandService {
 			);
 		}
 
+		bettingWalletRealtimeInitializationService.initializeIfAbsent(
+			command.memberId()
+		);
 		PredictionParticipationResult participation =
 			participationProcessor.process(command);
 		if (!participation.accepted()) {

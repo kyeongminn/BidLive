@@ -24,8 +24,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** 예측 배당·환불이 베팅 지갑에 원자적이고 멱등하게 반영되는 흐름을 검증한다. */
+/** 예측 배당·환불의 DB 반영과 Redis 동기화 이벤트 발행을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class BettingPointSettlementServiceTest {
 
@@ -34,11 +35,17 @@ class BettingPointSettlementServiceTest {
 	@Mock
 	private BettingPointSettlementPersistence persistence;
 
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
+
 	private BettingPointSettlementService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new BettingPointSettlementService(persistence);
+		service = new BettingPointSettlementService(
+			persistence,
+			eventPublisher
+		);
 	}
 
 	@Test
@@ -77,6 +84,9 @@ class BettingPointSettlementServiceTest {
 		));
 		verify(persistence, times(2))
 			.findByIdempotencyKey(IDEMPOTENCY_KEY);
+		verify(eventPublisher).publishEvent(
+			new BettingWalletBalanceChangedEvent(25L, 1_500L)
+		);
 	}
 
 	@Test
@@ -103,6 +113,7 @@ class BettingPointSettlementServiceTest {
 		assertThat(result.availableBalanceAfter()).isEqualTo(2_300L);
 		verify(persistence, never()).lockBettingWallet(any());
 		verify(persistence, never()).save(any());
+		verify(eventPublisher, never()).publishEvent(any());
 	}
 
 	@Test

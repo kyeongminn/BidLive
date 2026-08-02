@@ -30,8 +30,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** 일반 보상의 정책 검증, 중복 성공과 원장 저장 흐름을 검증한다. */
+/** 일반 보상의 원장 저장과 Redis 동기화 이벤트 발행을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class BettingPointGrantServiceTest {
 
@@ -50,11 +51,17 @@ class BettingPointGrantServiceTest {
 	@Mock
 	private BettingPointGrantPersistence persistence;
 
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
+
 	private BettingPointGrantService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new BettingPointGrantService(persistence);
+		service = new BettingPointGrantService(
+			persistence,
+			eventPublisher
+		);
 	}
 
 	@Test
@@ -105,6 +112,9 @@ class BettingPointGrantServiceTest {
 		assertThat(saved.availableBalanceAfter()).isEqualTo(2_100L);
 		assertThat(saved.heldBalanceAfter()).isEqualTo(500L);
 		assertThat(saved.grantId()).isNotNull();
+		verify(eventPublisher).publishEvent(
+			new BettingWalletBalanceChangedEvent(MEMBER_ID, 100L)
+		);
 	}
 
 	@Test
@@ -125,6 +135,7 @@ class BettingPointGrantServiceTest {
 		verify(persistence, never()).lockMember(any());
 		verify(persistence, never()).lockBettingWallet(any());
 		verify(persistence, never()).save(any());
+		verify(eventPublisher, never()).publishEvent(any());
 	}
 
 	@Test
