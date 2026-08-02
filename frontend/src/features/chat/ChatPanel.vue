@@ -7,6 +7,8 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, CHAT_MAX_LENGTH, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
+import { pinNotice, unpinNotice } from '@/shared/api/chat'
+import { toApiError } from '@/shared/api/errors'
 import { useMockDemoFlag } from '@/shared/lib/useMockDemoFlag'
 import { dispatchChatTopic } from '@/features/live/socket/handlers'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
@@ -14,7 +16,7 @@ import LockNote from '@/shared/ui/LockNote.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** 방 id (계약상 필수). 현재 live 스토어는 단일 방이라 읽기엔 미사용이나 방 스코프를 명시한다 */
+    /** 방 id (계약상 필수) = auctionId. 고정 공지 API(CHAT-02)의 경로 스코프로 쓴다 */
     roomId: number
     /** CHAT-06 질문 강조 — 켜면 질문 메시지에 슬레이트 틴트 배경을 준다(라이브에서 켬) */
     highlightQuestions?: boolean
@@ -26,6 +28,11 @@ const props = withDefaults(
     hint?: string
     /** disabled일 때 잠금 문구 — 사유가 문맥마다 달라 컨테이너가 지정한다(기본: 종료 후) */
     disabledText?: string
+    /**
+     * CHAT-02 고정 공지 액션 노출 — 판매자만 켠다. 서버도 `NOT_AUCTION_HOST`로 막지만
+     * 안 보이는 게 먼저다. 판정은 컨테이너가 한다(라이브는 `currentRoom.isSeller`).
+     */
+    canPin?: boolean
   }>(),
   {
     highlightQuestions: false,
@@ -33,6 +40,7 @@ const props = withDefaults(
     title: '실시간 채팅',
     hint: undefined,
     disabledText: undefined,
+    canPin: false,
   },
 )
 
@@ -417,6 +425,34 @@ function dismissFailed(m: ChatMessage) {
   live.dismissChatFailed(m.clientMessageId)
 }
 
+/**
+ * CHAT-02 고정 공지 등록·해제 (S15P11A704-559) — 판매자만(`canPin`).
+ *
+ * **성공해도 화면을 직접 갱신하지 않는다.** 서버가 커밋 후 채팅 토픽으로 `NOTICE_PINNED`/`NOTICE_UNPINNED`를
+ * 되쏘고 handlers.handleNotice가 스토어를 갱신한다 — 응답으로도 덮으면 같은 상태를 두 경로가 쓴다.
+ * 그래서 **실패만 화면에 남긴다.** 조용히 무시하면 판매자는 눌렀는데 공지가 안 바뀐 이유를 알 수 없고,
+ * 지금은 BE의 messageId 검증 결함(shared/api/chat.ts 머리말)으로 실서버에서 400이 나는 상태라 더 그렇다.
+ */
+const pinError = ref<string | null>(null)
+
+async function pin(m: ChatMessage) {
+  pinError.value = null
+  try {
+    await pinNotice(props.roomId, m.id)
+  } catch (caught) {
+    pinError.value = `공지로 고정하지 못했어요 — ${toApiError(caught).message}`
+  }
+}
+
+async function unpin() {
+  pinError.value = null
+  try {
+    await unpinNotice(props.roomId)
+  } catch (caught) {
+    pinError.value = `공지를 해제하지 못했어요 — ${toApiError(caught).message}`
+  }
+}
+
 function send() {
   // 비로그인은 스토어를 부르기 **전에** 막는다(S15P11A704-461) — sendChat이 닉네임 null로 낙관 행을 올려
   // 목에선 유령 메시지가 쌓이고 실 서버는 거절한다(430이 막았던 실제 버그).
@@ -596,8 +632,30 @@ function demoDuplicateMessage() {
         <path d="M3 11l14-6v14L3 13Z" />
         <path d="M17 8.5a3 3 0 0 1 0 7" />
       </svg>
-      <span>{{ pinned.content }}</span>
+      <span class="min-w-0 flex-1">{{ pinned.content }}</span>
+      <!-- CHAT-02 해제 (S15P11A704-559) — 판매자만. 배너 안이라 색은 그 틴트의 전경 토큰을 그대로 쓰고,
+           밑줄로만 링크성을 준다(레드 배경 위에 또 다른 색을 얹지 않는다, 규칙 1). -->
+      <button
+        v-if="canPin"
+        type="button"
+        class="text-terra-tint-text flex-none rounded px-1 text-[11px] font-medium underline underline-offset-2 hover:no-underline"
+        aria-label="고정 공지 해제"
+        @click="unpin"
+      >
+        해제
+      </button>
     </div>
+
+    <!-- 고정 공지 조작 실패 (S15P11A704-559) — 조용한 무시 금지. 성공은 소켓 에코가 배너로 보여주므로
+         여기 남는 것은 실패뿐이다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
+         role="alert"은 삽입 시 낭독이 규격에 포함돼 v-if로 나타나도 통지가 유실되지 않는다(422 주석 참조). -->
+    <p
+      v-if="pinError"
+      class="border-line bg-line/40 text-dim flex-none border-b px-4 py-2 text-[12px] leading-relaxed"
+      role="alert"
+    >
+      {{ pinError }}
+    </p>
 
     <!-- 메시지 목록 -->
     <div class="relative flex min-h-0 flex-1 flex-col">
@@ -645,7 +703,7 @@ function demoDuplicateMessage() {
           v-for="m in messages"
           :key="m.clientMessageId ?? m.id"
           data-chat-row
-          class="text-[13px] leading-relaxed"
+          class="group text-[13px] leading-relaxed"
           :class="[
             highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
             m.pending ? 'opacity-60' : '',
@@ -721,6 +779,21 @@ function demoDuplicateMessage() {
           <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
             >전송 중…</span
           >
+          <!-- CHAT-02 고정 (S15P11A704-559) — 판매자만. 와이어프레임에 이 액션의 UI 근거가 없어
+               같은 행에 이미 있는 텍스트 버튼(재시도·닫기)과 같은 톤으로 둔다. 레드는 기능색이라 안 쓴다(규칙 1).
+               **상시 노출하지 않는다** — 라이브 채팅은 행이 계속 흐르는데 매 행에 버튼이 붙으면 읽기가 방해된다.
+               hover/focus에서 opacity만 바꾸므로 행 높이가 흔들리지 않고(스크롤 보정 392·379의 측정과 무관),
+               opacity-0은 포커스·리더 대상에서 빠지지 않아 키보드로도 닿는다.
+               서버 확정 ULID(m.id)를 보내야 하므로 아직 id가 임시(`opt-`)인 pending·failed 행은 제외한다. -->
+          <button
+            v-if="canPin && !m.pending && !m.failed"
+            type="button"
+            class="text-faint hover:text-dim ml-1.5 text-[11px] font-medium underline underline-offset-2 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 motion-reduce:transition-none"
+            :aria-label="`${m.nickname ?? '탈퇴한 사용자'}의 메시지를 공지로 고정: ${m.text}`"
+            @click="pin(m)"
+          >
+            고정
+          </button>
         </div>
       </div>
 
