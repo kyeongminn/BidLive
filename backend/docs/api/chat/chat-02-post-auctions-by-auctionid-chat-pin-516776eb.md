@@ -67,6 +67,35 @@ POST /api/v1/auctions/{auctionId}/chat/pin
 - 비호스트와 타 경매 메시지 차단
 - WS-03 pinnedNotice 반영
 
+## 구현 메모 (2026-08-02, S15P11A704-613)
+
+- **`messageId`는 26자 정규 ULID만 통과한다.** `PinnedNoticeController.parseMessageId`가
+  `ChatMessageId`로 감싸고, 그 record가 `[0-7][0-9A-HJKMNP-TV-Z]{25}`(총 26자, Crockford Base32)로
+  검증한다. 어긋나면 400 `INVALID_MESSAGE_ID`다 — **현실의 숫자 id는 여기서 막힌다.** 패턴 자체는
+  숫자를 배제하지 않아 `0`~`7`로 시작하는 26자리 숫자열은 통과하지만, 이전 구현이 쓰던 `Long` id는
+  전부 26자 미만이라 길이에서 걸린다. 그 이전 구현은 `Long.parseLong`이라 반대로 ULID가
+  막혔다(`613`에서 뒤집었다).
+- ⚠️ **위 「입력」·「결과」 블록의 `01J8W3P2N9KQ4T`는 14자라 그대로 보내면 400이다.** 명세를 쓸 때
+  줄인 생략 표기이지 계약값이 아니다 — 실제 값은 서버가 발급한 26자 ULID
+  (`01ARZ3NDEKTSV4RRFFQ69G5FAV` 꼴)다.
+- 고정 공지 조회 정렬은 `ORDER BY created_at DESC, message_id DESC`다. `613`이 바꾼 것은
+  tie-breaker를 **내부 숫자 PK에서 외부 식별자로 옮긴 것**이다 — `chat_message_id`는 V1부터
+  실재하는 BIGINT PK(`V1__init.sql:374`)이고, `message_id`는 V19가 새로 추가한 ULID 외부 키
+  (`VARCHAR(26)`, `V19__add_chat_message_external_ids.sql`)다. ULID는 사전순이 생성 순서와
+  일치하므로 tie-breaker로서의 의미는 그대로다.
+- 대신 새 정렬은 V1이 만든 인덱스 `(auction_room_id, created_at DESC, chat_message_id DESC)`
+  (`V1__init.sql:410`)의 정렬을 더 이상 타지 못한다 — tie-breaker 컬럼이 다르다. 다만 고정 공지
+  조회는 `LIMIT 1`이고 `is_pinned` 행이 방당 최대 한 건이라 실비용은 무시할 수 있다.
+- 「경매별 advisory lock」은 `pg_advisory_xact_lock(hashtextextended('bidlive:chat:{auctionId}:pinned-notice', 0))`으로
+  구현돼 있다. 멱등 경로(같은 메시지 재등록)는 lock 획득 후 `findPinned` 비교로 판정하고
+  `NOTICE_PINNED`를 다시 쏘지 않는다.
+- ⚠️ **「필수 테스트」의 `WS-03 pinnedNotice 반영`은 아직 못 지킨다.** `PinnedNoticeQueryService`를
+  부르는 운영 코드가 0건이고 `realtime-state` 매핑 자체가 백엔드에 없다. 배선하는 시점에
+  **ULID 문자열이 그대로 스냅샷에 실린다** — `JpaPinnedNoticePersistenceAdapter`가 `message_id`를
+  변환 없이 담는다(`613` 이전엔 `String.valueOf(long)`이었다).
+- 프론트(`shared/api/chat.ts`, `559`)는 200 응답 본문을 버린다. 화면 갱신은 커밋 후 채팅 토픽으로
+  나가는 `NOTICE_PINNED` 에코 한 경로로만 한다 — 응답과 소켓 둘 다 쓰면 같은 상태에 소스가 둘이 된다.
+
 ## 출처
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
