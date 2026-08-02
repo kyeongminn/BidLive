@@ -36,9 +36,17 @@ vi.mock('@/shared/api/wallets', async () => {
   return { ...actual, getMyWallets: vi.fn().mockRejectedValue(new Error('지갑은 이 스펙 밖')) }
 })
 
+// LiveLayout은 `#action` 슬롯에 입찰·예측 dock을 받는다. 기본 스텁은 슬롯을 렌더하지 않아
+// 마감 잠금(`inert`)이 걸렸는지 볼 수 없으므로, 그 슬롯만 흘려보내는 스텁으로 바꾼다.
 const mountView = () =>
   mount(LiveView, {
-    global: { stubs: { LiveLayout: true, RevealOverlay: true, ReportModal: true } },
+    global: {
+      stubs: {
+        LiveLayout: { template: '<div><slot name="action" /></div>' },
+        RevealOverlay: true,
+        ReportModal: true,
+      },
+    },
   })
 
 beforeEach(() => {
@@ -67,5 +75,41 @@ describe('LiveView 퇴장 정리 (S15P11A704-546)', () => {
     expect(prediction.submitted).toBe(false)
     expect(prediction.myPrediction).toBeNull()
     expect(prediction.myStake).toBe(0)
+  })
+})
+
+// 소켓 종료 이벤트 → 오버레이·입력 잠금 (BID-10).
+//
+// 이 배선이 없던 동안 실서버에서는 **마감돼도 아무 일도 일어나지 않았다** — `reveal.apply`를 부르는
+// 곳이 목 데모 딥링크(`?reveal=`)뿐이라 phase가 `hidden`에서 나올 수 없었고, 그래서 낙찰 공개가
+// 안 뜨고 입찰창도 계속 열려 있었다. 목 모드로 열면 데모 경로가 대신 떠서 멀쩡해 보이는 종류의 구멍이라
+// 화면 쪽에서 잠근다. `RevealOverlay`는 스텁이므로 보는 것은 "렌더됐는가"와 잠금 표식뿐이다.
+describe('LiveView 마감 공개 배선', () => {
+  it('스토어에 종료 이벤트가 오면 오버레이를 띄우고 입찰·예측 입력을 잠근다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(false)
+
+    live.endEvent = {
+      type: 'AUCTION_SETTLED',
+      data: {
+        winner: '●●3',
+        highestBidAmount: 82_000,
+        secondHighestBidAmount: 74_000,
+        finalPrice: 74_000,
+        resultType: 'SECOND_PRICE',
+      },
+    }
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(true)
+    // 마감 후 제출 경로 차단 — 키보드 우회까지 막는 `inert`가 실제로 걸렸는지
+    expect(wrapper.find('[inert]').exists()).toBe(true)
+
+    wrapper.unmount()
   })
 })

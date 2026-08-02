@@ -70,8 +70,8 @@ const predictionLocked = computed(() => live.myParticipationType === 'BID')
 /**
  * BID-10 마감·집계·공개 오버레이 (S15P11A704-66).
  *
- * ⚠️ `stores/live.ts`(FE2 소유)에 `auctionStatus`가 없어 여기서도 화면 로컬이다.
  * 마감 신호는 **서버 이벤트뿐**이다 — 남은 시간으로 클라이언트가 마감을 판정하지 않는다(규칙 5).
+ * 국면 자체는 화면 로컬이되, 입력은 스토어의 종료 이벤트(`live.endEvent`)가 세운다(아래 watch).
  */
 const reveal = useRevealState()
 // 템플릿에서 자동 언랩되도록 top-level ref로 꺼내 둔다
@@ -127,6 +127,22 @@ watch(auctionEnded, (ended) => {
   if (ended && isMockApi()) void live.disconnect()
 })
 
+/**
+ * 소켓 종료 이벤트 → 오버레이 (BID-10).
+ *
+ * **이 watch가 실서버에서 오버레이를 띄우는 유일한 경로다.** 예전에는 `reveal.apply`를 부르는 곳이
+ * 목 데모 피드(`?reveal=` 딥링크) 하나뿐이라, 실서버에서는 마감돼도 phase가 `hidden`에서 나올 방법이
+ * 없었다 — 낙찰 공개가 통째로 안 뜨고 `auctionEnded`도 false로 남아 입찰창이 계속 열려 있었다.
+ * 목 데모 피드는 스토어를 거치지 않고 `apply`를 직접 부르므로 이 watch와 겹치지 않는다.
+ */
+watch(
+  () => live.endEvent,
+  (event) => {
+    if (event !== null) reveal.apply(event)
+  },
+  { immediate: true }, // 재접속·늦은 마운트에서 이벤트가 먼저 와 있을 수 있다
+)
+
 onMounted(() => {
   // 잔액은 매번 새로 받는다 — 입찰·베팅 판정의 기준값이라 굳으면 안 된다.
   // 중복 조회는 스토어의 single-flight가 막는다 (S15P11A704-333).
@@ -139,7 +155,8 @@ onMounted(() => {
   // 이로써 집계·Vibe·채팅·시청자 수·잠금 복원이 모두 live 스토어를 단일 소스로 흐른다.
   void live.connect(auctionId.value)
 
-  // 마감·낙찰 공개 연출은 목 전용(?reveal=sold|nosale|canceled) — 실서버에선 소켓 상태 전이가 대체한다.
+  // `?reveal=sold|nosale|canceled` 딥링크는 **목 전용 시연 경로**다 — 경매를 실제로 끝내지 않고
+  // 연출만 확인한다. 실서버는 위 `live.endEvent` watch가 같은 자리를 채운다.
   const scenario = asRevealScenario(route.query.reveal)
   if (isMockApi() && scenario !== null) {
     stopRevealFeed = startMockRevealFeed(auctionId.value, scenario, reveal.apply)
