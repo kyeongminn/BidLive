@@ -105,6 +105,10 @@ public class SecurityConfig {
 					"/api/v1/auctions/*/chat/pin"
 				).authenticated()
 				.requestMatchers(
+					HttpMethod.GET,
+					"/api/v1/auctions/*/chats"
+				).authenticated()
+				.requestMatchers(
 					HttpMethod.DELETE,
 					"/api/v1/auctions/*/chat/pin"
 				).authenticated()
