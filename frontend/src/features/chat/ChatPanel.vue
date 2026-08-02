@@ -435,22 +435,53 @@ function dismissFailed(m: ChatMessage) {
  */
 const pinError = ref<string | null>(null)
 
+/**
+ * 호출 중 잠금 (리뷰 반영). 성공해도 화면은 소켓 에코를 기다리므로 누른 직후 **아무 일도 일어나지 않은 것처럼
+ * 보인다** — 그 사이 버튼을 잠가 요청이 나갔다는 것을 알리고, 연타로 같은 요청이 겹치는 것도 막는다.
+ * 요청별로 쪼개지 않는다 — 한 번에 하나만 누를 수 있으면 충분하고, 행마다 상태를 들면 목록이 흐르는 동안
+ * 그 상태를 어느 키에 매달지부터 문제가 된다.
+ */
+const pinBusy = ref(false)
+
+// NOTICE_* 에코가 오면(= pinnedNotice 변화) 실패 스트립을 지운다 — 다시 눌러 성공한 뒤에도 옛 실패 문구가
+// 남아 있으면 화면이 스스로 모순된다. 별도 닫기 버튼은 두지 않는다(성공이 곧 해소다).
+watch(pinned, () => {
+  pinError.value = null
+})
+
 async function pin(m: ChatMessage) {
   pinError.value = null
+  pinBusy.value = true
   try {
     await pinNotice(props.roomId, m.id)
   } catch (caught) {
     pinError.value = `공지로 고정하지 못했어요 — ${toApiError(caught).message}`
+  } finally {
+    pinBusy.value = false
   }
 }
 
 async function unpin() {
   pinError.value = null
+  pinBusy.value = true
   try {
     await unpinNotice(props.roomId)
   } catch (caught) {
     pinError.value = `공지를 해제하지 못했어요 — ${toApiError(caught).message}`
+  } finally {
+    pinBusy.value = false
   }
+}
+
+/**
+ * 고정 버튼의 접근 이름 — 「고정」만으로는 어느 행인지 특정할 수 없어 발신자와 본문을 함께 읽는다.
+ * 본문은 CHAT-01 상한이 250자라 그대로 실으면 라벨이 문단이 된다 — 행을 고르는 데 필요한 만큼만 자른다.
+ * 탈퇴 회원 표기는 행 렌더와 같은 문자열을 쓴다(리뷰) — 화면과 낭독이 다른 이름을 부르면 안 된다.
+ */
+const PIN_LABEL_MAX = 40
+function pinLabel(m: ChatMessage): string {
+  const body = m.text.length > PIN_LABEL_MAX ? `${m.text.slice(0, PIN_LABEL_MAX)}…` : m.text
+  return `${m.nickname ?? '(탈퇴한 사용자)'}의 메시지를 공지로 고정: ${body}`
 }
 
 function send() {
@@ -638,11 +669,12 @@ function demoDuplicateMessage() {
       <button
         v-if="canPin"
         type="button"
-        class="text-terra-tint-text flex-none rounded px-1 text-[11px] font-medium underline underline-offset-2 hover:no-underline"
+        class="text-terra-tint-text flex-none rounded px-1 text-[11px] font-medium underline underline-offset-2 hover:no-underline disabled:no-underline disabled:opacity-60"
         aria-label="고정 공지 해제"
+        :disabled="pinBusy"
         @click="unpin"
       >
-        해제
+        {{ pinBusy ? '해제 중…' : '해제' }}
       </button>
     </div>
 
@@ -703,7 +735,7 @@ function demoDuplicateMessage() {
           v-for="m in messages"
           :key="m.clientMessageId ?? m.id"
           data-chat-row
-          class="group text-[13px] leading-relaxed"
+          class="group/row text-[13px] leading-relaxed"
           :class="[
             highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
             m.pending ? 'opacity-60' : '',
@@ -782,17 +814,26 @@ function demoDuplicateMessage() {
           <!-- CHAT-02 고정 (S15P11A704-559) — 판매자만. 와이어프레임에 이 액션의 UI 근거가 없어
                같은 행에 이미 있는 텍스트 버튼(재시도·닫기)과 같은 톤으로 둔다. 레드는 기능색이라 안 쓴다(규칙 1).
                **상시 노출하지 않는다** — 라이브 채팅은 행이 계속 흐르는데 매 행에 버튼이 붙으면 읽기가 방해된다.
-               hover/focus에서 opacity만 바꾸므로 행 높이가 흔들리지 않고(스크롤 보정 392·379의 측정과 무관),
-               opacity-0은 포커스·리더 대상에서 빠지지 않아 키보드로도 닿는다.
+               opacity만 바꾸므로 행 높이가 흔들리지 않는다(스크롤 보정 392·379의 측정과 무관).
+
+               ⚠️ **숨김 자체를 `(hover: hover)`로 가둔다** — LiveStage.vue의 시청 컨트롤과 같은 해법이다.
+               Tailwind v4는 `group-hover`를 `@media (hover:hover)`로 감싸 내보내므로, 조건 없는 `opacity-0`은
+               터치 기기에서 **영구 투명인데 클릭은 살아 있는** 유령 버튼이 된다 — 판매자가 모르는 사이 공지가
+               바뀐다. hover를 못 만드는 환경에서는 처음부터 상시 노출이고, 그게 의도다.
+               `pointer-events-none`을 함께 걸어 hover 환경에서도 투명한 동안엔 눌리지 않게 한다.
+               focus 쪽은 미디어 조건 없이 둔다 — 키보드는 hover를 못 만드는 유일한 비-터치 경로다.
+               hover 소스는 행의 `group/row`다(이름 있는 그룹 규약, LiveLayout.vue:52-57) — 이름 없는 `group`을
+               쓰면 행 안에 다른 `group`이 생기는 순간 조용히 그쪽에 붙는다.
                서버 확정 ULID(m.id)를 보내야 하므로 아직 id가 임시(`opt-`)인 pending·failed 행은 제외한다. -->
           <button
             v-if="canPin && !m.pending && !m.failed"
             type="button"
-            class="text-faint hover:text-dim ml-1.5 text-[11px] font-medium underline underline-offset-2 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 motion-reduce:transition-none"
-            :aria-label="`${m.nickname ?? '탈퇴한 사용자'}의 메시지를 공지로 고정: ${m.text}`"
+            class="text-faint hover:text-dim ml-1.5 text-[11px] font-medium underline underline-offset-2 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus:pointer-events-auto focus:opacity-100 disabled:no-underline motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
+            :aria-label="pinLabel(m)"
+            :disabled="pinBusy"
             @click="pin(m)"
           >
-            고정
+            {{ pinBusy ? '고정 중…' : '고정' }}
           </button>
         </div>
       </div>

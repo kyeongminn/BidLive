@@ -1095,14 +1095,9 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
 
   beforeEach(() => {
     pinNoticeMock.mockReset()
-    pinNoticeMock.mockResolvedValue({ messageId: '01J8W3P2N9KQ4T', content: 'x' })
+    pinNoticeMock.mockResolvedValue(undefined)
     unpinNoticeMock.mockReset()
     unpinNoticeMock.mockResolvedValue(undefined)
-  })
-
-  it('기본(canPin 미지정)에는 고정 액션이 없다 — 대기방 등 다른 화면은 무변경이다', async () => {
-    const { wrapper } = await mounted({})
-    expect(pinButtons(wrapper)).toHaveLength(0)
   })
 
   it('판매자면 확정된 메시지 행에 고정 액션이 붙는다', async () => {
@@ -1145,12 +1140,14 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
     expect(unpinNoticeMock).toHaveBeenCalledWith(7)
   })
 
-  it('구매자에게는 배너만 보이고 해제 버튼은 없다', async () => {
+  // canPin 미지정(구매자·대기방)에서 두 액션이 **모두** 없어야 한다는 것을 한 번에 본다 — 배너 자체는 보인다.
+  it('구매자에게는 배너만 보이고 고정·해제 액션이 없다 — 대기방 등 다른 화면도 무변경이다', async () => {
     const { live, wrapper } = await mounted({})
     live.pinnedNotice = { messageId: '01J8W3P2N9KQ4T', content: '택배비 포함가입니다' }
     await flushPromises()
 
     expect(wrapper.text()).toContain('택배비 포함가입니다')
+    expect(pinButtons(wrapper)).toHaveLength(0)
     expect(wrapper.find('[aria-label="고정 공지 해제"]').exists()).toBe(false)
   })
 

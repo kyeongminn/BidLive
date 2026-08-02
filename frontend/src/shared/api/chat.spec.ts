@@ -18,34 +18,15 @@ describe('pinNotice', () => {
     vi.restoreAllMocks()
   })
 
-  it('목 모드에서도 실 호출로 나간다 — baseURL 기준 상대경로다', async () => {
+  it('목 분기 없이 상대경로로 POST하고 messageId를 ULID 문자열 그대로 싣는다', async () => {
     // `isMockApi()`는 테스트에서 항상 「켬」이라 목 분기가 있으면 http를 안 탄다.
-    const post = vi
-      .spyOn(http, 'post')
-      .mockResolvedValue({ data: { messageId: ULID, content: 'x' } })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: undefined })
 
     await pinNotice(7, ULID)
 
     expect(post).toHaveBeenCalledOnce()
     expect(post.mock.calls[0][0]).toBe('/auctions/7/chat/pin')
-  })
-
-  it('messageId를 ULID 문자열 그대로 싣는다 — 숫자로 바꾸지 않는다', async () => {
-    const post = vi
-      .spyOn(http, 'post')
-      .mockResolvedValue({ data: { messageId: ULID, content: 'x' } })
-
-    await pinNotice(7, ULID)
-
     expect(post.mock.calls[0][1]).toEqual({ messageId: ULID })
-  })
-
-  it('응답을 가공하지 않고 그대로 돌려준다', async () => {
-    vi.spyOn(http, 'post').mockResolvedValue({
-      data: { messageId: ULID, content: '택배비 포함가입니다' },
-    })
-
-    expect(await pinNotice(7, ULID)).toEqual({ messageId: ULID, content: '택배비 포함가입니다' })
   })
 })
 
