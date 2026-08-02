@@ -3,6 +3,8 @@ package com.ssafy.bidlive.common.api.dto;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 
+import com.ssafy.bidlive.common.application.RealtimeAuctionStateResult;
+
 /** 재접속 시 공개 상태와 요청 회원의 참여 상태를 함께 복원하는 API 응답입니다. */
 public record RealtimeAuctionStateResponse(
 	long stateVersion,
@@ -31,6 +33,36 @@ public record RealtimeAuctionStateResponse(
 		requireNonNegative(bidParticipantCount, "bidParticipantCount");
 		requireNonNegative(viewerCount, "viewerCount");
 		Objects.requireNonNull(myParticipationType, "myParticipationType");
+	}
+
+	/** application 조회 결과를 외부 realtime-state 응답 계약으로 변환합니다. */
+	public static RealtimeAuctionStateResponse from(
+		RealtimeAuctionStateResult result
+	) {
+		Objects.requireNonNull(result, "result");
+		return new RealtimeAuctionStateResponse(
+			result.stateVersion(),
+			RealtimeAuctionStatus.valueOf(result.auctionStatus().name()),
+			result.endAt(),
+			result.remainingSeconds(),
+			result.extendCount(),
+			result.bidCount(),
+			result.bidParticipantCount(),
+			result.viewerCount(),
+			result.myBidAmount(),
+			result.myPredictedPrice(),
+			result.myStakeAmount(),
+			RealtimeParticipationType.valueOf(
+				result.myParticipationType().name()
+			),
+			result.pinnedNotice() == null
+				? null
+				: new PinnedNoticeResponse(
+					result.pinnedNotice().messageId(),
+					result.pinnedNotice().content()
+				),
+			result.amIMuted()
+		);
 	}
 
 	private static void requireNonNegative(long value, String fieldName) {

@@ -23,11 +23,16 @@ public final class RealtimeAuctionRedisKey {
 		return auctionPrefix(auctionId) + "state";
 	}
 
+	/** 경매별 회원의 최신 입찰 금액을 저장하는 Hash Key를 반환합니다. */
+	public static String auctionMemberBidsKey(long auctionId) {
+		return auctionPrefix(auctionId) + "member-bids";
+	}
+
 	public static List<String> bidProcessingKeys(long auctionId) {
 		String auctionPrefix = auctionPrefix(auctionId);
 		return List.of(
 			auctionStateKey(auctionId),
-			auctionPrefix + "member-bids",
+			auctionMemberBidsKey(auctionId),
 			auctionPrefix + "submitted-at",
 			auctionPrefix + "participation",
 			RealtimeWalletRedisKey.tradeAvailableBalancesKey(),
