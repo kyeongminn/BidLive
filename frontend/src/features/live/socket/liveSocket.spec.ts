@@ -87,6 +87,7 @@ vi.mock('./handlers', () => ({
 import { connectLiveSocket, disconnectLiveSocket, setChatDroppedHandler } from './liveSocket'
 import { fetchRealtimeState } from './realtimeState'
 import * as handlers from './handlers'
+import * as httpApi from '@/shared/api/http'
 
 const mockFetch = vi.mocked(fetchRealtimeState)
 const mockApply = vi.mocked(handlers.applySnapshot)
@@ -354,6 +355,27 @@ describe('개인 에러 큐 — 채팅 거절만 실패 통지 (S15P11A704-558)'
     expect(onFailed).toHaveBeenCalledWith('req-1', MUTED_MESSAGE)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('WS 에러'), 'CHAT_MUTED')
     warn.mockRestore()
+  })
+
+  // AUTH_EXPIRED는 재인증 경로지만, 만료 토큰으로 거절된 SEND를 서버가 재전송해 주지는 않는다
+  // (reauth는 /app/auth/renew만 쏜다). 재인증 분기가 먼저 return하면 이 경로만 사유 없는 「전송 실패」로
+  // 남으므로, 통지와 재인증이 **둘 다** 일어나야 한다(MR !295 리뷰).
+  it('AUTH_EXPIRED로 거절된 채팅도 사유와 함께 통지하고 재인증도 함께 돈다', async () => {
+    const refresh = vi.spyOn(httpApi, 'refreshAccessToken').mockResolvedValue('new-token')
+    const onFailed = emitError({
+      code: 'AUTH_EXPIRED',
+      message: '인증이 만료되었어요. 다시 시도해 주세요.',
+      refDestination: CHAT_DEST,
+      correlationId: 'req-1',
+    })
+    await flush()
+
+    expect(onFailed).toHaveBeenCalledWith('req-1', '인증이 만료되었어요. 다시 시도해 주세요.')
+    expect(refresh).toHaveBeenCalled()
+    expect(clients[0].published).toContainEqual(
+      expect.objectContaining({ destination: '/app/auth/renew' }),
+    )
+    refresh.mockRestore()
   })
 
   it('correlationId가 없으면 어느 행인지 모르므로 통지하지 않는다', () => {

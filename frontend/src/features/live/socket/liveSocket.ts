@@ -114,14 +114,10 @@ function parse(message: IMessage): RawEvent | null {
   }
 }
 
-/** WS-04 에러 큐. AUTH_EXPIRED면 토큰 재발급 후 /app/auth/renew (수신 유지·발신 재개, WS-01) */
+/** WS-04 에러 큐. 채팅 SEND 거절은 낙관 행에 사유를 붙이고, AUTH_EXPIRED면 토큰 재발급 후 /app/auth/renew (수신 유지·발신 재개, WS-01) */
 function handleWsError(event: RawEvent): void {
   const data = event.data as Partial<WsErrorData> | undefined
   const code = data?.code ?? event.type
-  if (code === 'AUTH_EXPIRED') {
-    void reauth()
-    return
-  }
   // 라우팅 여부와 무관하게 먼저 남긴다 — 채팅 실패로 라우팅되는 에러가 콘솔에서 조용히 사라지면
   // 서버 거절을 추적할 흔적이 없어진다.
   console.warn('[live/socket] WS 에러:', code)
@@ -130,6 +126,10 @@ function handleWsError(event: RawEvent): void {
   // — 없으면 10초 타임아웃(424) 뒤에야 사유 없는 「전송 실패」가 뜬다.
   // `/app` 프리픽스까지 본다: BE는 SEND에만 그 프리픽스를 쓰고, SUBSCRIBE 거부 receipt의 refDestination은
   // `/topic/...`이다. 접미사만 보면 `/topic/auctions/{id}/chat` 구독 거부가 남의 낙관 행을 실패로 만든다.
+  // 아래 AUTH_EXPIRED 재인증보다 **앞**에 둔다(MR !295 리뷰): 만료 토큰으로 거절된 채팅도 SEND 거절이라
+  // 사유를 붙여야 하는데, reauth()는 /app/auth/renew만 쏘고 원 메시지를 재전송하지 않는다 — 뒤에 두면
+  // 이 경로만 사유 없는 「전송 실패」로 남는다. 여긴 return하지 않으니 재인증도 그대로 병행되고,
+  // 재인증 SEND(`/app/auth/renew`)는 correlationId가 없어 이 가드에 걸리지 않는다.
   if (
     data?.correlationId &&
     data.refDestination?.startsWith('/app/') &&
@@ -137,6 +137,7 @@ function handleWsError(event: RawEvent): void {
   ) {
     onChatDropped?.(data.correlationId, data.message ?? undefined)
   }
+  if (code === 'AUTH_EXPIRED') void reauth()
 }
 
 async function reauth(): Promise<void> {
