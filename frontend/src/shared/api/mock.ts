@@ -8,7 +8,7 @@
 //
 // (가) **서버에 해당 컨트롤러가 없다:**
 //   질문(Q&A) 큐·처리(`/auctions/{id}/questions`) · 실시간 상태 스냅샷(`/auctions/{id}/realtime-state`) ·
-//   채팅 이력(`/auctions/{id}/chats`) · 콘솔 시연 상태 ·
+//   콘솔 시연 상태 ·
 //   경매 결과 조회·예측 결과 분포 — **API 목이 아니라 화면 데모다**(아래 ※) ·
 //   **라이브·대기방 소켓** — 목 모드에서는 STOMP 대신 `mocks/liveFeed`·`mocks/waitingRoom`이
 //   스토어를 구동한다(`stores/live.ts` `connect()`). REST가 전부 실 호출이 된 지금, 목 스위치가
@@ -33,6 +33,13 @@
 // ⚠️ 같은 이유로 목 피드가 `AUCTION_STARTED`·`TIME_SYNC`로 `LIVE`와 `endsAt`을 세워 버려서 **실 서버의 방이
 //    아직 WAITING이어도 연장 버튼이 활성화**되고, 누르면 409 `AUCTION_NOT_LIVE`가 화면에 뜬다.
 //    버그가 아니라 목 분기를 걷어낸 결과다 — 화면 판정이 아니라 **서버 판정이 그대로 보이는 것**이다.
+//
+// CHAT 채팅 이력(`/auctions/{id}/chats`)도 2026-08-02에 실 호출로 바뀌었다 (S15P11A704-679) —
+// `features/chat/history.ts`에 목 분기가 없다. 서버에 `ChatHistoryController`가 있어 목 모드에서도
+// 실제 DB의 이력이 온다(목 시절엔 「지난 대화 메시지 #N」이 무한히 나왔다).
+// ⚠️ 다만 목 모드에서 실 이력이 오는 것은 **방 입장 시드(첫 페이지)뿐이다.** 목 피드가 흘리는 채팅의
+//    id는 `mock-*`이라 커서로 쓸 수 없고(서버가 26자 ULID를 요구해 400 INVALID_CURSOR), 그다음
+//    위로 스크롤은 시드가 실어 온 실 id부터만 이어진다.
 //
 // ※ 결과 화면 둘: `shared/api/results.ts`(S15P11A704-518)도 `predictions.ts`의
 //   `getPredictionResults`(S15P11A704-520)도 실 호출만 한다 — 서버에 `AuctionResultController`·
