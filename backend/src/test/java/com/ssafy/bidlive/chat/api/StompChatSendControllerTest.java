@@ -3,18 +3,24 @@ package com.ssafy.bidlive.chat.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Method;
 import java.security.Principal;
+import java.time.Duration;
 
 import com.ssafy.bidlive.chat.api.dto.ChatSendRequest;
 import com.ssafy.bidlive.chat.application.ChatSendCommand;
 import com.ssafy.bidlive.chat.application.ChatSendErrorCode;
 import com.ssafy.bidlive.chat.application.ChatSendException;
 import com.ssafy.bidlive.chat.application.ChatSendService;
+import com.ssafy.bidlive.chat.application.ChatSendResult;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics.ChatSendOutcome;
 import com.ssafy.bidlive.common.security.SecurityPrincipal;
 import com.ssafy.bidlive.common.websocket.StompErrorContext;
 import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
@@ -53,6 +59,9 @@ class StompChatSendControllerTest {
 	private UserWebSocketErrorPublisher errorPublisher;
 
 	@Mock
+	private RealtimeObservationMetrics metrics;
+
+	@Mock
 	private Message<byte[]> message;
 
 	private StompChatSendController controller;
@@ -63,6 +72,7 @@ class StompChatSendControllerTest {
 	void setUp() {
 		controller = new StompChatSendController(
 			chatSendService,
+			metrics,
 			errorContextResolver,
 			errorPublisher
 		);
@@ -86,6 +96,11 @@ class StompChatSendControllerTest {
 			message,
 			CLIENT_MESSAGE_ID
 		)).thenReturn(errorContext);
+		when(chatSendService.send(any(ChatSendCommand.class))).thenReturn(
+			ChatSendResult.created(
+				new ChatMessageId("01J8W3P2N9KQ4T123456789ABC")
+			)
+		);
 
 		controller.send(AUCTION_ID, request, message);
 
@@ -102,6 +117,10 @@ class StompChatSendControllerTest {
 			)
 		);
 		verifyNoInteractions(errorPublisher);
+		verify(metrics).recordChatSend(
+			any(Duration.class),
+			eq(ChatSendOutcome.CREATED)
+		);
 	}
 
 	@ParameterizedTest
@@ -125,6 +144,10 @@ class StompChatSendControllerTest {
 		controller.send(AUCTION_ID, request, message);
 
 		verify(errorPublisher).publish(errorContext, errorCode);
+		verify(metrics).recordChatSend(
+			any(Duration.class),
+			eq(ChatSendOutcome.REJECTED)
+		);
 	}
 
 	@Test

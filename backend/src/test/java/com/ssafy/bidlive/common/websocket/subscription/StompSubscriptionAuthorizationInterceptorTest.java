@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.ssafy.bidlive.common.security.SecurityPrincipal;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
 import com.ssafy.bidlive.common.websocket.StompErrorContext;
 import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
 import com.ssafy.bidlive.common.websocket.UserWebSocketErrorPublisher;
@@ -41,6 +42,9 @@ class StompSubscriptionAuthorizationInterceptorTest {
 	private UserWebSocketErrorPublisher errorPublisher;
 
 	@Mock
+	private RealtimeObservationMetrics metrics;
+
+	@Mock
 	private MessageChannel channel;
 
 	private StompSubscriptionAuthorizationInterceptor interceptor;
@@ -50,6 +54,7 @@ class StompSubscriptionAuthorizationInterceptorTest {
 	void setUp() {
 		interceptor = new StompSubscriptionAuthorizationInterceptor(
 			authorizationService,
+			metrics,
 			errorContextResolver,
 			errorPublisher
 		);
@@ -98,6 +103,7 @@ class StompSubscriptionAuthorizationInterceptorTest {
 			errorContext,
 			StompSubscriptionErrorCode.SUBSCRIPTION_DENIED
 		);
+		verify(metrics).recordSubscriptionDenied();
 	}
 
 	@Test
@@ -114,6 +120,7 @@ class StompSubscriptionAuthorizationInterceptorTest {
 		Message<?> result = interceptor.preSend(message, channel);
 
 		assertThat(result).isNull();
+		verify(metrics).recordSubscriptionDenied();
 		verifyNoInteractions(errorContextResolver, errorPublisher);
 	}
 

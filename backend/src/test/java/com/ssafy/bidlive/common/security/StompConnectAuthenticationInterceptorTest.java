@@ -15,6 +15,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.ssafy.bidlive.member.domain.MemberRole;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics.ConnectFailure;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +48,9 @@ class StompConnectAuthenticationInterceptorTest {
 	@Mock
 	private MessageChannel channel;
 
+	@Mock
+	private RealtimeObservationMetrics metrics;
+
 	private StompConnectAuthenticationInterceptor interceptor;
 
 	@BeforeEach
@@ -53,6 +58,7 @@ class StompConnectAuthenticationInterceptorTest {
 		interceptor = new StompConnectAuthenticationInterceptor(
 			bearerTokenResolver,
 			authenticationService,
+			metrics,
 			Clock.fixed(CONNECTED_AT, ZoneOffset.UTC)
 		);
 	}
@@ -122,6 +128,33 @@ class StompConnectAuthenticationInterceptorTest {
 		assertThat(accessor(message).getUser()).isNull();
 		assertThat(sessionAttributes).isEmpty();
 		verifyNoInteractions(authenticationService);
+		verify(metrics).recordConnectFailed(ConnectFailure.INVALID);
+	}
+
+	@Test
+	void recordsExpiredAuthenticationWithoutExposingToken() {
+		when(bearerTokenResolver.resolve(any())).thenReturn(TOKEN);
+		when(authenticationService.authenticate(TOKEN)).thenThrow(
+			new StompAuthenticationException(
+				StompAuthenticationErrorCode.AUTH_EXPIRED
+			)
+		);
+		Map<String, Object> sessionAttributes = new HashMap<>();
+		Message<byte[]> message = message(
+			StompCommand.CONNECT,
+			sessionAttributes,
+			TOKEN
+		);
+
+		assertThatThrownBy(() -> interceptor.preSend(message, channel))
+			.isInstanceOfSatisfying(
+				StompAuthenticationException.class,
+				exception -> assertThat(exception.errorCode())
+					.isEqualTo(StompAuthenticationErrorCode.AUTH_EXPIRED)
+			);
+
+		verify(metrics).recordConnectFailed(ConnectFailure.EXPIRED);
+		assertThat(sessionAttributes).isEmpty();
 	}
 
 	@Test

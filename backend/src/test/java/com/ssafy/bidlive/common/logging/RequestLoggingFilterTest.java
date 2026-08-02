@@ -52,6 +52,8 @@ class RequestLoggingFilterTest {
 		FilterChain chain = (servletRequest, servletResponse) -> {
 			chainCalled.set(true);
 			assertThat(MDC.get("requestId")).isNotBlank();
+			assertThat(MDC.get("correlationId"))
+				.isEqualTo(MDC.get("requestId"));
 			((HttpServletResponse) servletResponse).setStatus(204);
 		};
 
@@ -64,6 +66,32 @@ class RequestLoggingFilterTest {
 		assertThat(requestId).isNotBlank();
 		assertThat(UUID.fromString(requestId).toString()).isEqualTo(requestId);
 		assertThat(MDC.get("requestId")).isNull();
+		assertThat(MDC.get("correlationId")).isNull();
+	}
+
+	@Test
+	void propagatesValidRequestIdAndReplacesInvalidValue() throws Exception {
+		String existing = "85eb7fc1-b99c-4e81-b973-b1203ce91809";
+		var validRequest = new MockHttpServletRequest("GET", "/products");
+		validRequest.addHeader("X-Request-ID", existing);
+		var validResponse = new MockHttpServletResponse();
+
+		filter.doFilter(validRequest, validResponse, (request, response) -> {
+			assertThat(MDC.get("correlationId")).isEqualTo(existing);
+		});
+
+		assertThat(validResponse.getHeader("X-Request-ID"))
+			.isEqualTo(existing);
+
+		var invalidRequest = new MockHttpServletRequest("GET", "/products");
+		invalidRequest.addHeader("X-Request-ID", "Bearer secret-token");
+		var invalidResponse = new MockHttpServletResponse();
+		filter.doFilter(invalidRequest, invalidResponse, (request, response) -> { });
+
+		String replacement = invalidResponse.getHeader("X-Request-ID");
+		assertThat(replacement).isNotEqualTo("Bearer secret-token");
+		assertThat(UUID.fromString(replacement).toString())
+			.isEqualTo(replacement);
 	}
 
 	@ParameterizedTest
