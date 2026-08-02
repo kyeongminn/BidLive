@@ -110,7 +110,8 @@ public class SecurityConfig {
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.DELETE,
-					"/api/v1/auctions/*/chat/pin"
+					"/api/v1/auctions/*/chat/pin",
+					"/api/v1/auctions/*/chats/*"
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.GET,
@@ -205,6 +206,7 @@ public class SecurityConfig {
 					"/api/v1/auctions/*/bids",
 					"/api/v1/auctions/*/extensions",
 					"/api/v1/auctions/*/chat/pin",
+					"/api/v1/auctions/*/chats/*",
 					"/api/v1/auctions/*/questions/*",
 					"/api/v1/auctions/*/predictions",
 					"/api/v1/rooms/*/live/publisher",

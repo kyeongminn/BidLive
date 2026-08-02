@@ -64,7 +64,25 @@ SUB /topic/auctions/{auctionId}/chat
 <td>`NOTICE_UNPINNED`</td>
 <td>고정 공지 해제</td>
 </tr>
+<tr>
+<td>`CHAT_DELETED`</td>
+<td>판매자·운영자 삭제 또는 비동기 검열로 숨겨진 메시지</td>
+</tr>
 </table>
+
+## CHAT_DELETED 예시
+
+```json
+{
+  "type": "CHAT_DELETED",
+  "data": {
+    "messageId": "01J8W3P2N9KQ4T123456789ABC"
+  }
+}
+```
+
+- 수신자는 같은 `messageId`의 메시지를 화면과 로컬 버퍼에서 제거한다.
+- 삭제 사유와 처리 회원 정보는 공개 payload에 포함하지 않는다.
 ## 클라이언트 처리 규칙
 - `messageId`로 서버 중복 이벤트 제거
 - 발신자는 `clientMessageId`로 optimistic UI 항목과 서버 결과 결합

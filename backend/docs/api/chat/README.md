@@ -11,6 +11,7 @@
 | `CHAT-01` | `WS` | `/topic/auctions/{auctionId}/chat` | 확정 | [채팅 수신](./chat-01-ws-topic-auctions-by-auctionid-chat-533776eb.md) |
 | `CHAT-01` | `WS` | `/app/auctions/{auctionId}/chat` | 확정 | [채팅 전송](./chat-01-ws-app-auctions-by-auctionid-chat-1eb776eb.md) |
 | `CHAT-01` | `GET` | `/api/v1/auctions/{auctionId}/chats` | 확정 | [채팅 이력 조회](./chat-01-get-auctions-by-auctionid-chats.md) |
+| `CHAT-01` | `DELETE` | `/api/v1/auctions/{auctionId}/chats/{messageId}` | 확정 | [채팅 메시지 삭제](./chat-01-delete-auctions-by-auctionid-chats-by-messageid.md) |
 | `CHAT-02` | `POST` | `/api/v1/auctions/{auctionId}/chat/pin` | 확정 | [고정 공지 등록·교체](./chat-02-post-auctions-by-auctionid-chat-pin-516776eb.md) |
 | `CHAT-02` | `DELETE` | `/api/v1/auctions/{auctionId}/chat/pin` | 확정 | [고정 공지 해제](./chat-02-delete-auctions-by-auctionid-chat-pin-b6b776eb.md) |
 | `CHAT-03` | `INTERNAL` | 내부 처리 | 확정 | [룰 기반 채팅 필터](./chat-03-internal-internal-127776eb.md) |
