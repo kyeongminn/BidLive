@@ -98,7 +98,8 @@ messageId 멱등 판정; timeout·지수 백오프·최대 3회·DLQ 정책
 - 작업 큐에는 `filteredContent`만 저장하며 원문은 저장하지 않는다.
 - `messageId` UNIQUE와 상태 조건부 갱신으로 판정·알림을 멱등 처리한다.
 - `BLOCKED`는 `CHAT_DELETED`를 통해 이미 배포된 메시지를 제거한다.
-- 최종 실패 작업에는 원문 없이 시도 횟수와 오류 코드만 남긴다.
+- 최종 실패 작업에는 `messageId`, 시도 횟수와 오류 코드만 남기고
+  `memberId`와 `filteredContent`를 제거한다.
 
 ## 출처
 

@@ -72,12 +72,14 @@ public class JdbcChatModerationJobQueueAdapter
 	private static final String DEAD_LETTER = """
 		UPDATE chat_moderation_job
 		SET status = 'DEAD_LETTER', locked_at = NULL,
+			member_id = NULL, filtered_content = NULL,
 			last_error_code = ?, updated_at = ?
 		WHERE job_id = ? AND status = 'PROCESSING'
 		""";
 	private static final String RECOVER_EXHAUSTED = """
 		UPDATE chat_moderation_job
 		SET status = 'DEAD_LETTER', locked_at = NULL,
+			member_id = NULL, filtered_content = NULL,
 			last_error_code = 'LLM_RETRY_EXHAUSTED', updated_at = ?
 		WHERE status = 'PROCESSING'
 			AND attempt_count >= ?

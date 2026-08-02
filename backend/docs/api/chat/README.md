@@ -21,6 +21,10 @@
 | `CHAT-06` | `GET` | `/api/v1/auctions/{auctionId}/questions` | 확정 | [질문 큐 조회](./chat-06-get-auctions-by-auctionid-questions-e0c776eb.md) |
 | `CHAT-06` | `DELETE` | `/api/v1/auctions/{auctionId}/questions/{questionId}` | 확정 | [질문 큐 항목 제거](./chat-06-delete-auctions-by-auctionid-questions-by-questionid-12a776eb.md) |
 
+## 검증 문서
+
+- [실시간 채팅 민감정보 노출 점검](./realtime-sensitive-data-security-audit.md)
+
 ## 출처
 
 - [Notion 최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
