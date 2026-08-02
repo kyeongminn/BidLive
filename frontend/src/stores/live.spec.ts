@@ -72,6 +72,29 @@ describe('useLiveStore.markChatFailed', () => {
     expect(store.chat[0].pending).toBe(true)
     expect(store.chat[0].failed).toBeUndefined()
   })
+
+  // 서버 거절 사유 표시 (S15P11A704-558) — 개인 에러 큐(WS-04)의 publicMessage를 행에 실어 나른다.
+  it('사유를 받으면 실패 행에 그대로 남긴다 — 화면이 「전송 실패」 대신 그 문구를 쓴다', () => {
+    const store = useLiveStore()
+    store.chat = [chatRow({ clientMessageId: 'c1', pending: true })]
+
+    store.markChatFailed('c1', '채팅이 제한되어 메시지를 보낼 수 없어요.')
+
+    expect(store.chat[0].failed).toBe(true)
+    expect(store.chat[0].failReason).toBe('채팅이 제한되어 메시지를 보낼 수 없어요.')
+  })
+
+  it('에코로 확정된 행(서버 id)은 실패로 만들지 않는다 — 에코와 ERROR가 겹치면 에코가 이긴다', () => {
+    const store = useLiveStore()
+    // 에코는 clientMessageId를 유지한 채 행을 서버 값으로 교체한다(임시키 opt- 소멸).
+    store.chat = [chatRow({ id: 'srv-1', clientMessageId: 'c1', pending: undefined })]
+
+    store.markChatFailed('c1', '채팅이 제한되어 메시지를 보낼 수 없어요.')
+
+    expect(store.chat[0].failed).toBeUndefined()
+    expect(store.chat[0].failReason).toBeUndefined()
+    expect(store.chat[0].id).toBe('srv-1') // 확정 행 그대로
+  })
 })
 
 // CHAT-01·06 전송(S15P11A704-204). 낙관 반영·멱등키·가드를 스토어만으로 검증한다(전송 계층 미주입 = 목 모드).
@@ -297,6 +320,15 @@ describe('useLiveStore 전송 실패 조치 (S15P11A704-400)', () => {
     expect(store.chat[0].pending).toBe(false)
     expect(store.chat[0].clientMessageId).toBe('c1') // 멱등 — 같은 키 재사용
     expect(store.chat[0].text).toBe('안녕하세요')
+  })
+
+  it('retryChat: 지난 실패 사유를 지운다 — 낡은 문구가 재실패에 딸려 오지 않게(S15P11A704-558)', () => {
+    const store = useLiveStore()
+    store.chat = [{ ...failedRow('c1'), failReason: '채팅이 제한되어 메시지를 보낼 수 없어요.' }]
+
+    store.retryChat('c1')
+
+    expect(store.chat[0].failReason).toBeUndefined()
   })
 
   it('retryChat: 실패 상태가 아니면 무시', () => {
