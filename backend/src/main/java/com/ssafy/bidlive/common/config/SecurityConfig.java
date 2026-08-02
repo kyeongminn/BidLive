@@ -41,6 +41,13 @@ public class SecurityConfig {
 	) throws Exception {
 		http
 			.authorizeHttpRequests(authorize -> authorize
+				.requestMatchers("/actuator/health").permitAll()
+				.requestMatchers(
+					"/actuator/metrics",
+					"/actuator/metrics/**",
+					"/actuator/prometheus"
+				).hasRole("ADMIN")
+				.requestMatchers("/actuator/**").denyAll()
 				.requestMatchers(
 					"/oauth2/authorization/kakao",
 					"/login/oauth2/code/kakao",
@@ -229,6 +236,12 @@ public class SecurityConfig {
 				.defaultAuthenticationEntryPointFor(
 					new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
 					PathPatternRequestMatcher.withDefaults().matcher("/api/**")
+				)
+				.defaultAuthenticationEntryPointFor(
+					new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+					PathPatternRequestMatcher.withDefaults().matcher(
+						"/actuator/**"
+					)
 				)
 			)
 			.formLogin(AbstractHttpConfigurer::disable)
