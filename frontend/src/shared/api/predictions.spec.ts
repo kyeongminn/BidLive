@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getDailyLeaderboard, getPredictionResults, submitPrediction } from './predictions'
+import {
+  getDailyLeaderboard,
+  getMyPredictionAchievements,
+  getPredictionResults,
+  submitPrediction,
+} from './predictions'
 import { http } from './http'
 import { IDEMPOTENCY_KEY_HEADER } from './idempotency'
 
@@ -167,5 +172,41 @@ describe('getDailyLeaderboard', () => {
     vi.spyOn(http, 'get').mockResolvedValue(leaderboardResponse())
 
     expect(await getDailyLeaderboard()).toEqual(leaderboardResponse().data)
+  })
+})
+
+// PRED-04 예측 업적의 **경로 앵커**만 잠근다 (S15P11A704-561).
+//
+// 경로가 어긋나면 404가 나는데 화면은 업적 실패를 조용히 접으므로 「아직 뱃지가 없다」와 구분이 안 된다 —
+// 눈으로는 영영 안 잡히는 종류다. 등급·뱃지 표시명을 서버 값 그대로 쓰는지는
+// `LeaderboardPanel.spec.ts`가 화면 쪽에서 본다.
+
+function achievementsResponse() {
+  return {
+    data: {
+      memberId: 3,
+      predictionCount: 12,
+      hitCount: 5,
+      hitRate: 41.7,
+      totalStakedPoints: 12_000,
+      totalRewardPoints: 18_000,
+      grade: { code: 'ORACLE_2', name: '시세 예언자 II', score: 420 },
+      badges: [{ badgeCode: 'FIRST_HIT', name: '첫 적중', earnedAt: '2026-07-20T12:00:00+09:00' }],
+    },
+  }
+}
+
+describe('getMyPredictionAchievements', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('쿼리 없이 baseURL 기준 상대경로로 보낸다 — /v1을 또 붙이면 /api/v1/v1/...가 된다', async () => {
+    const get = vi.spyOn(http, 'get').mockResolvedValue(achievementsResponse())
+
+    await getMyPredictionAchievements()
+
+    expect(get.mock.calls[0][0]).toBe('/members/me/prediction-achievements')
+    expect(get.mock.calls[0][1]).toBeUndefined()
   })
 })
