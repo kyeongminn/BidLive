@@ -144,6 +144,57 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 	}
 
 	@Test
+	void deadLettersWithoutRetainingMemberOrFilteredContent() {
+		Instant now = Instant.parse("2026-08-02T01:00:00Z");
+		queue.enqueue(job());
+		ClaimedChatModerationJob claimed = queue.claimDue(
+			now,
+			Duration.ofMinutes(1),
+			3
+		).orElseThrow();
+
+		queue.deadLetter(
+			claimed.jobId(),
+			ChatLlmFailureCode.LLM_RESPONSE_INVALID,
+			now
+		);
+
+		assertRedactedDeadLetter(
+			"LLM_RESPONSE_INVALID",
+			1
+		);
+	}
+
+	@Test
+	void recoversExhaustedLeaseWithoutRetainingSensitiveJobData() {
+		Instant now = Instant.parse("2026-08-02T01:00:00Z");
+		queue.enqueue(job());
+		queue.claimDue(now, Duration.ofMinutes(1), 3).orElseThrow();
+		queue.claimDue(
+			now.plusSeconds(61),
+			Duration.ofMinutes(1),
+			3
+		).orElseThrow();
+		queue.claimDue(
+			now.plusSeconds(122),
+			Duration.ofMinutes(1),
+			3
+		).orElseThrow();
+
+		int recovered = queue.recoverExhaustedLeases(
+			now.plusSeconds(183),
+			3,
+			now.plusSeconds(184)
+		);
+
+		assertThat(recovered).isEqualTo(1);
+		assertRedactedDeadLetter(
+			"LLM_RETRY_EXHAUSTED",
+			3
+		);
+	}
+
+	@Test
 	void appliesNonBlockedOutcomeOnlyOnce() {
 		ChatModerationJob job = job();
 
@@ -172,5 +223,23 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 			false,
 			Instant.parse("2026-08-02T01:00:00Z")
 		);
+	}
+
+	private void assertRedactedDeadLetter(
+		String errorCode,
+		int attemptCount
+	) {
+		assertThat(jdbcTemplate.queryForMap("""
+			SELECT message_id, member_id, filtered_content, status,
+				attempt_count, last_error_code
+			FROM chat_moderation_job
+			WHERE message_id = ?
+			""", MESSAGE_ID))
+			.containsEntry("message_id", MESSAGE_ID)
+			.containsEntry("member_id", null)
+			.containsEntry("filtered_content", null)
+			.containsEntry("status", "DEAD_LETTER")
+			.containsEntry("attempt_count", attemptCount)
+			.containsEntry("last_error_code", errorCode);
 	}
 }

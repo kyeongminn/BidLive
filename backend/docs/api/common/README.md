@@ -12,6 +12,10 @@
 | `WS-03` | `GET` | `/api/v1/auctions/{auctionId}/realtime-state` | 확정 | [경매 상태 스냅샷](./ws-03-get-auctions-by-auctionid-realtime-state-9b3776eb.md) |
 | `WS-04` | `WS` | `/user/queue/errors` | 확정 | [WS 에러 수신](./ws-04-ws-user-queue-errors-498776eb.md) |
 
+## 검증 문서
+
+- [WebSocket 인증·구독 권한 보안 회귀 검증](./websocket-security-regression.md)
+
 ## 출처
 
 - [Notion 최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
