@@ -7,9 +7,8 @@
 // 폐기된 초안 이름(ENDS_AT_UPDATED · BID_PLACED · PRESENCE · AUCTION_CLOSED)은 정의하지 않는다.
 //   → 각각 AUCTION_EXTENDED · BID_ACCEPTED · VIEWER_COUNT · AUCTION_ENDED/SETTLED/NO_SALE로 대체됐다(§6-7).
 //
-// "확정"과 "가정"을 구분해 적었다. 메인 토픽 경매 이벤트는 명세에 필드까지 확정돼 있고,
-// 검열·에러 큐 이벤트는 명세 CSV에 data 필드가 비어 있어(§6-3, docs/04 §6.1)
-// DB 스키마(docs/04 §3.7)에서 끌어낸 **FE 가정**이다 — BE 확정 시 이 파일만 고친다.
+// "확정"과 "가정"을 구분해 적었다. 메인 토픽 경매 이벤트와 개인 큐(AI-05 검열 · WS-04 에러)는
+// 명세·BE 구현으로 필드까지 확정이고, 아직 가정으로 남은 곳만 해당 자리에 표시해 뒀다.
 
 import type { Id, IsoDateTime } from '@/shared/api/types'
 
@@ -229,8 +228,16 @@ export interface QuestionAddedData {
 }
 export type QuestionAddedEvent = SocketEvent<'QUESTION_ADDED', QuestionAddedData>
 
+/**
+ * QUESTION_REMOVED — 답변 완료(RESOLVED)·검열(FILTERED)로 큐에서 빠진다.
+ * 같은 명세 화면(`chat/chat-06-ws-topic-...-questions` :42)의 예시가 필드 소스다:
+ * `{ "questionId": "01J8...", "reason": "RESOLVED" }` — questionId는 ADDED와 같은 ULID 문자열 공간.
+ * ⚠️ 아직 BE 발행자가 없다(명세와 REST DELETE만 있고 publisher 미구현). 여기 적은 건 명세 확정분이다.
+ */
 export interface QuestionRemovedData {
-  questionId: Id
+  questionId: string
+  /** 'RESOLVED' | 'FILTERED'. FE는 읽지 않지만 계약을 기록해 둔다 */
+  reason: string
 }
 export type QuestionRemovedEvent = SocketEvent<'QUESTION_REMOVED', QuestionRemovedData>
 
@@ -246,7 +253,7 @@ export type ViewerCountEvent = SocketEvent<'VIEWER_COUNT', ViewerCountData>
 
 // ─────────────────────────────────────────────────────────────
 // 개인 큐  /user/queue/moderation (AI-05) · /user/queue/errors (WS-04)
-// ⚠️ 필드 미확정 — FE 가정
+// 필드 확정 — AI-05는 명세에 data 예시가 전부 있고, WS-04는 BE 구현 확정분이다(아래 ERROR 주석).
 // ─────────────────────────────────────────────────────────────
 
 /** MODERATION_WARNING — 검열 경고(개인 수신, AI-05). 최종 명세 정합(S15P11A704-414) */

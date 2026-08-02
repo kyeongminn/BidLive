@@ -104,14 +104,13 @@ describe('handleNotice — pinnedNotice messageId ULID 보존 (S15P11A704-416)',
 
 describe('dispatchQuestionTopic', () => {
   // 확정 계약(명세 CHAT-06 질문 큐 수신 = BE StompQuestionAddedEventPublisher.QuestionAddedData)
-  function questionData(over: Record<string, unknown> = {}) {
+  function questionData() {
     return {
       questionId: '01J8W3P2N9KQ4T',
       memberId: 7,
       nickname: '질문자',
       content: '언제 시작?',
       createdAt: '2026-01-01T00:00:01.000Z',
-      ...over,
     }
   }
 
@@ -138,13 +137,16 @@ describe('dispatchQuestionTopic', () => {
   it('QUESTION_REMOVED — 해당 질문만 큐에서 제거한다', () => {
     const store = useLiveStore()
     store.questions = [
-      { questionId: '42', nickname: 'a', content: 'x' },
-      { questionId: '43', nickname: 'b', content: 'y' },
+      { questionId: '01J8W3P2N9KQ4T', nickname: 'a', content: 'x' },
+      { questionId: '01J8W3P2N9KQ4U', nickname: 'b', content: 'y' },
     ]
 
-    dispatchQuestionTopic(store, { type: 'QUESTION_REMOVED', data: { questionId: 42 } })
+    dispatchQuestionTopic(store, {
+      type: 'QUESTION_REMOVED',
+      data: { questionId: '01J8W3P2N9KQ4T', reason: 'RESOLVED' },
+    })
 
-    expect(store.questions.map((q) => q.questionId)).toEqual(['43'])
+    expect(store.questions.map((q) => q.questionId)).toEqual(['01J8W3P2N9KQ4U'])
   })
 })
 

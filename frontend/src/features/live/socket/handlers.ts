@@ -237,15 +237,18 @@ export function expectQuestionRemoval(questionId: string): void {
   expectedQuestionRemovals.add(questionId)
 }
 
-/** 질문 제거 — 답변 완료(RESOLVED)·검열 FILTERED 등으로 큐에서 빠진다. */
+/**
+ * 질문 제거 — 답변 완료(RESOLVED)·검열 FILTERED로 큐에서 빠진다. `data.reason`이 그 구분이지만 화면은 안 쓴다.
+ * questionId는 ADDED와 같은 ULID 문자열이라 코어싱하지 않는다(명세 chat-06 질문 토픽 예시).
+ * ⚠️ BE 발행자는 아직 없다 — 실제로 오기 시작하면 아래 warn이 정합 확인 신호다.
+ */
 function handleQuestionRemoved(store: LiveStore, data: QuestionRemovedData): void {
-  const questionId = String(data.questionId)
+  const questionId = data.questionId
   const next = store.questions.filter((q) => q.questionId !== questionId)
   if (next.length === store.questions.length) {
     // 이미 큐에 없음. 내가 답변완료로 낙관 제거한 것의 서버 에코면 정상이라 조용히 넘긴다.
     if (expectedQuestionRemovals.delete(questionId)) return
-    // 그 외엔 소켓 questionId(Id/number)와 REST ULID의 형·값 불일치 가능성(S15P11A704-364 BE 확인 대기).
-    // String() 정규화는 형만 맞출 뿐 값이 다르면 못 지운다 — 실 서버서 "왜 안 지워지지"를 바로 잡게 신호를 남긴다(리뷰 2).
+    // 그 외엔 서버가 보낸 questionId가 큐(REST 시드 포함)의 값과 다르다는 뜻이다.
     console.warn(
       '[live/socket] QUESTION_REMOVED가 큐에서 일치 항목을 못 찾음(questionId 정합 확인):',
       questionId,
