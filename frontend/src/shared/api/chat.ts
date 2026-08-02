@@ -1,10 +1,12 @@
-// CHAT-02 고정 공지 등록·해제 API (S15P11A704-559)
+// CHAT-02 고정 공지 등록·해제 (S15P11A704-559) · CHAT-01 메시지 삭제 (S15P11A704-681) API
 //
 // 명세 근거
 // - 등록·교체: POST   /api/v1/auctions/{auctionId}/chat/pin  body `{ messageId }` → 200 `{ messageId, content }`
 // - 해제:      DELETE /api/v1/auctions/{auctionId}/chat/pin                        → 204 (공지가 없어도 204, 멱등)
+// - 삭제:      DELETE /api/v1/auctions/{auctionId}/chats/{messageId}               → 204 (이미 지워도 204, 멱등)
+//   ⚠️ 삭제만 경로가 `chats`(복수)다 — 고정 공지의 `chat/pin`과 한 글자 차이라 오타가 404로 나온다.
 //
-// 판매자(호스트) 전용이다 — 아니면 403 `NOT_AUCTION_HOST`.
+// 고정 공지는 판매자(호스트) 전용이다 — 아니면 403 `NOT_AUCTION_HOST`.
 // 목 분기는 없다(mock.ts 머리말) — 서버에 `PinnedNoticeController`가 있어 목 모드에서도 실 호출로 나간다.
 //
 // 성공 응답으로 화면을 갱신하지 않는다. 서버가 커밋 후 채팅 토픽으로 `NOTICE_PINNED`/`NOTICE_UNPINNED`를
@@ -39,4 +41,22 @@ export async function pinNotice(auctionId: Id, messageId: string): Promise<void>
 /** CHAT-02 고정 공지 해제 — 고정된 공지가 없어도 204로 성공하므로 중복 클릭을 따로 막지 않는다. */
 export async function unpinNotice(auctionId: Id): Promise<void> {
   await http.delete<void>(chatPinPath(auctionId))
+}
+
+/**
+ * CHAT-01 채팅 메시지 삭제 (S15P11A704-681) — 판매자·운영자.
+ *
+ * **엔드포인트는 하나다.** 역할 판정은 서버가 하고(판매자 → `SELLER_DELETED`, ADMIN → `ADMIN_DELETED`,
+ * 둘 다 아니면 403 `CHAT_DELETE_FORBIDDEN`) FE는 호출 주체에 따라 경로를 바꾸지 않는다.
+ *
+ * 고정 공지와 같은 이유로 **성공 응답으로 화면을 갱신하지 않는다** — 서버가 커밋 후 채팅 토픽으로
+ * `CHAT_DELETED`를 되쏘고 handlers.handleChatDeleted가 행을 지운다(대상이 공지·대기 질문이었다면
+ * `NOTICE_UNPINNED`·`QUESTION_REMOVED`도 함께 온다). 여기서 낙관적으로 지우면 403·404로 실패한 뒤
+ * 되살릴 방법이 없다.
+ *
+ * 이미 지워진 메시지를 다시 요청해도 204라(멱등) 중복 클릭을 따로 막지 않는다.
+ * messageId는 `pinNotice`와 같은 ULID 문자열 그대로 보낸다 — 26자가 아니면 400 `INVALID_MESSAGE_ID`.
+ */
+export async function deleteChatMessage(auctionId: Id, messageId: string): Promise<void> {
+  await http.delete<void>(`/auctions/${auctionId}/chats/${messageId}`)
 }

@@ -7,7 +7,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, CHAT_MAX_LENGTH, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
-import { pinNotice, unpinNotice } from '@/shared/api/chat'
+import { deleteChatMessage, pinNotice, unpinNotice } from '@/shared/api/chat'
 import { toApiError } from '@/shared/api/errors'
 import { useMockDemoFlag } from '@/shared/lib/useMockDemoFlag'
 import { dispatchChatTopic } from '@/features/live/socket/handlers'
@@ -33,6 +33,12 @@ const props = withDefaults(
      * 안 보이는 게 먼저다. 판정은 컨테이너가 한다(라이브는 `currentRoom.isSeller`).
      */
     canPin?: boolean
+    /**
+     * CHAT-01 메시지 삭제 액션 노출 — 판매자·운영자만 켠다(S15P11A704-681). 서버도 403
+     * `CHAT_DELETE_FORBIDDEN`으로 막지만 안 보이는 게 먼저다. canPin과 판정이 다르다:
+     * 고정은 판매자 전용(NOT_AUCTION_HOST)이고 삭제는 운영자도 된다.
+     */
+    canDelete?: boolean
   }>(),
   {
     highlightQuestions: false,
@@ -41,6 +47,7 @@ const props = withDefaults(
     hint: undefined,
     disabledText: undefined,
     canPin: false,
+    canDelete: false,
   },
 )
 
@@ -440,14 +447,18 @@ function dismissFailed(m: ChatMessage) {
 }
 
 /**
- * CHAT-02 고정 공지 등록·해제 (S15P11A704-559) — 판매자만(`canPin`).
+ * 행 액션 실패 문구 — 고정 공지(CHAT-02, S15P11A704-559)·메시지 삭제(CHAT-01, S15P11A704-681) 공용.
  *
- * **성공해도 화면을 직접 갱신하지 않는다.** 서버가 커밋 후 채팅 토픽으로 `NOTICE_PINNED`/`NOTICE_UNPINNED`를
- * 되쏘고 handlers.handleNotice가 스토어를 갱신한다 — 응답으로도 덮으면 같은 상태를 두 경로가 쓴다.
- * 그래서 **실패만 화면에 남긴다.** 조용히 무시하면 판매자는 눌렀는데 공지가 안 바뀐 이유를 알 수 없고,
- * 지금은 BE의 messageId 검증 결함(shared/api/chat.ts 머리말)으로 실서버에서 400이 나는 상태라 더 그렇다.
+ * **셋 다 성공해도 화면을 직접 갱신하지 않는다.** 서버가 커밋 후 채팅 토픽으로 `NOTICE_PINNED`/
+ * `NOTICE_UNPINNED`/`CHAT_DELETED`를 되쏘고 handlers가 스토어를 갱신한다 — 응답으로도 덮으면 같은 상태를
+ * 두 경로가 쓴다. 삭제는 낙관적으로 지우면 403·404로 실패했을 때 되살릴 방법도 없다.
+ * 그래서 **실패만 화면에 남긴다.** 조용히 무시하면 눌렀는데 아무 일도 안 일어난 이유를 알 수 없다.
+ *
+ * 스트립이 하나인 이유: 한 번에 한 액션만 나갈 수 있어(actionBusy) 두 문구가 겹칠 일이 없다.
+ * ⚠️ 이름이 `pinError`였는데 삭제 실패까지 담게 되어 바꿨다 — 이름이 담는 것을 좁게 말하면
+ * 다음 사람이 "삭제 실패는 어디 있지"를 코드에서 찾게 된다.
  */
-const pinError = ref<string | null>(null)
+const actionError = ref<string | null>(null)
 
 /**
  * 호출 중 잠금 (리뷰 반영). 성공해도 화면은 소켓 에코를 기다리므로 누른 직후 **아무 일도 일어나지 않은 것처럼
@@ -455,47 +466,74 @@ const pinError = ref<string | null>(null)
  * 요청별로 쪼개지 않는다 — 한 번에 하나만 누를 수 있으면 충분하고, 행마다 상태를 들면 목록이 흐르는 동안
  * 그 상태를 어느 키에 매달지부터 문제가 된다.
  */
-const pinBusy = ref(false)
+const actionBusy = ref(false)
 
 // NOTICE_* 에코가 오면(= pinnedNotice 변화) 실패 스트립을 지운다 — 다시 눌러 성공한 뒤에도 옛 실패 문구가
 // 남아 있으면 화면이 스스로 모순된다. 별도 닫기 버튼은 두지 않는다(성공이 곧 해소다).
+// **삭제에는 대응하는 감시가 없다**(681): 삭제 성공의 에코는 `live.chat`에서 행이 빠지는 것인데, 그 배열은
+// 남의 메시지가 들어올 때마다 바뀌어서 감시하면 **다음 채팅 한 줄에 스트립이 지워진다** — 사유를 읽기 전에
+// 사라지는 쪽이 더 나쁘다. 재시도할 때 아래 액션들이 진입 즉시 비우므로 「고친 뒤에도 옛 문구가 남는」
+// 경로는 그걸로 이미 닫힌다.
 watch(pinned, () => {
-  pinError.value = null
+  actionError.value = null
 })
 
 async function pin(m: ChatMessage) {
-  pinError.value = null
-  pinBusy.value = true
+  actionError.value = null
+  actionBusy.value = true
   try {
     await pinNotice(props.roomId, m.id)
   } catch (caught) {
-    pinError.value = `공지로 고정하지 못했어요 — ${toApiError(caught).message}`
+    actionError.value = `공지로 고정하지 못했어요 — ${toApiError(caught).message}`
   } finally {
-    pinBusy.value = false
+    actionBusy.value = false
   }
 }
 
 async function unpin() {
-  pinError.value = null
-  pinBusy.value = true
+  actionError.value = null
+  actionBusy.value = true
   try {
     await unpinNotice(props.roomId)
   } catch (caught) {
-    pinError.value = `공지를 해제하지 못했어요 — ${toApiError(caught).message}`
+    actionError.value = `공지를 해제하지 못했어요 — ${toApiError(caught).message}`
   } finally {
-    pinBusy.value = false
+    actionBusy.value = false
   }
 }
 
 /**
- * 고정 버튼의 접근 이름 — 「고정」만으로는 어느 행인지 특정할 수 없어 발신자와 본문을 함께 읽는다.
+ * CHAT-01 메시지 삭제 (S15P11A704-681) — 판매자·운영자(`canDelete`).
+ *
+ * **확인 단계를 두지 않는다.** 2단계 확인은 방 삭제처럼 되돌릴 수 없고 범위가 큰 조작의 선례이고,
+ * 채팅 한 줄은 라이브 중에 즉시 치워야 하는 쪽이다 — 확인 모달이 방송을 덮는 비용이 오조작 비용보다 크다.
+ * 실수로 눌렀을 때의 안전망은 서버 감사 로그(삭제 시각·회원·사유)이지 이 화면이 아니다.
+ */
+async function removeMessage(m: ChatMessage) {
+  actionError.value = null
+  actionBusy.value = true
+  try {
+    await deleteChatMessage(props.roomId, m.id)
+  } catch (caught) {
+    actionError.value = `메시지를 삭제하지 못했어요 — ${toApiError(caught).message}`
+  } finally {
+    actionBusy.value = false
+  }
+}
+
+/**
+ * 행 액션 버튼의 접근 이름 — 「고정」·「삭제」만으로는 어느 행인지 특정할 수 없어 발신자와 본문을 함께 읽는다.
  * 본문은 CHAT-01 상한이 250자라 그대로 실으면 라벨이 문단이 된다 — 행을 고르는 데 필요한 만큼만 자른다.
  * 탈퇴 회원 표기는 행 렌더와 같은 문자열을 쓴다(리뷰) — 화면과 낭독이 다른 이름을 부르면 안 된다.
  */
-const PIN_LABEL_MAX = 40
-function pinLabel(m: ChatMessage): string {
-  const body = m.text.length > PIN_LABEL_MAX ? `${m.text.slice(0, PIN_LABEL_MAX)}…` : m.text
-  return `${m.nickname ?? '(탈퇴한 사용자)'}의 메시지를 공지로 고정: ${body}`
+/** 고정·삭제 버튼 공용 클래스 — 노출 이디엄(hover/focus 조건)이 갈리지 않게 한 곳에 둔다. 근거는 템플릿 주석. */
+const ROW_ACTION_CLASS =
+  'text-faint hover:text-dim ml-1.5 text-[11px] font-medium underline underline-offset-2 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus:pointer-events-auto focus:opacity-100 disabled:no-underline motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0'
+
+const ROW_LABEL_MAX = 40
+function rowActionLabel(m: ChatMessage, action: string): string {
+  const body = m.text.length > ROW_LABEL_MAX ? `${m.text.slice(0, ROW_LABEL_MAX)}…` : m.text
+  return `${m.nickname ?? '(탈퇴한 사용자)'}의 메시지를 ${action}: ${body}`
 }
 
 function send() {
@@ -685,22 +723,22 @@ function demoDuplicateMessage() {
         type="button"
         class="text-terra-tint-text flex-none rounded px-1 text-[11px] font-medium underline underline-offset-2 hover:no-underline disabled:no-underline disabled:opacity-60"
         aria-label="고정 공지 해제"
-        :disabled="pinBusy"
+        :disabled="actionBusy"
         @click="unpin"
       >
-        {{ pinBusy ? '해제 중…' : '해제' }}
+        {{ actionBusy ? '해제 중…' : '해제' }}
       </button>
     </div>
 
-    <!-- 고정 공지 조작 실패 (S15P11A704-559) — 조용한 무시 금지. 성공은 소켓 에코가 배너로 보여주므로
-         여기 남는 것은 실패뿐이다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
+    <!-- 행 액션 실패 (고정 S15P11A704-559 · 삭제 S15P11A704-681) — 조용한 무시 금지. 성공은 소켓 에코가
+         배너·행 제거로 보여주므로 여기 남는 것은 실패뿐이다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
          role="alert"은 삽입 시 낭독이 규격에 포함돼 v-if로 나타나도 통지가 유실되지 않는다(422 주석 참조). -->
     <p
-      v-if="pinError"
+      v-if="actionError"
       class="border-line bg-line/40 text-dim flex-none border-b px-4 py-2 text-[12px] leading-relaxed"
       role="alert"
     >
-      {{ pinError }}
+      {{ actionError }}
     </p>
 
     <!-- 메시지 목록 -->
@@ -829,32 +867,45 @@ function demoDuplicateMessage() {
           <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
             >전송 중…</span
           >
-          <!-- CHAT-02 고정 (S15P11A704-559) — 판매자만. 와이어프레임에 이 액션의 UI 근거가 없어
-               같은 행에 이미 있는 텍스트 버튼(재시도·닫기)과 같은 톤으로 둔다. 레드는 기능색이라 안 쓴다(규칙 1).
+          <!-- CHAT-02 고정 (S15P11A704-559, 판매자) · CHAT-01 삭제 (S15P11A704-681, 판매자·운영자) —
+               와이어프레임에 이 액션들의 UI 근거가 없어 같은 행에 이미 있는 텍스트 버튼(재시도·닫기)과 같은
+               톤으로 둔다. 레드는 기능색이라 안 쓴다(규칙 1).
                **상시 노출하지 않는다** — 라이브 채팅은 행이 계속 흐르는데 매 행에 버튼이 붙으면 읽기가 방해된다.
                opacity만 바꾸므로 행 높이가 흔들리지 않는다(스크롤 보정 392·379의 측정과 무관).
 
                ⚠️ **숨김 자체를 `(hover: hover)`로 가둔다** — LiveStage.vue의 시청 컨트롤과 같은 해법이다.
                Tailwind v4는 `group-hover`를 `@media (hover:hover)`로 감싸 내보내므로, 조건 없는 `opacity-0`은
                터치 기기에서 **영구 투명인데 클릭은 살아 있는** 유령 버튼이 된다 — 판매자가 모르는 사이 공지가
-               바뀐다. hover를 못 만드는 환경에서는 처음부터 상시 노출이고, 그게 의도다.
+               바뀌거나 남의 메시지가 지워진다. hover를 못 만드는 환경에서는 처음부터 상시 노출이고, 그게 의도다.
                `pointer-events-none`을 함께 걸어 hover 환경에서도 투명한 동안엔 눌리지 않게 한다.
                focus 쪽은 미디어 조건 없이 둔다 — 키보드는 hover를 못 만드는 유일한 비-터치 경로다.
                hover 소스는 행의 `group/row`다(이름 있는 그룹 규약, LiveLayout.vue:52-57) — 이름 없는 `group`을
                쓰면 행 안에 다른 `group`이 생기는 순간 조용히 그쪽에 붙는다.
+               클래스가 길어 script의 ROW_ACTION_CLASS 한 곳에 두고 둘이 나눠 쓴다 — 복붙하면 한쪽만 고치는
+               순간 노출 규칙이 갈린다.
                서버 확정 ULID(m.id)를 보내야 하므로 아직 id가 임시(`opt-`)인 행은 제외한다 — 판별은 id
-               프리픽스로 한다(isMyOptimistic·loadOlderChat 커서와 같은 이디엄). pending·failed 플래그로
-               가리면 목 모드처럼 플래그 없이 낙관 행만 남는 경로에서 버튼이 새고, 누르면 임시 id가 그대로
-               서버로 나간다(!296 리뷰). -->
+               프리픽스를 보는 기존 `isMyOptimistic`을 그대로 쓴다(loadOlderChat 커서와 같은 이디엄).
+               pending·failed 플래그로 가리면 목 모드처럼 플래그 없이 낙관 행만 남는 경로에서 버튼이 새고,
+               누르면 임시 id가 그대로 서버로 나간다(!296 리뷰). -->
           <button
-            v-if="canPin && !m.id.startsWith('opt-')"
+            v-if="canPin && !isMyOptimistic(m)"
             type="button"
-            class="text-faint hover:text-dim ml-1.5 text-[11px] font-medium underline underline-offset-2 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus:pointer-events-auto focus:opacity-100 disabled:no-underline motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
-            :aria-label="pinLabel(m)"
-            :disabled="pinBusy"
+            :class="ROW_ACTION_CLASS"
+            :aria-label="rowActionLabel(m, '공지로 고정')"
+            :disabled="actionBusy"
             @click="pin(m)"
           >
-            {{ pinBusy ? '고정 중…' : '고정' }}
+            {{ actionBusy ? '고정 중…' : '고정' }}
+          </button>
+          <button
+            v-if="canDelete && !isMyOptimistic(m)"
+            type="button"
+            :class="ROW_ACTION_CLASS"
+            :aria-label="rowActionLabel(m, '삭제')"
+            :disabled="actionBusy"
+            @click="removeMessage(m)"
+          >
+            {{ actionBusy ? '삭제 중…' : '삭제' }}
           </button>
         </div>
       </div>

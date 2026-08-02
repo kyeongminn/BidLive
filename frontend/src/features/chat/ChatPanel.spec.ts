@@ -40,13 +40,16 @@ vi.mock('@/shared/api/mock', async () => {
 // CHAT-02 고정 공지 API(559)는 실 호출이다 — 스펙에선 모듈째 갈아 끼운다.
 // vi.hoisted로 만들어 각 테스트가 직접 reset·해석을 지정한다(전역 afterEach의 restoreAllMocks는
 // spyOn만 되돌리므로 여기 vi.fn에는 기대지 않는다).
-const { pinNoticeMock, unpinNoticeMock } = vi.hoisted(() => ({
+// CHAT-01 메시지 삭제(681)도 같은 모듈이라 함께 갈아 끼운다.
+const { pinNoticeMock, unpinNoticeMock, deleteChatMessageMock } = vi.hoisted(() => ({
   pinNoticeMock: vi.fn(),
   unpinNoticeMock: vi.fn(),
+  deleteChatMessageMock: vi.fn(),
 }))
 vi.mock('@/shared/api/chat', () => ({
   pinNotice: pinNoticeMock,
   unpinNotice: unpinNoticeMock,
+  deleteChatMessage: deleteChatMessageMock,
 }))
 
 function member(): MemberProfile {
@@ -1234,6 +1237,86 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('공지를 해제하지 못했어요')
+  })
+})
+
+// CHAT-01 메시지 삭제 (S15P11A704-681).
+// 노출 분기가 고정(canPin)과 **다른 값**이라는 것이 이 describe의 핵심이다 — 삭제는 운영자도 되는데
+// 한 값으로 합치면 운영자에게 고정 버튼까지 보이고, 그건 서버가 NOT_AUCTION_HOST로 되돌린다.
+describe('ChatPanel — 메시지 삭제 액션 (S15P11A704-681)', () => {
+  const confirmed = (key: string): ChatMessage => ({
+    ...msg(key),
+    id: `01J8W3P2N9KQ4${key}`,
+    clientMessageId: null,
+  })
+
+  const deleteButtons = (wrapper: VueWrapper) =>
+    wrapper.findAll('button').filter((b) => b.text() === '삭제')
+
+  const mounted = async (
+    props: Record<string, unknown>,
+    chat: ChatMessage[] = [confirmed('T')],
+  ) => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = chat
+    const wrapper = mount(ChatPanel, { props: { roomId: 7, ...props } })
+    await flushPromises()
+    return { live, wrapper }
+  }
+
+  beforeEach(() => {
+    deleteChatMessageMock.mockReset()
+    deleteChatMessageMock.mockResolvedValue(undefined)
+  })
+
+  it('권한이 있으면 확정된 메시지 행에 삭제 액션이 붙는다', async () => {
+    const { wrapper } = await mounted({ canDelete: true })
+    expect(deleteButtons(wrapper)).toHaveLength(1)
+  })
+
+  // 고정과 같은 이유다(!296) — 임시 id(`opt-`)를 서버로 보내면 400 INVALID_MESSAGE_ID다.
+  it('아직 서버 id가 없는 행은 제외한다', async () => {
+    const { wrapper } = await mounted({ canDelete: true }, [msg('o'), confirmed('T')])
+    expect(deleteButtons(wrapper)).toHaveLength(1)
+  })
+
+  it('삭제를 누르면 그 행의 ULID로 API를 부른다 — 확인 단계 없이 즉시, 화면은 CHAT_DELETED 에코가 지운다', async () => {
+    const { live, wrapper } = await mounted({ canDelete: true })
+
+    await deleteButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(deleteChatMessageMock).toHaveBeenCalledWith(7, '01J8W3P2N9KQ4T')
+    expect(live.chat).toHaveLength(1) // 낙관적으로 지우지 않는다 — 403·404면 되살릴 방법이 없다
+  })
+
+  it('어느 메시지를 지우는지 aria-label로 알린다', async () => {
+    const { wrapper } = await mounted({ canDelete: true })
+    expect(deleteButtons(wrapper)[0].attributes('aria-label')).toBe('나의 메시지를 삭제: T')
+  })
+
+  it('권한이 없으면 삭제 액션이 없다 — 대기방 등 기본값(false) 화면도 무변경이다', async () => {
+    const { wrapper } = await mounted({})
+    expect(deleteButtons(wrapper)).toHaveLength(0)
+  })
+
+  // canPin·canDelete가 한 값으로 합쳐지면 조용히 깨지는 자리 — 운영자(삭제만)를 그대로 재현한다.
+  it('삭제 권한만 있으면 고정 버튼은 안 보인다 — 고정은 판매자 전용이다', async () => {
+    const { wrapper } = await mounted({ canDelete: true })
+    expect(wrapper.findAll('button').filter((b) => b.text() === '고정')).toHaveLength(0)
+  })
+
+  it('삭제가 실패하면 사유를 화면에 남긴다 — 고정 실패와 같은 스트립을 쓴다', async () => {
+    deleteChatMessageMock.mockRejectedValue(new Error('권한이 없습니다'))
+    const { wrapper } = await mounted({ canDelete: true })
+
+    await deleteButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('메시지를 삭제하지 못했어요')
+    expect(alert.text()).toContain('권한이 없습니다')
   })
 })
 

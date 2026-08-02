@@ -9,6 +9,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLiveStore } from '@/stores/live'
+import { useAuthStore } from '@/stores/auth'
 import { useWalletStore } from '@/stores/wallet'
 import { useRoomStore } from '@/stores/room'
 import { usePredictionStore } from '@/stores/prediction'
@@ -31,6 +32,8 @@ import LiveLayout from './LiveLayout.vue'
 const route = useRoute()
 const router = useRouter()
 const live = useLiveStore()
+// 채팅 삭제 노출 판정에 role이 필요하다(S15P11A704-681) — 로그인 여부·회원 정보의 단일 소스는 auth 스토어다.
+const auth = useAuthStore()
 const wallet = useWalletStore()
 const room = useRoomStore()
 const prediction = usePredictionStore()
@@ -366,11 +369,16 @@ function onBack() {
          라이브라 질문 강조(highlightQuestions) 켬. 공지(pinnedNotice)·검열(BLOCKED/FLAGGED)·뮤트는 ChatPanel이 처리. -->
     <template #chat>
       <!-- CHAT-02 고정 공지 액션은 판매자만(S15P11A704-559). 상세를 아직 못 받았으면 false다 —
-           신고 버튼(canReport)과 같은 이유로, isSeller를 모르는 채로 켜면 서버가 403으로 되돌린다. -->
+           신고 버튼(canReport)과 같은 이유로, isSeller를 모르는 채로 켜면 서버가 403으로 되돌린다.
+           CHAT-01 삭제는 운영자도 된다(S15P11A704-681) — 서버가 판매자·ADMIN 둘 다 받고 역할은 서버가
+           판정한다. 운영자용 화면을 따로 만들지 않고 여기서 판정식만 넓힌다: 운영자도 방을 지켜보는
+           자리가 라이브 화면이라, 지울 메시지를 보고 있는 곳이 곧 여기다.
+           고정은 넓히지 않는다 — 그쪽은 판매자 전용이라 서버가 NOT_AUCTION_HOST로 되돌린다. -->
       <ChatPanel
         :room-id="auctionId"
         highlight-questions
         :can-pin="currentRoom?.isSeller ?? false"
+        :can-delete="(currentRoom?.isSeller ?? false) || auth.user?.role === 'ADMIN'"
       />
     </template>
   </LiveLayout>
