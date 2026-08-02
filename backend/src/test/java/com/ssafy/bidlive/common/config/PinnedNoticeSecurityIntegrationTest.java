@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ssafy.bidlive.chat.application.PinnedNoticeCommandService;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import com.ssafy.bidlive.chat.domain.PinnedNotice;
 import com.ssafy.bidlive.common.security.JwtTokenProvider;
 import com.ssafy.bidlive.member.domain.Member;
@@ -29,6 +30,8 @@ class PinnedNoticeSecurityIntegrationTest {
 
 	private static final String PATH = "/api/v1/auctions/42/chat/pin";
 	private static final long MEMBER_ID = 25L;
+	private static final String MESSAGE_ID =
+		"01J8W3P2N9KQ4T123456789ABC";
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -41,16 +44,23 @@ class PinnedNoticeSecurityIntegrationTest {
 
 	@Test
 	void allowsAuthenticatedPinWithoutCsrfToken() throws Exception {
-		when(commandService.pin(42L, MEMBER_ID, 101L))
-			.thenReturn(new PinnedNotice("101", "배송비 포함입니다."));
+		when(commandService.pin(
+			42L,
+			MEMBER_ID,
+			new ChatMessageId(MESSAGE_ID)
+		)).thenReturn(new PinnedNotice(MESSAGE_ID, "배송비 포함입니다."));
 
 		mockMvc.perform(post(PATH)
 			.header(HttpHeaders.AUTHORIZATION, bearerAccessToken())
 			.contentType(MediaType.APPLICATION_JSON)
-			.content("{\"messageId\":\"101\"}"))
+			.content("{\"messageId\":\"" + MESSAGE_ID + "\"}"))
 			.andExpect(status().isOk());
 
-		verify(commandService).pin(42L, MEMBER_ID, 101L);
+		verify(commandService).pin(
+			42L,
+			MEMBER_ID,
+			new ChatMessageId(MESSAGE_ID)
+		);
 	}
 
 	@Test
@@ -66,7 +76,7 @@ class PinnedNoticeSecurityIntegrationTest {
 	void rejectsUnauthenticatedPinAsUnauthorizedBeforeController() throws Exception {
 		mockMvc.perform(post(PATH)
 			.contentType(MediaType.APPLICATION_JSON)
-			.content("{\"messageId\":\"101\"}"))
+			.content("{\"messageId\":\"" + MESSAGE_ID + "\"}"))
 			.andExpect(status().isUnauthorized());
 
 		verifyNoInteractions(commandService);

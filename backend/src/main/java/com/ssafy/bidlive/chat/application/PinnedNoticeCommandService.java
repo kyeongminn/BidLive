@@ -9,6 +9,7 @@ import static com.ssafy.bidlive.chat.domain.PinnedNoticeErrorCode.UNAUTHORIZED;
 
 import com.ssafy.bidlive.auction.application.AuctionOwnershipReader;
 import com.ssafy.bidlive.auction.application.AuctionRoomDetailPersistence;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import com.ssafy.bidlive.chat.domain.NoticePinnedEvent;
 import com.ssafy.bidlive.chat.domain.NoticeUnpinnedEvent;
 import com.ssafy.bidlive.chat.domain.PinnedNotice;
@@ -38,9 +39,13 @@ public class PinnedNoticeCommandService {
 	}
 
 	@Transactional
-	public PinnedNotice pin(long auctionId, Long memberId, long messageId) {
+	public PinnedNotice pin(
+		long auctionId,
+		Long memberId,
+		ChatMessageId messageId
+	) {
 		validateAuctionId(auctionId);
-		if (messageId <= 0) {
+		if (messageId == null) {
 			throw new PinnedNoticeException(INVALID_MESSAGE_ID);
 		}
 		long authenticatedMemberId = requireMemberId(memberId);

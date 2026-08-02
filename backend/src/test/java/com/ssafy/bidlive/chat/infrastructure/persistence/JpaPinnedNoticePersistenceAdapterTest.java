@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import java.util.Collections;
 import java.util.List;
 
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,10 @@ import org.junit.jupiter.api.Test;
 
 /** 고정 공지 native persistence가 조회 결과와 변경 건수를 올바르게 변환하는지 검증합니다. */
 class JpaPinnedNoticePersistenceAdapterTest {
+
+	private static final ChatMessageId MESSAGE_ID = new ChatMessageId(
+		"01J8W3P2N9KQ4T123456789ABC"
+	);
 
 	private EntityManager entityManager;
 	private Query query;
@@ -34,12 +39,12 @@ class JpaPinnedNoticePersistenceAdapterTest {
 	@Test
 	void mapsPinnedMessageProjection() {
 		when(query.getResultList()).thenReturn(Collections.singletonList(
-			new Object[]{101L, "배송비 포함입니다."}
+			new Object[]{MESSAGE_ID.value(), "배송비 포함입니다."}
 		));
 
 		assertThat(adapter.findPinned(42L))
 			.hasValueSatisfying(notice -> {
-				assertThat(notice.messageId()).isEqualTo("101");
+				assertThat(notice.messageId()).isEqualTo(MESSAGE_ID.value());
 				assertThat(notice.content()).isEqualTo("배송비 포함입니다.");
 			});
 	}
@@ -55,8 +60,10 @@ class JpaPinnedNoticePersistenceAdapterTest {
 	void replacesPinnedMessageOnlyWhenTargetUpdateSucceeds() {
 		when(query.executeUpdate()).thenReturn(1, 1);
 
-		assertThat(adapter.replacePinned(42L, 101L)).isTrue();
+		assertThat(adapter.replacePinned(42L, MESSAGE_ID)).isTrue();
 		verify(query, org.mockito.Mockito.times(2)).executeUpdate();
+		verify(query, org.mockito.Mockito.times(2))
+			.setParameter("messageId", MESSAGE_ID.value());
 	}
 
 	@Test

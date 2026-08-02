@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.ssafy.bidlive.chat.application.PinnedNoticeCommandService;
 import com.ssafy.bidlive.chat.application.PinnedNoticeException;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import com.ssafy.bidlive.chat.domain.PinnedNotice;
 import com.ssafy.bidlive.chat.domain.PinnedNoticeErrorCode;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +22,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** CHAT-02 REST 응답·인증·오류 상태 매핑을 검증합니다. */
 class PinnedNoticeControllerTest {
+
+	private static final String MESSAGE_ID =
+		"01J8W3P2N9KQ4T123456789ABC";
 
 	private PinnedNoticeCommandService commandService;
 	private MockMvc mockMvc;
@@ -43,16 +47,18 @@ class PinnedNoticeControllerTest {
 
 	@Test
 	void pinsNoticeAndReturnsMessageAsString() throws Exception {
-		when(commandService.pin(42L, 7L, 101L))
-			.thenReturn(new PinnedNotice("101", "배송비 포함입니다."));
+		when(commandService.pin(42L, 7L, new ChatMessageId(MESSAGE_ID)))
+			.thenReturn(new PinnedNotice(MESSAGE_ID, "배송비 포함입니다."));
 
 		mockMvc.perform(post("/api/v1/auctions/42/chat/pin")
 				.principal(authentication)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"messageId\":\"101\"}"))
+				.content("{\"messageId\":\"" + MESSAGE_ID + "\"}"))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.messageId").value("101"))
+			.andExpect(jsonPath("$.messageId").value(MESSAGE_ID))
 			.andExpect(jsonPath("$.content").value("배송비 포함입니다."));
+
+		verify(commandService).pin(42L, 7L, new ChatMessageId(MESSAGE_ID));
 	}
 
 	@Test
@@ -68,7 +74,7 @@ class PinnedNoticeControllerTest {
 	void rejectsMissingAuthentication() throws Exception {
 		mockMvc.perform(post("/api/v1/auctions/42/chat/pin")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"messageId\":\"101\"}"))
+				.content("{\"messageId\":\"" + MESSAGE_ID + "\"}"))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 	}
@@ -78,14 +84,14 @@ class PinnedNoticeControllerTest {
 		mockMvc.perform(post("/api/v1/auctions/not-number/chat/pin")
 				.principal(authentication)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"messageId\":\"101\"}"))
+				.content("{\"messageId\":\"" + MESSAGE_ID + "\"}"))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("INVALID_AUCTION_ID"));
 
 		mockMvc.perform(post("/api/v1/auctions/42/chat/pin")
 				.principal(authentication)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"messageId\":\"not-number\"}"))
+				.content("{\"messageId\":\"not-ulid\"}"))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.code").value("INVALID_MESSAGE_ID"));
 	}
