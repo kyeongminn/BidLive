@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { pinNotice, unpinNotice } from './chat'
+import { deleteChatMessage, pinNotice, unpinNotice } from './chat'
 import { http } from './http'
 
 // CHAT-02 고정 공지 경로·본문을 잠근다 (S15P11A704-559).
@@ -43,5 +43,22 @@ describe('unpinNotice', () => {
     expect(del).toHaveBeenCalledOnce()
     expect(del.mock.calls[0][0]).toBe('/auctions/7/chat/pin')
     expect(del.mock.calls[0][1]).toBeUndefined()
+  })
+})
+
+// CHAT-01 메시지 삭제 (S15P11A704-681) — 경로가 고정 공지(`chat/pin`)와 한 글자 차이인 `chats`(복수)다.
+// 오타면 404가 나는데 화면엔 「삭제하지 못했어요」만 남아 권한 문제(403)와 구분되지 않는다.
+describe('deleteChatMessage', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('메시지 경로로 DELETE하고 messageId를 ULID 문자열 그대로 싣는다 — 판매자·운영자 공용 단일 엔드포인트', async () => {
+    const del = vi.spyOn(http, 'delete').mockResolvedValue({ data: undefined })
+
+    await deleteChatMessage(7, ULID)
+
+    expect(del).toHaveBeenCalledOnce()
+    expect(del.mock.calls[0][0]).toBe(`/auctions/7/chats/${ULID}`)
   })
 })

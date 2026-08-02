@@ -24,6 +24,7 @@ import type {
   AuctionNoSaleEvent,
   AuctionCanceledEvent,
   ChatMessageData,
+  ChatDeletedData,
   NoticeData,
   ViewerCountData,
   ModerationWarningData,
@@ -187,9 +188,25 @@ function handleChatMessage(store: LiveStore, data: ChatMessageData): void {
   // 상한 적용은 capChat — 낙관 행(pending/failed)은 밀려나지 않게 예외 처리한다(S15P11A704-399).
   store.chat = capChat([...store.chat, toChatMessage(data)])
 }
-// 검열은 서버가 발신 시점에 끝내 content를 이미 가린 채 브로드캐스트한다(CHAT-03, 최종 명세 S15P11A704-413).
-// 구 설계의 "나중 AI 판정을 메시지별로 갱신"(303) 문제는 폐기 — 발신 후 상태가 바뀌지 않으므로 messageId 기반
-// 제자리 교체가 필요 없다. 개인 대상 경고·뮤트만 별도 채널(/user/queue/moderation, dispatchModeration)로 온다.
+// 검열 마스킹은 서버가 발신 시점에 끝내 content를 이미 가린 채 브로드캐스트한다(CHAT-03, 최종 명세 S15P11A704-413).
+// 구 설계의 per-message moderationStatus 갱신(303)은 폐기라 **content를 제자리 교체할 일은 없다.**
+// ⚠️ 다만 "발신 후 상태가 영영 그대로"는 아니다 — 판매자·운영자 삭제와 AI 사후 차단이 아래 CHAT_DELETED로
+// 오고, 그건 제자리 교체가 아니라 행 제거다. 개인 대상 경고·뮤트만 별도 채널(/user/queue/moderation)로 온다.
+
+/**
+ * CHAT_DELETED — 떠 있는 행을 지운다 (CHAT-01).
+ *
+ * 명세가 「같은 messageId를 화면·로컬 버퍼에서 제거」로 확정했다 — 「삭제된 메시지입니다」 자리표시를 남기지
+ * 않는다. 없는 id가 와도 filter가 그대로 통과시켜 무해하다: 상한(capChat)에 밀려났거나 애초에 못 받은
+ * 메시지의 삭제 이벤트가 정상적으로 도착할 수 있다.
+ *
+ * 이력·스냅샷·질문 큐는 서버가 `is_deleted`로 걸러 주므로 여기서 손댈 것이 없다 — FE가 지우는 것은
+ * **지금 떠 있는 행**뿐이다. 고정 공지였으면 NOTICE_UNPINNED가, 대기 질문이었으면
+ * QUESTION_REMOVED(DELETED)가 같이 오고 그건 기존 핸들러가 받는다.
+ */
+function handleChatDeleted(store: LiveStore, data: ChatDeletedData): void {
+  store.chat = store.chat.filter((m) => m.id !== data.messageId)
+}
 
 /** NOTICE_* — 고정 공지 등록·교체·해제 (CHAT-02). content가 비면 해제로 본다 */
 function handleNotice(store: LiveStore, data: NoticeData): void {
@@ -198,10 +215,13 @@ function handleNotice(store: LiveStore, data: NoticeData): void {
   store.pinnedNotice = data.content ? { messageId: data.messageId, content: data.content } : null
 }
 
-/** 채팅 토픽 라우팅 — CHAT_MESSAGE 또는 NOTICE_* 프리픽스 */
+/** 채팅 토픽 라우팅 — CHAT_MESSAGE · CHAT_DELETED 또는 NOTICE_* 프리픽스 */
 export function dispatchChatTopic(store: LiveStore, event: RawEvent): void {
   if (event.type === 'CHAT_MESSAGE') {
     return handleChatMessage(store, event.data as ChatMessageData)
+  }
+  if (event.type === 'CHAT_DELETED') {
+    return handleChatDeleted(store, event.data as ChatDeletedData)
   }
   if (event.type.startsWith('NOTICE_')) {
     return handleNotice(store, event.data as NoticeData)
