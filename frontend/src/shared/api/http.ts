@@ -23,11 +23,8 @@ import { API_ERROR_CODE, ApiError, toApiError } from '@/shared/api/errors'
  * 이 레이어의 모든 경로 상수는 **이 베이스에 상대적**이다.
  * 예: `REFRESH_PATH = '/auth/refresh'` → 최종 `POST /api/v1/auth/refresh` (명세와 일치)
  *
- * ⚠️ `??`가 아니라 `||`다 (S15P11A704-671). 빌드 env에 키는 있고 **값이 빈 문자열**이면
- * `??`는 그대로 통과시키고, Vite가 `import.meta.env.VITE_API_BASE_URL`을 `""`로 상수 접기 때문에
- * `"" ?? '/api/v1'`이 통째로 `""`로 접혀 **폴백이 번들에서 사라진다.**
- * 그러면 axios가 접두사 없이 `GET /auction-rooms`를 때리고, nginx SPA 폴백이 index.html을
- * 200 text/html로 돌려줘서 방 목록이 백지가 됐다 — 실제 배포 사고다.
+ * ⚠️ `??`가 아니라 `||`다 — `??`는 빈 문자열을 nullish로 보지 않아 폴백이 안 걸린다
+ * (`'' ?? '/api/v1'` === `''`). 빈 값 env로 배포해 사고가 났다 (S15P11A704-671).
  */
 export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
@@ -102,18 +99,19 @@ http.interceptors.request.use((config) => {
 //
 // 둘을 한 인터셉터에 둔 이유: 성공 핸들러에서 던진 오류는 **같은 쌍의 실패 핸들러로 가지 않아서**
 // (axios는 [성공, 실패]를 쌍으로 체인한다) 401 재시도 로직과 섞이지 않는다.
-// 인터셉터를 하나 더 붙이면 등록 순서에 따라 HTML 오류가 401 핸들러를 통과하게 된다.
 http.interceptors.response.use(
   (response) => {
     // nginx SPA 폴백이 API 자리에서 index.html을 200으로 돌려준 것 (S15P11A704-671).
-    // 베이스 URL이 비었거나 없는 경로를 때렸다는 뜻이고, 실서버에서 그 둘의 유일한 증상이다.
-    // 200을 그대로 통과시키면 화면은 「로딩 성공」인 채로 HTML 문자열을 데이터로 받아 백지가 된다.
     // `text/html`만 정확히 본다 — 이미지·파일 등 다른 비JSON 응답은 건드리지 않는다.
     if (String(response.headers?.['content-type'] ?? '').includes('text/html')) {
+      console.error(
+        '[api] API 자리에서 text/html 200이 왔다 (SPA 폴백)',
+        response.config?.baseURL ?? null,
+        response.config?.url ?? null,
+      )
       throw new ApiError('서버 응답이 올바르지 않아요. 잠시 후 다시 시도해 주세요', {
         status: response.status,
         code: API_ERROR_CODE.SPA_FALLBACK_HTML,
-        details: { url: response.config?.url ?? null, baseURL: response.config?.baseURL ?? null },
       })
     }
     return response

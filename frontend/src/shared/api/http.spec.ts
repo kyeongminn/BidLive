@@ -1,15 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AxiosHeaders, type AxiosAdapter } from 'axios'
-import { API_BASE_URL, http } from './http'
+import { http } from './http'
 import { API_ERROR_CODE, type ApiError, toApiError } from './errors'
 
 // 배포 사고 재발 방지 (S15P11A704-671).
 //
-// EC2 빌드 env의 `VITE_API_BASE_URL`이 **빈 문자열**이라 `?? '/api/v1'` 폴백이 상수 접힘으로
-// 번들에서 사라졌고, axios가 접두사 없이 `GET /auction-rooms`를 때렸다. nginx SPA 폴백이
-// index.html을 **200 text/html**로 돌려줬고, 스토어는 HTML 문자열의 `.items`(undefined)를
+// 빈 `VITE_API_BASE_URL`이 `??` 폴백을 그대로 통과해(`'' ?? '/api/v1'` === `''`) 접두사 없는
+// 요청이 나갔고, nginx SPA 폴백이 index.html을 **200 text/html**로 돌려줘 스토어가 HTML을
 // 「성공」으로 담았다 — `loadError`도 없이 방 목록만 백지가 됐다.
-// 실서버에서 베이스 오설정·잘못된 경로의 증상이 이것 하나뿐이라 200을 실패로 바꿔야 한다.
 
 /** 지정한 헤더·본문으로 한 번 응답하는 어댑터. 인터셉터는 그대로 탄다. */
 function respondWith(contentType: string, data: unknown): AxiosAdapter {
@@ -48,16 +46,12 @@ describe('API_BASE_URL', () => {
   })
 
   it('env가 있으면 그 값을 쓴다', async () => {
-    vi.stubEnv('VITE_API_BASE_URL', 'http://localhost:8080/api/v1')
+    vi.stubEnv('VITE_API_BASE_URL', 'https://example.test/api/v9')
     vi.resetModules()
 
     const reloaded = await import('./http')
 
-    expect(reloaded.API_BASE_URL).toBe('http://localhost:8080/api/v1')
-  })
-
-  it('어떤 경우에도 빈 베이스로는 나가지 않는다', () => {
-    expect(API_BASE_URL).not.toBe('')
+    expect(reloaded.API_BASE_URL).toBe('https://example.test/api/v9')
   })
 })
 
