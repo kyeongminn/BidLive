@@ -229,14 +229,18 @@ export interface QuestionAddedData {
 export type QuestionAddedEvent = SocketEvent<'QUESTION_ADDED', QuestionAddedData>
 
 /**
- * QUESTION_REMOVED — 답변 완료(RESOLVED)·검열(FILTERED)로 큐에서 빠진다.
+ * QUESTION_REMOVED — 답변 완료(RESOLVED)·검열(FILTERED)·메시지 삭제(DELETED)로 큐에서 빠진다.
  * 같은 명세 화면(`chat/chat-06-ws-topic-...-questions` :42)의 예시가 필드 소스다:
  * `{ "questionId": "01J8...", "reason": "RESOLVED" }` — questionId는 ADDED와 같은 ULID 문자열 공간.
- * ⚠️ 아직 BE 발행자가 없다(명세와 REST DELETE만 있고 publisher 미구현). 여기 적은 건 명세 확정분이다.
+ * ✅ BE 발행자가 실재한다 (S15P11A704-680에서 확인) — `QuestionQueueCommandService`(RESOLVED) ·
+ *    `ChatAsyncModerationOutcomeHandler`(FILTERED, 2곳) · `ChatMessageDeletionService`(DELETED).
  */
 export interface QuestionRemovedData {
   questionId: string
-  /** 'RESOLVED' | 'FILTERED'. FE는 읽지 않지만 계약을 기록해 둔다 */
+  /**
+   * BE `QuestionRemovalReason` 그대로 — 'RESOLVED' | 'FILTERED' | 'DELETED'.
+   * FE는 읽지 않지만 계약을 기록해 둔다. 값이 늘어도 화면이 안 깨지게 타입은 string으로 둔다.
+   */
   reason: string
 }
 export type QuestionRemovedEvent = SocketEvent<'QUESTION_REMOVED', QuestionRemovedData>
