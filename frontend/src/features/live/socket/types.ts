@@ -117,6 +117,15 @@ export interface AuctionCanceledData {
 }
 export type AuctionCanceledEvent = SocketEvent<'AUCTION_CANCELED', AuctionCanceledData>
 
+/**
+ * 종료 계열 4종. 마감·공개 오버레이(BID-10)가 소비하는 이벤트가 정확히 이 넷이다 —
+ * 핸들러가 이 유니온 그대로 `live.endEvent`에 담고 화면이 그걸 `reveal.apply`에 넘긴다.
+ * (`features/result/revealState.ts`가 같은 4종을 따로 선언하고 있었는데, 그 사본은 지웠다:
+ *  두 벌이 있으면 화면이 스토어 값을 그대로 못 받아 캐스팅이 필요해진다.)
+ */
+export type AuctionEndEvent =
+  AuctionEndedEvent | AuctionSettledEvent | AuctionNoSaleEvent | AuctionCanceledEvent
+
 // AUCTION_PAUSED·AUCTION_RESUMED는 **정의하지 않는다** (S15P11A704-429).
 // 판매자 연결이 끊기면 유예 없이 30초 무응답 시 즉시 유찰이라 일시정지 상태 자체가 없다.
 // 유찰은 기존 AUCTION_ENDED/AUCTION_NO_SALE 경로로 온다.

@@ -339,6 +339,61 @@ describe('dispatchAuctionTopic — 라우팅', () => {
     expect(store.predictionSettlement).not.toBeNull()
   })
 
+  // 종료 계열 4종은 상태 문자열만 남기면 안 된다 — 오버레이(BID-10)가 낙찰자·최종가·사유를
+  // 이 payload에서만 받는다. 예전엔 `_data`로 버려서 실서버에서 낙찰 공개가 아예 안 떴다.
+  it('AUCTION_SETTLED — 상태와 함께 payload 원본을 남긴다', () => {
+    const store = useLiveStore()
+    const event = {
+      type: 'AUCTION_SETTLED' as const,
+      data: {
+        winner: '●●3',
+        highestBidAmount: 82_000,
+        secondHighestBidAmount: 74_000,
+        finalPrice: 74_000,
+        resultType: 'SECOND_PRICE',
+      },
+    }
+
+    dispatchAuctionTopic(store, event)
+
+    expect(store.auctionStatus).toBe('SETTLED')
+    expect(store.endEvent).toEqual(event) // 화면이 그대로 reveal.apply에 넘긴다
+  })
+
+  it('AUCTION_ENDED — 상태는 서버 값, 없으면 SETTLING (이벤트는 그대로 보관)', () => {
+    const store = useLiveStore()
+
+    dispatchAuctionTopic(store, {
+      type: 'AUCTION_ENDED',
+      data: { endedAt: '2026-01-01T00:15:00.000Z' },
+    } as unknown as Parameters<typeof dispatchAuctionTopic>[1])
+
+    expect(store.auctionStatus).toBe('SETTLING')
+    expect(store.endEvent?.type).toBe('AUCTION_ENDED')
+  })
+
+  it('AUCTION_NO_SALE·AUCTION_CANCELED — 사유를 실은 이벤트를 남긴다', () => {
+    const store = useLiveStore()
+
+    dispatchAuctionTopic(store, {
+      type: 'AUCTION_NO_SALE',
+      data: { reason: 'HOST_LEFT', endedAt: '2026-01-01T00:15:00.000Z' },
+    })
+    expect(store.auctionStatus).toBe('NO_SALE')
+    expect(store.endEvent).toMatchObject({ data: { reason: 'HOST_LEFT' } })
+
+    dispatchAuctionTopic(store, {
+      type: 'AUCTION_CANCELED',
+      data: {
+        reason: 'FORCED',
+        endedAt: '2026-01-01T00:16:00.000Z',
+        resultPath: '/rooms/7/nosale',
+      },
+    })
+    expect(store.auctionStatus).toBe('CANCELED')
+    expect(store.endEvent).toMatchObject({ type: 'AUCTION_CANCELED', data: { reason: 'FORCED' } })
+  })
+
   it('명세에 없는 타입은 무시한다 — 스토어를 건드리지 않는다 (§6-8)', () => {
     const store = useLiveStore()
     store.auctionStatus = 'LIVE'

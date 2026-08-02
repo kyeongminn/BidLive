@@ -36,9 +36,17 @@ vi.mock('@/shared/api/wallets', async () => {
   return { ...actual, getMyWallets: vi.fn().mockRejectedValue(new Error('지갑은 이 스펙 밖')) }
 })
 
+// LiveLayout은 `#action` 슬롯에 입찰·예측 dock을 받는다. 기본 스텁은 슬롯을 렌더하지 않아
+// 마감 잠금(`inert`)이 걸렸는지 볼 수 없으므로, 그 슬롯만 흘려보내는 스텁으로 바꾼다.
 const mountView = () =>
   mount(LiveView, {
-    global: { stubs: { LiveLayout: true, RevealOverlay: true, ReportModal: true } },
+    global: {
+      stubs: {
+        LiveLayout: { template: '<div><slot name="action" /></div>' },
+        RevealOverlay: true,
+        ReportModal: true,
+      },
+    },
   })
 
 beforeEach(() => {
@@ -67,5 +75,73 @@ describe('LiveView 퇴장 정리 (S15P11A704-546)', () => {
     expect(prediction.submitted).toBe(false)
     expect(prediction.myPrediction).toBeNull()
     expect(prediction.myStake).toBe(0)
+  })
+})
+
+// 소켓 종료 이벤트 → 오버레이·입력 잠금 (BID-10).
+//
+// 이 배선이 없던 동안 실서버에서는 **마감돼도 아무 일도 일어나지 않았다** — `reveal.apply`를 부르는
+// 곳이 목 데모 딥링크(`?reveal=`)뿐이라 phase가 `hidden`에서 나올 수 없었고, 그래서 낙찰 공개가
+// 안 뜨고 입찰창도 계속 열려 있었다. 목 모드로 열면 데모 경로가 대신 떠서 멀쩡해 보이는 종류의 구멍이라
+// 화면 쪽에서 잠근다. `RevealOverlay`는 스텁이므로 보는 것은 "렌더됐는가"와 잠금 표식뿐이다.
+describe('LiveView 마감 공개 배선', () => {
+  it('스토어에 종료 이벤트가 오면 오버레이를 띄우고 입찰·예측 입력을 잠근다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(false)
+
+    live.endEvent = {
+      type: 'AUCTION_SETTLED',
+      data: {
+        winner: '●●3',
+        highestBidAmount: 82_000,
+        secondHighestBidAmount: 74_000,
+        finalPrice: 74_000,
+        resultType: 'SECOND_PRICE',
+      },
+    }
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(true)
+    // 마감 후 제출 차단 — `inert` 유무로 보지 않는다. Vue가 `false`를 `inert="false"`로 렌더해
+    // `[inert]` 셀렉터는 잠기지 않아도 걸린다. 사용자에게 보이는 잠금 안내로 판정한다.
+    expect(wrapper.text()).toContain('경매가 마감돼')
+
+    wrapper.unmount()
+  })
+
+  // 이전 방의 잔재를 집지 않는지 (!303 리뷰 1).
+  //
+  // 퇴장 정리의 `live.$reset()`은 `disconnect()` 뒤로 미뤄져 있어, 방 A가 정산된 직후 방 B를 열면
+  // B의 setup 시점에 `endEvent`가 아직 A의 것이다. watch에 `immediate`를 붙이면 그걸 그대로 집어
+  // **B 화면에 A의 낙찰 오버레이**가 뜨고, `ended`가 true로 남아 B의 입찰·예측까지 잠긴다.
+  it('마운트 시점에 남아 있던 이전 방 종료 이벤트는 집지 않는다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    // 이전 방(A)이 정산된 채로 남긴 잔재 — 아직 $reset()이 도착하지 않은 상태
+    live.endEvent = {
+      type: 'AUCTION_SETTLED',
+      data: {
+        winner: '●●3',
+        highestBidAmount: 82_000,
+        secondHighestBidAmount: 74_000,
+        finalPrice: 74_000,
+        resultType: 'SECOND_PRICE',
+      },
+    }
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('경매가 마감돼') // 새 방에서 입찰이 잠기면 안 된다
+
+    wrapper.unmount()
   })
 })

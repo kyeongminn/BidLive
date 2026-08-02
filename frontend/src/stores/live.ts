@@ -1,6 +1,10 @@
 import { defineStore } from 'pinia'
 import type { ParticipationType } from '@/shared/lib/participation'
-import type { ChatSendPayload, PredictionSettledData } from '@/features/live/socket/types'
+import type {
+  AuctionEndEvent,
+  ChatSendPayload,
+  PredictionSettledData,
+} from '@/features/live/socket/types'
 // 타입만 가져온다(컴파일 시 소거) — 목 번들이 liveSocket을 끌어오지 않는 성질을 깨지 않는다.
 import type { LiveSocketOptions } from '@/features/live/socket/liveSocket'
 import { useAuthStore } from '@/stores/auth'
@@ -292,9 +296,19 @@ export const useLiveStore = defineStore('live', {
      * S15P11A704-227 확인 대기) → 좁히지 않고 string으로 둔다.
      */
     auctionStatus: 'WAITING' as string,
-    // 소켓 SETTLED/NO_SALE 이벤트는 winner·finalPrice·secondHighestBidAmount·resultType을 실어오지만
-    // (socket/types.ts) 스토어엔 보관하지 않는다 — 결과 화면(FE1)이 종료 후 REST 결과 조회
-    // (DEAL-06 GET /auction-rooms/{id}/result)로 가져가 표시하고, 스토어는 상태 전이만 추적한다.
+    /**
+     * 마지막 종료 계열 이벤트 원본 (AUCTION_ENDED·SETTLED·NO_SALE·CANCELED). null = 아직 진행 중.
+     *
+     * 상태 문자열(`auctionStatus`)과 **따로 두는 이유**: 마감·공개 오버레이(BID-10)는 낙찰자·최종가·
+     * 유찰 사유가 있어야 그려지는데 그 값들이 이 payload에만 있다. `predictionSettlement`과 같은
+     * 「신호를 스토어에 남기고 화면이 watch」 패턴이고, 소비처는 `LiveView` → `reveal.apply` 하나다.
+     *
+     * ⚠️ 예전 주석은 "소켓이 실어오는 결과값은 스토어에 보관하지 않는다 — 결과 화면이 REST로 받는다"
+     * 였는데, 그게 실서버에서 오버레이가 아예 안 뜨던 원인이다. 결과 화면(DEAL-06 REST)은 종료 **후**
+     * 상세이고, 오버레이는 종료 **순간**의 전원 동시 공개라 소켓 payload 말고는 소스가 없다.
+     * 방 스코프라 joinRoom($reset)에서 함께 지워진다.
+     */
+    endEvent: null as AuctionEndEvent | null,
     /**
      * 서버 권위 마감 시각 (epoch ms, BID-05).
      *

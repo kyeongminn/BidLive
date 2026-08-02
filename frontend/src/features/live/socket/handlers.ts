@@ -17,10 +17,12 @@ import type {
   AuctionStartedData,
   AuctionExtendedData,
   BidAcceptedData,
+  AuctionEndEvent,
   AuctionEndedData,
-  AuctionSettledData,
-  AuctionNoSaleData,
-  AuctionCanceledData,
+  AuctionEndedEvent,
+  AuctionSettledEvent,
+  AuctionNoSaleEvent,
+  AuctionCanceledEvent,
   ChatMessageData,
   NoticeData,
   ViewerCountData,
@@ -81,24 +83,18 @@ function handleBidAccepted(store: LiveStore, data: BidAcceptedData): void {
   if (data.vibeMessage) store.vibeFeed = [...store.vibeFeed, data.vibeMessage].slice(-VIBE_KEEP)
 }
 
-/** 마감 (BID-07) — 신규 입찰·예측 차단 + 집계 시작. data.status가 없으면 'SETTLING'으로 둔다 */
-function handleAuctionEnded(store: LiveStore, data: AuctionEndedData): void {
-  store.auctionStatus = data.status ?? 'SETTLING'
-}
-
-/** 낙찰·정산 완료 (BID-07). 금액 표기·결과 화면은 FE1 result 소관 — 여기서는 상태만 기록 */
-function handleAuctionSettled(store: LiveStore, _data: AuctionSettledData): void {
-  store.auctionStatus = 'SETTLED'
-}
-
-/** 유찰 (BID-07) — 홀드 반환 안내. 사유 표시·라우팅은 FE1 nosale 소관 */
-function handleAuctionNoSale(store: LiveStore, _data: AuctionNoSaleData): void {
-  store.auctionStatus = 'NO_SALE'
-}
-
-/** 강제 종료 (BID-07·DEAL-09) — 오버레이·라우팅은 이 상태를 구독해 처리한다. 서버 구현 완료(522) */
-function handleAuctionCanceled(store: LiveStore, _data: AuctionCanceledData): void {
-  store.auctionStatus = 'CANCELED'
+/**
+ * 종료 계열 4종(BID-07·DEAL-09)의 공통 처리.
+ *
+ * **상태 문자열만 남기고 payload를 버리면 안 된다.** 오버레이(BID-10 집계→공개)가 낙찰자·최종가·
+ * 유찰 사유를 이 이벤트에서만 받기 때문이다 — 예전에는 `_data`로 흘려보내서, 실서버에서는
+ * 오버레이가 뜰 방법 자체가 없었고 마감 후에도 입찰창이 열려 있었다(S15P11A704-613 후속).
+ * 결과 화면(DEAL-06 REST)이 상세를 다시 받아 오는 것과는 별개다 — 그건 종료 **후** 화면이고
+ * 이건 종료 **순간**의 연출이라 소켓 payload 말고는 소스가 없다.
+ */
+function handleAuctionEnd(store: LiveStore, event: AuctionEndEvent, status: string): void {
+  store.auctionStatus = status
+  store.endEvent = event
 }
 
 /**
@@ -128,13 +124,18 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
     case 'BID_ACCEPTED':
       return handleBidAccepted(store, event.data as BidAcceptedData)
     case 'AUCTION_ENDED':
-      return handleAuctionEnded(store, event.data as AuctionEndedData)
+      // 마감 상태 문자열만 서버 값을 그대로 쓴다(없으면 'SETTLING'). 나머지 셋은 이벤트가 곧 상태다.
+      return handleAuctionEnd(
+        store,
+        event as AuctionEndedEvent,
+        (event.data as AuctionEndedData).status ?? 'SETTLING',
+      )
     case 'AUCTION_SETTLED':
-      return handleAuctionSettled(store, event.data as AuctionSettledData)
+      return handleAuctionEnd(store, event as AuctionSettledEvent, 'SETTLED')
     case 'AUCTION_NO_SALE':
-      return handleAuctionNoSale(store, event.data as AuctionNoSaleData)
+      return handleAuctionEnd(store, event as AuctionNoSaleEvent, 'NO_SALE')
     case 'AUCTION_CANCELED':
-      return handleAuctionCanceled(store, event.data as AuctionCanceledData)
+      return handleAuctionEnd(store, event as AuctionCanceledEvent, 'CANCELED')
     case 'PREDICTION_SETTLED':
       return handlePredictionSettled(store, event.data as PredictionSettledData)
     default:
