@@ -9,7 +9,6 @@ import com.ssafy.bidlive.chat.application.ChatModerationOutcomeHandler;
 import com.ssafy.bidlive.chat.application.ChatModerationWorker;
 import com.ssafy.bidlive.chat.infrastructure.gms.GmsChatLlmModerationGateway;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -17,7 +16,6 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 /** 활성화된 환경에서만 채팅 LLM gateway와 worker를 조립합니다. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(ChatAsyncModerationProperties.class)
 @ConditionalOnProperty(
 	name = "chat.moderation.enabled",
 	havingValue = "true"

@@ -21,6 +21,12 @@ class ChatRedisKeyTest {
 	}
 
 	@Test
+	void createsAuctionHashTaggedModerationViolationKey() {
+		assertThat(ChatRedisKey.moderationViolations(100L, 25L))
+			.isEqualTo("bidlive:chat:{100}:moderation-violations:25");
+	}
+
+	@Test
 	void isolatesSlowModeAndMuteKeysByAuctionAndMember() {
 		assertThat(ChatRedisKey.slowMode(100L, 25L))
 			.isNotEqualTo(ChatRedisKey.slowMode(100L, 26L))

@@ -9,6 +9,9 @@ import com.ssafy.bidlive.chat.application.ChatModerationJob;
 import com.ssafy.bidlive.chat.application.ChatModerationJobQueue;
 import com.ssafy.bidlive.chat.application.ChatLlmFailureCode;
 import com.ssafy.bidlive.chat.application.ClaimedChatModerationJob;
+import com.ssafy.bidlive.chat.application.ChatModerationDecision;
+import com.ssafy.bidlive.chat.application.ChatModerationOutcomePersistence;
+import com.ssafy.bidlive.chat.application.ModerationOutcomeApplyResult;
 import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,9 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private ChatModerationOutcomePersistence outcomePersistence;
 
 	@BeforeEach
 	void insertFixture() {
@@ -135,6 +141,26 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 			.containsEntry("status", "SUCCEEDED")
 			.containsEntry("attempt_count", 3)
 			.containsEntry("last_error_code", null);
+	}
+
+	@Test
+	void appliesNonBlockedOutcomeOnlyOnce() {
+		ChatModerationJob job = job();
+
+		assertThat(outcomePersistence.apply(
+			job,
+			ChatModerationDecision.WARNING
+		)).isEqualTo(ModerationOutcomeApplyResult.changed(false));
+		assertThat(outcomePersistence.apply(
+			job,
+			ChatModerationDecision.WARNING
+		)).isEqualTo(ModerationOutcomeApplyResult.unchanged());
+		assertThat(jdbcTemplate.queryForMap("""
+			SELECT moderation_status, moderation_reason
+			FROM chat_message WHERE message_id = ?
+			""", MESSAGE_ID))
+			.containsEntry("moderation_status", "PASSED")
+			.containsEntry("moderation_reason", "WARNING");
 	}
 
 	private ChatModerationJob job() {

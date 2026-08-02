@@ -3,9 +3,11 @@ package com.ssafy.bidlive.chat.infrastructure;
 import java.time.Duration;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
 
 /** 비동기 채팅 검열의 외부 연결·worker·retry 정책 설정을 보관합니다. */
 @ConfigurationProperties(prefix = "chat.moderation")
+@Component
 public class ChatAsyncModerationProperties {
 
 	private boolean enabled;
@@ -18,6 +20,9 @@ public class ChatAsyncModerationProperties {
 	private Duration lease = Duration.ofMinutes(1);
 	private int maxAttempts = 3;
 	private int batchSize = 10;
+	private int violationThreshold = 3;
+	private Duration violationWindow = Duration.ofMinutes(30);
+	private Duration muteDuration = Duration.ofMinutes(10);
 
 	public void validateEnabled() {
 		if (!enabled) {
@@ -35,6 +40,13 @@ public class ChatAsyncModerationProperties {
 				"max-attempts and batch-size must be positive"
 			);
 		}
+		if (violationThreshold <= 0) {
+			throw new IllegalArgumentException(
+				"violation-threshold must be positive"
+			);
+		}
+		requirePositive(violationWindow, "violation-window");
+		requirePositive(muteDuration, "mute-duration");
 	}
 
 	public boolean isEnabled() { return enabled; }
@@ -61,6 +73,18 @@ public class ChatAsyncModerationProperties {
 	}
 	public int getBatchSize() { return batchSize; }
 	public void setBatchSize(int batchSize) { this.batchSize = batchSize; }
+	public int getViolationThreshold() { return violationThreshold; }
+	public void setViolationThreshold(int violationThreshold) {
+		this.violationThreshold = violationThreshold;
+	}
+	public Duration getViolationWindow() { return violationWindow; }
+	public void setViolationWindow(Duration violationWindow) {
+		this.violationWindow = violationWindow;
+	}
+	public Duration getMuteDuration() { return muteDuration; }
+	public void setMuteDuration(Duration muteDuration) {
+		this.muteDuration = muteDuration;
+	}
 
 	private static void requireText(String value, String name) {
 		if (value == null || value.isBlank()) {
