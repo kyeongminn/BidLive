@@ -300,7 +300,41 @@ describe('useQuestionQueue 더 보기 뒤의 재시드', () => {
   })
 })
 
-// 커서로 쥔 질문이 그사이 해결·검열·삭제되면 서버가 400 `INVALID_CURSOR`로 막는다 (S15P11A704-680).
+// 시드는 여러 페이지를 이어 받으므로 **2페이지 이후에도** 커서가 죽을 수 있다 (S15P11A704-680 리뷰).
+// 예전엔 그 하나가 바깥 catch로 떨어져 이미 받은 앞 페이지를 전량 버리고 BE 원문 오류를 띄웠다 —
+// 큐가 비어 보이는데, 버려진 앞 페이지가 제일 오래된 = 판매자가 제일 먼저 답할 질문이다.
+describe('useQuestionQueue 시드 도중 커서가 죽을 때', () => {
+  it('받은 앞 페이지를 유지하고 오류를 띄우지 않는다', async () => {
+    script(
+      page(['a'], 'c1'),
+      page(['b'], 'c2'),
+      fails(API_ERROR_CODE.INVALID_CURSOR), // 3페이지 — 쥐고 있던 c2가 그사이 삭제됐다
+    )
+    const { api, sink } = setup([fromSocket('z')])
+
+    await api.load()
+
+    expect(getQueue).toHaveBeenCalledTimes(3)
+    expect(api.error.value).toBeNull()
+    expect(ids(sink)).toEqual(['a', 'b', 'z']) // 앞 2페이지도, 소켓 항목도 산다
+    expect(api.hasMore.value).toBe(true) // 남은 건 사실이라 「더 보기」는 뜬다
+  })
+
+  it('커서 실패가 아닌 오류는 그대로 오류다 — 삼키지 않는다', async () => {
+    script(page(['a'], 'c1'), fails(API_ERROR_CODE.INVALID_PAGE_SIZE))
+    const { api, sink } = setup()
+
+    await api.load()
+
+    expect(api.error.value).toBe('서버 오류')
+    expect(ids(sink)).toEqual([])
+  })
+})
+
+// 커서로 쥔 질문 **메시지가 소프트 삭제**되면 서버가 400 `INVALID_CURSOR`로 막는다 (S15P11A704-680).
+// 커서 조회는 `is_deleted = FALSE`만 걸고 `question_queue_status`는 안 보므로, 그 질문이
+// RESOLVED(답변 완료)·FILTERED(단순 검열)가 된 것만으로는 커서가 죽지 않는다 — 죽이는 것은
+// 호스트·관리자 삭제와 모더레이션 BLOCKED뿐이다.
 // 그 커서는 영영 못 쓰므로 예전에는 「더 보기」가 누를 때마다 같은 400만 반복했다 — 그 방에서 상한
 // 뒤의 질문을 볼 방법이 아예 없어진다. 복구는 커서를 버리고 첫 페이지부터 다시 받는 것뿐이다.
 describe('useQuestionQueue 커서가 무효해졌을 때', () => {
@@ -328,6 +362,24 @@ describe('useQuestionQueue 커서가 무효해졌을 때', () => {
     expect(ids(sink)).toEqual(['a', 'b'])
     expect(api.hasMore.value).toBe(false)
     expect(api.loadingMore.value).toBe(false)
+  })
+
+  // 복구가 항목을 붙여 놓고도 `lastAppended`가 0이면 화면이 「새로 불러온 질문은 없어요」로
+  // 읽어 준다(`ConsoleView.onLoadMoreQuestions`) — 비시각 사용자에겐 복구가 실패한 것으로 들린다.
+  it('복구로 늘어난 만큼을 통지 건수에 싣는다', async () => {
+    script(
+      ...fillerPages(),
+      page(['a'], 'c6'),
+      fails(API_ERROR_CODE.INVALID_CURSOR),
+      ...fillerPages(),
+      page(['a', 'b', 'c'], null), // 재조회로 2건이 늘었다
+    )
+    const { api, sink } = await seeded()
+
+    await api.loadMore()
+
+    expect(ids(sink)).toEqual(['a', 'b', 'c'])
+    expect(api.lastAppended.value).toBe(2)
   })
 
   it('재조회도 실패하면 그 오류를 띄우고 멈춘다 — 되풀이하지 않는다', async () => {

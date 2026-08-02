@@ -45,7 +45,11 @@ export interface QuestionQueueQuery extends CursorPageQuery {
  * CHAT-06 질문 큐 조회 — `createdAt ASC, questionId ASC` 안정 정렬로 PENDING만 온다.
  * 호스트가 아니면 `NOT_AUCTION_HOST`로 막힌다.
  *
- * ⚠️ 커서로 쥔 질문이 그사이 처리·검열·삭제되면 그 커서는 `INVALID_CURSOR`로 영구히 막힌다 —
+ * ⚠️ 커서 조회(`QuestionQueueQueryService.resolveCursor`)는 그 메시지가 **살아 있는지만** 본다 —
+ *    `is_deleted = FALSE`만 걸고 `question_queue_status`는 안 본다. 그래서 커서로 쥔 질문이
+ *    RESOLVED(답변 완료)·FILTERED(단순 검열)가 돼도 **커서는 그대로 산다**(그 항목만 다음 페이지에서 빠진다).
+ *    `INVALID_CURSOR`가 나는 건 그 메시지가 **소프트 삭제**됐을 때뿐이다 — 호스트·관리자 삭제,
+ *    모더레이션 BLOCKED. (그 외엔 ULID 형식이 깨진 경우.) 한번 죽은 커서는 영영 못 쓰므로
  *    복구는 커서 없이 다시 부르는 것뿐이다(`useQuestionQueue.loadMore`).
  */
 export async function getQuestionQueue(

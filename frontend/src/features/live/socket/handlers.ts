@@ -233,7 +233,7 @@ function handleQuestionAdded(store: LiveStore, data: QuestionAddedData): void {
   ]
 }
 
-// 콘솔 markAnswered가 낙관적으로 먼저 지운 질문 id — 뒤이어 올 서버 QUESTION_REMOVED 에코는 정상이라 경고에서 뺀다.
+// 콘솔 markAnswered가 서버 확정(204) 후 큐에서 제거한 질문 id — 뒤이어 올 QUESTION_REMOVED 에코는 정상이라 경고에서 뺀다.
 // (세션 스코프 Set — 답변한 질문 수만큼만 쌓이고 에코가 소비하며 지운다.)
 const expectedQuestionRemovals = new Set<string>()
 
@@ -252,7 +252,7 @@ function handleQuestionRemoved(store: LiveStore, data: QuestionRemovedData): voi
   const questionId = data.questionId
   const next = store.questions.filter((q) => q.questionId !== questionId)
   if (next.length === store.questions.length) {
-    // 이미 큐에 없음. 내가 답변완료로 낙관 제거한 것의 서버 에코면 정상이라 조용히 넘긴다.
+    // 이미 큐에 없음. 내가 답변 완료 확정(204) 후 제거한 것의 서버 에코면 정상이라 조용히 넘긴다.
     if (expectedQuestionRemovals.delete(questionId)) return
     // 그 외엔 서버가 보낸 questionId가 큐(REST 시드 포함)의 값과 다르다는 뜻이다.
     console.warn(

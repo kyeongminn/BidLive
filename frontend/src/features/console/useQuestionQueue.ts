@@ -13,6 +13,7 @@ import { computed, ref } from 'vue'
 import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
 import { expectQuestionRemoval } from '@/features/live/socket/handlers'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
+import type { CursorPage } from '@/shared/api/types'
 import type { QuestionItem } from '@/stores/live'
 
 /**
@@ -100,7 +101,23 @@ export function useQuestionQueue(
       let next: string | null = null
       const pages = QUESTION_SEED_PAGES + extraPages
       for (let page = 0; page < pages; page += 1) {
-        const result = await getQuestionQueue(auctionId(), next === null ? {} : { cursor: next })
+        let result: CursorPage<QuestionQueueItem>
+        try {
+          result = await getQuestionQueue(auctionId(), next === null ? {} : { cursor: next })
+        } catch (caught) {
+          if (mine !== seq) return
+          // 첫 페이지는 커서를 안 보내므로 여기 안 온다 — 아래는 2페이지 이후의 커서 실패만이다.
+          if (next === null) throw caught
+          if (!hasErrorCode(toApiError(caught), API_ERROR_CODE.INVALID_CURSOR)) throw caught
+          // 쥐고 있던 커서가 그사이 죽었다(그 질문 메시지가 소프트 삭제됨). **여기서 시드를 끝내고
+          // 받은 만큼 반영한다** — 통째로 던지면 이미 받은 앞 페이지까지 버려지고, 그 앞 페이지가
+          // 제일 오래된 = 판매자가 제일 먼저 답할 질문이다. 한 페이지 못 받았다고 큐를 비울 이유가 없다.
+          //
+          // 죽은 커서는 그대로 쥔다. 남은 게 있다는 사실은 맞으므로 「더 보기」는 계속 떠야 하고,
+          // 눌러서 한 번 부딪히면 `loadMore`의 INVALID_CURSOR 복구가 첫 페이지부터 다시 받는다.
+          // (그 재조회는 서버가 준 새 커서로 도므로 같은 죽은 커서로 되돌아오지 않는다.)
+          break
+        }
         if (mine !== seq) return
         items.push(...result.items)
         next = result.hasNext ? result.nextCursor : null
@@ -163,13 +180,21 @@ export function useQuestionQueue(
     } catch (caught) {
       if (mine !== seq) return
       const apiError = toApiError(caught)
-      // 커서로 쥔 질문이 그사이 해결·검열·삭제되면 서버가 `INVALID_CURSOR`로 막는다. 그 커서는
-      // 영영 못 쓰므로 다시 눌러도 같은 400만 반복됐다 — 커서를 버리고 첫 페이지부터 다시 받는다.
+      // 커서로 쥔 질문 **메시지가 소프트 삭제**되면(호스트·관리자 삭제, 모더레이션 BLOCKED)
+      // 서버가 `INVALID_CURSOR`로 막는다 — 커서 조회는 `is_deleted`만 보므로 그 질문이
+      // RESOLVED·FILTERED가 된 것만으로는 여기 안 온다. 죽은 커서는 영영 못 쓰고 다시 눌러도
+      // 같은 400만 반복됐다 — 커서를 버리고 첫 페이지부터 다시 받는다.
       // `load`는 커서 없이 시작하고 `loadMore`를 부르지 않으니 되풀이되지 않는다.
-      // 재조회도 실패하면 `load`가 자기 오류를 세운다(기존 오류 표시 그대로).
+      // 재조회 **1페이지**가 실패하면 `load`가 자기 오류를 세운다(기존 오류 표시 그대로).
+      // 재조회 도중의 커서 실패는 `load`가 받은 만큼만 반영하고 조용히 끝낸다(위 시드 루프).
       if (hasErrorCode(apiError, API_ERROR_CODE.INVALID_CURSOR)) {
         cursor.value = null
+        const before = sink.questions.length
         await load()
+        // 복구가 실제로 붙인 만큼을 통지에 싣는다 — 0으로 두면 항목이 늘었는데도 화면이
+        // 「새로 불러온 질문은 없어요」로 읽어 준다(`ConsoleView.onLoadMoreQuestions`).
+        // 재시드는 서버 삭제분을 반영해 줄어들 수도 있어서 음수는 0으로 깎는다.
+        lastAppended.value = Math.max(0, sink.questions.length - before)
         return
       }
       error.value = apiError.message

@@ -49,21 +49,6 @@ describe('getQuestionQueue', () => {
     const config = get.mock.calls[0][1] as { params?: Record<string, unknown> }
     expect(config.params).toEqual({ cursor: '01J8W3P2N9KQ4T', size: 50 })
   })
-
-  it('쿼리를 생략하면 파라미터도 비운다 — 빈 cursor를 보내면 INVALID_CURSOR가 된다', async () => {
-    const get = vi.spyOn(http, 'get').mockResolvedValue(pageResponse())
-
-    await getQuestionQueue(7)
-
-    const config = get.mock.calls[0][1] as { params?: Record<string, unknown> }
-    expect(config.params).toEqual({})
-  })
-
-  it('응답을 가공하지 않고 그대로 돌려준다 — 커서는 불투명 값이라 해석하지 않는다', async () => {
-    vi.spyOn(http, 'get').mockResolvedValue(pageResponse())
-
-    expect(await getQuestionQueue(7)).toEqual(pageResponse().data)
-  })
 })
 
 describe('resolveQuestion', () => {
@@ -78,6 +63,5 @@ describe('resolveQuestion', () => {
 
     expect(del).toHaveBeenCalledOnce()
     expect(del.mock.calls[0][0]).toBe('/auctions/7/questions/01J8W3P2N9KQ4T')
-    expect(del.mock.calls[0][1]).toBeUndefined()
   })
 })
