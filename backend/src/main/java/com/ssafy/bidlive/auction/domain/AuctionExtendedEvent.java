@@ -2,7 +2,7 @@ package com.ssafy.bidlive.auction.domain;
 
 import java.time.Instant;
 
-/** Redis와 PostgreSQL에 최종 연장 상태가 반영되어 구독자에게 알릴 수 있는 사실이다. */
+/** Redis와 PostgreSQL에 반영된 연장을 브로드캐스트하고 정산 예약에 적용하는 사실이다. */
 public record AuctionExtendedEvent(
 	long auctionId,
 	Instant endAt,
