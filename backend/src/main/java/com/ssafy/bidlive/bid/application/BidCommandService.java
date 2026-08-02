@@ -16,6 +16,7 @@ import com.ssafy.bidlive.wallet.application.TradePointOperationErrorCode;
 import com.ssafy.bidlive.wallet.application.TradePointOperationException;
 import com.ssafy.bidlive.wallet.application.TradePointOperationResult;
 import com.ssafy.bidlive.wallet.application.TradePointOperationService;
+import com.ssafy.bidlive.wallet.application.TradeWalletRealtimeInitializationService;
 import com.ssafy.bidlive.wallet.application.WalletQueryResult;
 import com.ssafy.bidlive.wallet.application.WalletQueryService;
 import com.ssafy.bidlive.wallet.domain.PointLedgerReferenceType;
@@ -33,6 +34,8 @@ public class BidCommandService {
 	private final BidProcessor bidProcessor;
 	private final BidPersistence persistence;
 	private final TradePointOperationService tradePointOperationService;
+	private final TradeWalletRealtimeInitializationService
+		tradeWalletRealtimeInitializationService;
 	private final WalletQueryService walletQueryService;
 	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
@@ -42,6 +45,8 @@ public class BidCommandService {
 		BidProcessor bidProcessor,
 		BidPersistence persistence,
 		TradePointOperationService tradePointOperationService,
+		TradeWalletRealtimeInitializationService
+			tradeWalletRealtimeInitializationService,
 		WalletQueryService walletQueryService,
 		ApplicationEventPublisher eventPublisher
 	) {
@@ -49,6 +54,7 @@ public class BidCommandService {
 			bidProcessor,
 			persistence,
 			tradePointOperationService,
+			tradeWalletRealtimeInitializationService,
 			walletQueryService,
 			eventPublisher,
 			Clock.systemDefaultZone()
@@ -59,6 +65,8 @@ public class BidCommandService {
 		BidProcessor bidProcessor,
 		BidPersistence persistence,
 		TradePointOperationService tradePointOperationService,
+		TradeWalletRealtimeInitializationService
+			tradeWalletRealtimeInitializationService,
 		WalletQueryService walletQueryService,
 		ApplicationEventPublisher eventPublisher,
 		Clock clock
@@ -66,6 +74,8 @@ public class BidCommandService {
 		this.bidProcessor = bidProcessor;
 		this.persistence = persistence;
 		this.tradePointOperationService = tradePointOperationService;
+		this.tradeWalletRealtimeInitializationService =
+			tradeWalletRealtimeInitializationService;
 		this.walletQueryService = walletQueryService;
 		this.eventPublisher = eventPublisher;
 		this.clock = clock;
@@ -103,6 +113,9 @@ public class BidCommandService {
 			throw new BidRejectedException(PREDICTION_ALREADY_JOINED);
 		}
 
+		tradeWalletRealtimeInitializationService.initializeIfAbsent(
+			memberId
+		);
 		BidProcessingResult processingResult = bidProcessor.process(command);
 		if (!processingResult.accepted()) {
 			throw new BidRejectedException(processingResult.failureCode());

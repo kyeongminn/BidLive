@@ -151,7 +151,8 @@ BidProcessingResult process(BidCommand command)
 </table>
 ## 후속 처리
 ```plain text
-Redis Lua 성공(입찰 상태 갱신 + 차액 홀드)
+Redis 회원 전역 TRADE 지갑이 없으면 PostgreSQL 스냅샷 최초 적재
+→ Redis Lua 성공(입찰 상태 갱신 + 차액 홀드)
 → 입찰 이력과 포인트 원장 PostgreSQL 영속화
 → 요청자에게 REST 개인 응답
 → BID_ACCEPTED WebSocket 브로드캐스트
@@ -159,9 +160,14 @@ Redis Lua 성공(입찰 상태 갱신 + 차액 홀드)
 
 ## 현재 구현 범위
 
-- 이번 단계에서는 경매별 잔액 Key를 회원 전역 Redis 지갑으로 분리하고, Redis 내부에서 여러 경매의 잔액 중복 사용을 방지한다.
+- 경매별 잔액 Key를 회원 전역 Redis 지갑으로 분리하고, Redis 내부에서 여러 경매의 잔액 중복 사용을 방지한다.
+- 신규 입찰 전에 PostgreSQL TRADE 지갑 행을 잠그고, Redis 가용액과 홀드액이 모두 없으면
+  잠근 지갑 스냅샷을 Lua로 한 번만 함께 적재한다.
+- Redis의 두 잔액이 이미 존재하면 DB 스냅샷으로 덮어쓰지 않으며, 둘 중 하나만 존재하는
+  부분 초기화 상태는 입찰 전에 오류로 중단한다.
+- Redis 승인 후 입찰 이력과 포인트 원장을 같은 PostgreSQL 트랜잭션에 영속화한다.
 - 충전·출금·환불·정산에 따른 DB와 Redis 동기화는 이번 단계에 포함하지 않는다.
-- Redis Stream, 비동기 Consumer와 PostgreSQL 입찰·원장 영속화 구현은 후속 범위다.
+- Redis Stream과 비동기 Consumer 기반 재처리는 후속 범위다.
 
 ## 필수 테스트
 - 동일 사용자의 상향 입찰
@@ -178,4 +184,3 @@ Redis Lua 성공(입찰 상태 갱신 + 차액 홀드)
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [원자적 입찰 처리 원본](https://app.notion.com/0d0776ebfd6883f78c1b816f192afa69)
-

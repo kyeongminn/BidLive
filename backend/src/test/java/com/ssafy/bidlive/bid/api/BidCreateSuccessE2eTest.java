@@ -95,6 +95,14 @@ class BidCreateSuccessE2eTest {
 	void storesFirstAndHigherBidOnceAcrossRedisAndPostgres() throws Exception {
 		Fixture fixture = createFixture();
 		List<String> redisKeys = initializeRedis(fixture);
+		assertThat(redisValue(
+			redisKeys.get(4),
+			fixture.bidderId().toString()
+		)).isNull();
+		assertThat(redisValue(
+			redisKeys.get(5),
+			fixture.bidderId().toString()
+		)).isNull();
 		UUID firstRequestId = UUID.randomUUID();
 		UUID secondRequestId = UUID.randomUUID();
 		String accessToken = bearerAccessToken(fixture.bidderId());
@@ -239,16 +247,6 @@ class BidCreateSuccessE2eTest {
 		state.put("participantCount", "0");
 		state.put("version", "0");
 		redisTemplate.opsForHash().putAll(keys.get(0), state);
-		redisTemplate.opsForHash().put(
-			keys.get(4),
-			fixture.bidderId().toString(),
-			Long.toString(INITIAL_BALANCE)
-		);
-		redisTemplate.opsForHash().put(
-			keys.get(5),
-			fixture.bidderId().toString(),
-			"0"
-		);
 		return keys;
 	}
 
