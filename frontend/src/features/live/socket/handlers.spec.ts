@@ -103,28 +103,33 @@ describe('handleNotice — pinnedNotice messageId ULID 보존 (S15P11A704-416)',
 })
 
 describe('dispatchQuestionTopic', () => {
-  it('QUESTION_ADDED — 큐에 추가하고 questionId를 String으로 정규화한다', () => {
+  // 확정 계약(명세 CHAT-06 질문 큐 수신 = BE StompQuestionAddedEventPublisher.QuestionAddedData)
+  function questionData() {
+    return {
+      questionId: '01J8W3P2N9KQ4T',
+      memberId: 7,
+      nickname: '질문자',
+      content: '언제 시작?',
+      createdAt: '2026-01-01T00:00:01.000Z',
+    }
+  }
+
+  it('QUESTION_ADDED — 큐에 ULID questionId와 닉네임 그대로 추가한다', () => {
     const store = useLiveStore()
     store.questions = []
 
-    dispatchQuestionTopic(store, {
-      type: 'QUESTION_ADDED',
-      data: { questionId: 42, messageId: 100, senderNickname: '질문자', content: '언제 시작?' },
-    })
+    dispatchQuestionTopic(store, { type: 'QUESTION_ADDED', data: questionData() })
 
-    expect(store.questions).toHaveLength(1)
-    expect(store.questions[0].questionId).toBe('42') // number → String
-    expect(store.questions[0].nickname).toBe('질문자')
+    expect(store.questions).toEqual([
+      { questionId: '01J8W3P2N9KQ4T', nickname: '질문자', content: '언제 시작?' },
+    ])
   })
 
   it('QUESTION_ADDED — 같은 questionId 재수신은 중복 추가하지 않는다(재접속·에코·REST 시드 겹침)', () => {
     const store = useLiveStore()
-    store.questions = [{ questionId: '42', nickname: '질문자', content: '언제 시작?' }]
+    store.questions = [{ questionId: '01J8W3P2N9KQ4T', nickname: '질문자', content: '언제 시작?' }]
 
-    dispatchQuestionTopic(store, {
-      type: 'QUESTION_ADDED',
-      data: { questionId: 42, messageId: 100, senderNickname: '질문자', content: '언제 시작?' },
-    })
+    dispatchQuestionTopic(store, { type: 'QUESTION_ADDED', data: questionData() })
 
     expect(store.questions).toHaveLength(1)
   })
@@ -132,13 +137,16 @@ describe('dispatchQuestionTopic', () => {
   it('QUESTION_REMOVED — 해당 질문만 큐에서 제거한다', () => {
     const store = useLiveStore()
     store.questions = [
-      { questionId: '42', nickname: 'a', content: 'x' },
-      { questionId: '43', nickname: 'b', content: 'y' },
+      { questionId: '01J8W3P2N9KQ4T', nickname: 'a', content: 'x' },
+      { questionId: '01J8W3P2N9KQ4U', nickname: 'b', content: 'y' },
     ]
 
-    dispatchQuestionTopic(store, { type: 'QUESTION_REMOVED', data: { questionId: 42 } })
+    dispatchQuestionTopic(store, {
+      type: 'QUESTION_REMOVED',
+      data: { questionId: '01J8W3P2N9KQ4T', reason: 'RESOLVED' },
+    })
 
-    expect(store.questions.map((q) => q.questionId)).toEqual(['43'])
+    expect(store.questions.map((q) => q.questionId)).toEqual(['01J8W3P2N9KQ4U'])
   })
 })
 
