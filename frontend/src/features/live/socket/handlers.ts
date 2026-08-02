@@ -233,7 +233,7 @@ function handleQuestionAdded(store: LiveStore, data: QuestionAddedData): void {
   ]
 }
 
-// 콘솔 markAnswered가 낙관적으로 먼저 지운 질문 id — 뒤이어 올 서버 QUESTION_REMOVED 에코는 정상이라 경고에서 뺀다.
+// 콘솔 markAnswered가 서버 확정(204) 후 큐에서 제거한 질문 id — 뒤이어 올 QUESTION_REMOVED 에코는 정상이라 경고에서 뺀다.
 // (세션 스코프 Set — 답변한 질문 수만큼만 쌓이고 에코가 소비하며 지운다.)
 const expectedQuestionRemovals = new Set<string>()
 
@@ -243,15 +243,16 @@ export function expectQuestionRemoval(questionId: string): void {
 }
 
 /**
- * 질문 제거 — 답변 완료(RESOLVED)·검열 FILTERED로 큐에서 빠진다. `data.reason`이 그 구분이지만 화면은 안 쓴다.
+ * 질문 제거 — 답변 완료(RESOLVED)·검열(FILTERED)·메시지 삭제(DELETED)로 큐에서 빠진다.
+ * `data.reason`이 그 구분이지만 화면은 안 쓴다(셋 다 「큐에서 사라진다」로 같다).
  * questionId는 ADDED와 같은 ULID 문자열이라 코어싱하지 않는다(명세 chat-06 질문 토픽 예시).
- * ⚠️ BE 발행자는 아직 없다 — 실제로 오기 시작하면 아래 warn이 정합 확인 신호다.
+ * ✅ BE 발행자 4곳이 실재한다(S15P11A704-680) — 아래 warn은 이제 questionId 정합의 실질 감지선이다.
  */
 function handleQuestionRemoved(store: LiveStore, data: QuestionRemovedData): void {
   const questionId = data.questionId
   const next = store.questions.filter((q) => q.questionId !== questionId)
   if (next.length === store.questions.length) {
-    // 이미 큐에 없음. 내가 답변완료로 낙관 제거한 것의 서버 에코면 정상이라 조용히 넘긴다.
+    // 이미 큐에 없음. 내가 답변 완료 확정(204) 후 제거한 것의 서버 에코면 정상이라 조용히 넘긴다.
     if (expectedQuestionRemovals.delete(questionId)) return
     // 그 외엔 서버가 보낸 questionId가 큐(REST 시드 포함)의 값과 다르다는 뜻이다.
     console.warn(

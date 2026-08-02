@@ -7,7 +7,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
-import { resolveQuestion } from '@/shared/api/questions'
 import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
 import { isMockApi } from '@/shared/api/mock'
 import { toEpochMs } from '@/shared/api/types'
@@ -17,8 +16,6 @@ import { useLiveStore } from '@/stores/live'
 import { useRoomStore } from '@/stores/room'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
-// 답변 완료로 큐에서 먼저 지운 질문을 소켓 핸들러에 알려, QUESTION_REMOVED 에코의 헛경고를 막는다(S15P11A704-364, FE2 제공).
-import { expectQuestionRemoval } from '@/features/live/socket/handlers'
 import { useRoomDelete } from '@/features/room/useRoomDelete'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
@@ -227,14 +224,17 @@ const {
 //
 // 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고, 조회는 PENDING만 돌려준다.
 // REST로 시드한 뒤 소켓 /questions(QUESTION_ADDED/REMOVED)가 실시간 유지한다 — 단일 소스는 live.questions(S15P11A704-364).
+// 답변 완료(`resolve`)도 조회와 같은 403(NOT_AUCTION_HOST)을 쓰므로 composable이 함께 들고 있다(S15P11A704-680).
 
 const {
   error: questionError,
   loadingMore: questionsLoadingMore,
   hasMore: hasMoreQuestions,
   lastAppended: lastAppendedQuestions,
+  resolving: resolvingQuestionIds,
   load: loadQuestions,
   loadMore: loadMoreQuestions,
+  resolve: markAnswered,
 } = useQuestionQueue(
   () => auctionId.value,
   live,
@@ -242,9 +242,6 @@ const {
     sellerRejectedByServer.value = true
   },
 )
-
-/** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
-const resolvingQuestionIds = ref<string[]>([])
 
 /**
  * 「더 보기」 결과를 스크린리더에 알린다 (S15P11A704-371).
@@ -265,31 +262,6 @@ async function onLoadMoreQuestions() {
   questionAnnouncement.value = hasMoreQuestions.value
     ? '새로 불러온 질문은 없어요'
     : '더 불러올 질문이 없어요'
-}
-
-/**
- * 답변 완료 = PENDING → RESOLVED. 이미 처리된 질문도 204라 재시도가 안전하다.
- * 잠금은 **질문 단위**다 — 다른 질문 처리를 막을 이유가 없다.
- */
-async function markAnswered(questionId: string) {
-  if (resolvingQuestionIds.value.includes(questionId)) return
-  resolvingQuestionIds.value = [...resolvingQuestionIds.value, questionId]
-  try {
-    await resolveQuestion(auctionId.value, questionId)
-    expectQuestionRemoval(questionId) // 서버 QUESTION_REMOVED 에코가 "이미 없음" 헛경고를 울리지 않게(리뷰 nit)
-    live.questions = live.questions.filter((item) => item.questionId !== questionId)
-  } catch (error) {
-    const apiError = toApiError(error)
-    // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
-    if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) {
-      expectQuestionRemoval(questionId)
-      live.questions = live.questions.filter((item) => item.questionId !== questionId)
-      return
-    }
-    questionError.value = apiError.message
-  } finally {
-    resolvingQuestionIds.value = resolvingQuestionIds.value.filter((id) => id !== questionId)
-  }
 }
 
 // 재연결 시 질문 큐 재시드 — /questions 구독은 onConnect마다 다시 걸리지만 REST 시드는 마운트 1회뿐이라,

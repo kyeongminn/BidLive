@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as questionsApi from '@/shared/api/questions'
+import { ApiError, API_ERROR_CODE } from '@/shared/api/errors'
 import type { CursorPage } from '@/shared/api/types'
 import type { QuestionItem } from '@/stores/live'
 import { QUESTION_SEED_PAGES, useQuestionQueue } from './useQuestionQueue'
 
-// 커서 부기는 **눈으로 안 잡힌다.** 목 질문이 3건이라 상한을 넘긴 상태를 브라우저에서 만들 수 없고,
+// 커서 부기는 **눈으로 안 잡힌다.** 상한(100건)을 넘긴 큐를 브라우저에서 만들려면 질문을 100건 넣어야 하고,
 // 「재시드와 「더 보기」가 겹치는」 경합은 손으로는 아예 못 만든다.
 
 type Page = CursorPage<questionsApi.QuestionQueueItem>
@@ -45,11 +46,18 @@ const fillerPages = () =>
   Array.from({ length: QUESTION_SEED_PAGES - 1 }, (_, i) => page([], 'f' + i))
 
 let getQueue: ReturnType<typeof vi.spyOn>
+let resolveApi: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   vi.restoreAllMocks()
   getQueue = vi.spyOn(questionsApi, 'getQuestionQueue')
+  resolveApi = vi.spyOn(questionsApi, 'resolveQuestion').mockResolvedValue(undefined)
 })
+
+const apiError = (code: string) => new ApiError('서버 오류', { status: 400, code })
+
+/** 늘 실패하는 응답 하나 — `script`의 자리 하나를 차지한다 */
+const fails = (code: string) => () => Promise.reject(apiError(code))
 
 const setup = (initial: QuestionItem[] = []) => {
   const sink = { questions: initial }
@@ -289,5 +297,176 @@ describe('useQuestionQueue 더 보기 뒤의 재시드', () => {
     await api.load()
 
     expect(getQueue).toHaveBeenCalledTimes(6) // 재시드도 6페이지까지 간다
+  })
+})
+
+// 시드는 여러 페이지를 이어 받으므로 **2페이지 이후에도** 커서가 죽을 수 있다 (S15P11A704-680 리뷰).
+// 예전엔 그 하나가 바깥 catch로 떨어져 이미 받은 앞 페이지를 전량 버리고 BE 원문 오류를 띄웠다 —
+// 큐가 비어 보이는데, 버려진 앞 페이지가 제일 오래된 = 판매자가 제일 먼저 답할 질문이다.
+describe('useQuestionQueue 시드 도중 커서가 죽을 때', () => {
+  it('받은 앞 페이지를 유지하고 오류를 띄우지 않는다', async () => {
+    script(
+      page(['a'], 'c1'),
+      page(['b'], 'c2'),
+      fails(API_ERROR_CODE.INVALID_CURSOR), // 3페이지 — 쥐고 있던 c2가 그사이 삭제됐다
+    )
+    const { api, sink } = setup([fromSocket('z')])
+
+    await api.load()
+
+    expect(getQueue).toHaveBeenCalledTimes(3)
+    expect(api.error.value).toBeNull()
+    expect(ids(sink)).toEqual(['a', 'b', 'z']) // 앞 2페이지도, 소켓 항목도 산다
+    expect(api.hasMore.value).toBe(true) // 남은 건 사실이라 「더 보기」는 뜬다
+  })
+
+  it('커서 실패가 아닌 오류는 그대로 오류다 — 삼키지 않는다', async () => {
+    script(page(['a'], 'c1'), fails(API_ERROR_CODE.INVALID_PAGE_SIZE))
+    const { api, sink } = setup()
+
+    await api.load()
+
+    expect(api.error.value).toBe('서버 오류')
+    expect(ids(sink)).toEqual([])
+  })
+})
+
+// 커서로 쥔 질문 **메시지가 소프트 삭제**되면 서버가 400 `INVALID_CURSOR`로 막는다 (S15P11A704-680).
+// 커서 조회는 `is_deleted = FALSE`만 걸고 `question_queue_status`는 안 보므로, 그 질문이
+// RESOLVED(답변 완료)·FILTERED(단순 검열)가 된 것만으로는 커서가 죽지 않는다 — 죽이는 것은
+// 호스트·관리자 삭제와 모더레이션 BLOCKED뿐이다.
+// 그 커서는 영영 못 쓰므로 예전에는 「더 보기」가 누를 때마다 같은 400만 반복했다 — 그 방에서 상한
+// 뒤의 질문을 볼 방법이 아예 없어진다. 복구는 커서를 버리고 첫 페이지부터 다시 받는 것뿐이다.
+describe('useQuestionQueue 커서가 무효해졌을 때', () => {
+  /** 시드가 상한에 걸려 커서를 쥔 상태 */
+  const seeded = async () => {
+    const ready = setup()
+    await ready.api.load()
+    expect(ready.api.hasMore.value).toBe(true)
+    return ready
+  }
+
+  it('INVALID_CURSOR면 커서를 버리고 처음부터 다시 받는다 — 오류를 띄우지 않는다', async () => {
+    script(
+      ...fillerPages(),
+      page(['a'], 'c6'), // 시드 완료
+      fails(API_ERROR_CODE.INVALID_CURSOR), // 「더 보기」 — 쥐고 있던 커서가 죽었다
+      ...fillerPages(),
+      page(['a', 'b'], null), // 재조회로 복구
+    )
+    const { api, sink } = await seeded()
+
+    await api.loadMore()
+
+    expect(api.error.value).toBeNull()
+    expect(ids(sink)).toEqual(['a', 'b'])
+    expect(api.hasMore.value).toBe(false)
+    expect(api.loadingMore.value).toBe(false)
+  })
+
+  // 복구가 항목을 붙여 놓고도 `lastAppended`가 0이면 화면이 「새로 불러온 질문은 없어요」로
+  // 읽어 준다(`ConsoleView.onLoadMoreQuestions`) — 비시각 사용자에겐 복구가 실패한 것으로 들린다.
+  it('복구로 늘어난 만큼을 통지 건수에 싣는다', async () => {
+    script(
+      ...fillerPages(),
+      page(['a'], 'c6'),
+      fails(API_ERROR_CODE.INVALID_CURSOR),
+      ...fillerPages(),
+      page(['a', 'b', 'c'], null), // 재조회로 2건이 늘었다
+    )
+    const { api, sink } = await seeded()
+
+    await api.loadMore()
+
+    expect(ids(sink)).toEqual(['a', 'b', 'c'])
+    expect(api.lastAppended.value).toBe(2)
+  })
+
+  it('재조회도 실패하면 그 오류를 띄우고 멈춘다 — 되풀이하지 않는다', async () => {
+    script(
+      ...fillerPages(),
+      page(['a'], 'c6'),
+      fails(API_ERROR_CODE.INVALID_CURSOR),
+      fails(API_ERROR_CODE.NOT_AUCTION_HOST), // 재조회 1페이지에서 바로 실패
+    )
+    const { api, onHostRejected } = await seeded()
+    const callsBefore = getQueue.mock.calls.length
+
+    await api.loadMore()
+
+    // 「더 보기」 1회 + 재조회 1회뿐이다. 재조회가 또 loadMore를 부르면 대본이 바닥나 던진다.
+    expect(getQueue.mock.calls.length).toBe(callsBefore + 2)
+    expect(onHostRejected).toHaveBeenCalledOnce() // 재조회 쪽 오류 처리가 그대로 산다
+  })
+
+  it('다른 오류는 재조회하지 않고 문구만 띄운다', async () => {
+    script(...fillerPages(), page(['a'], 'c6'), fails(API_ERROR_CODE.INVALID_PAGE_SIZE))
+    const { api } = await seeded()
+    const callsBefore = getQueue.mock.calls.length
+
+    await api.loadMore()
+
+    expect(getQueue.mock.calls.length).toBe(callsBefore + 1)
+    expect(api.error.value).toBe('서버 오류')
+    expect(api.hasMore.value).toBe(true) // 커서는 멀쩡하다 — 다시 누를 수 있다
+  })
+})
+
+// 답변 완료도 조회와 **같은 403(`NOT_AUCTION_HOST`)**을 쓴다 (S15P11A704-680).
+// 화면이 따로 잡던 시절엔 여기서만 오류 문구가 떴고 안내 카드로 안 바뀌어서, 큐가 그대로 남은 채
+// 눌러도 계속 실패했다.
+describe('useQuestionQueue 답변 완료', () => {
+  it('성공하면 큐에서 지운다', async () => {
+    const { api, sink } = setup([fromSocket('a'), fromSocket('b')])
+
+    await api.resolve('a')
+
+    expect(resolveApi).toHaveBeenCalledWith(7, 'a')
+    expect(ids(sink)).toEqual(['b'])
+    expect(api.resolving.value).toEqual([])
+  })
+
+  it('QUESTION_NOT_FOUND도 큐에서 지운다 — 서버 기준으로 처리가 끝난 항목이다', async () => {
+    resolveApi.mockRejectedValue(apiError(API_ERROR_CODE.QUESTION_NOT_FOUND))
+    const { api, sink } = setup([fromSocket('a')])
+
+    await api.resolve('a')
+
+    expect(ids(sink)).toEqual([])
+    expect(api.error.value).toBeNull()
+  })
+
+  it('NOT_AUCTION_HOST는 조회와 같은 안내 경로로 보낸다 — 문구만 띄우지 않는다', async () => {
+    resolveApi.mockRejectedValue(apiError(API_ERROR_CODE.NOT_AUCTION_HOST))
+    const { api, sink, onHostRejected } = setup([fromSocket('a')])
+
+    await api.resolve('a')
+
+    expect(onHostRejected).toHaveBeenCalledOnce()
+    expect(api.error.value).toBeNull()
+    expect(ids(sink)).toEqual(['a']) // 권한 문제라 큐는 손대지 않는다
+  })
+
+  it('그 밖의 오류는 문구를 띄우고 큐를 남긴다', async () => {
+    resolveApi.mockRejectedValue(apiError('SOMETHING_ELSE'))
+    const { api, sink } = setup([fromSocket('a')])
+
+    await api.resolve('a')
+
+    expect(api.error.value).toBe('서버 오류')
+    expect(ids(sink)).toEqual(['a'])
+  })
+
+  it('같은 질문의 중복 클릭은 한 번만 나간다', async () => {
+    let release: () => void = () => {}
+    resolveApi.mockImplementation(() => new Promise<void>((resolve) => (release = resolve)))
+    const { api } = setup([fromSocket('a')])
+
+    const first = api.resolve('a')
+    await api.resolve('a') // 잠긴 동안의 두 번째 클릭
+
+    expect(resolveApi).toHaveBeenCalledOnce()
+    release()
+    await first
   })
 })

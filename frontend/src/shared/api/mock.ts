@@ -7,8 +7,7 @@
 // 아직 목으로 남은 것 (2026-08-01 기준). **이유가 둘로 갈린다 — 섞어 적으면 또 낡는다.**
 //
 // (가) **서버에 해당 컨트롤러가 없다:**
-//   질문(Q&A) 큐·처리(`/auctions/{id}/questions`) · 실시간 상태 스냅샷(`/auctions/{id}/realtime-state`) ·
-//   콘솔 시연 상태 ·
+//   실시간 상태 스냅샷(`/auctions/{id}/realtime-state`) · 콘솔 시연 상태 ·
 //   경매 결과 조회·예측 결과 분포 — **API 목이 아니라 화면 데모다**(아래 ※) ·
 //   **라이브·대기방 소켓** — 목 모드에서는 STOMP 대신 `mocks/liveFeed`·`mocks/waitingRoom`이
 //   스토어를 구동한다(`stores/live.ts` `connect()`). REST가 전부 실 호출이 된 지금, 목 스위치가
@@ -40,6 +39,11 @@
 // ⚠️ 다만 목 모드에서 실 이력이 오는 것은 **방 입장 시드(첫 페이지)뿐이다.** 목 피드가 흘리는 채팅의
 //    id는 `mock-*`이라 커서로 쓸 수 없고(서버가 26자 ULID를 요구해 400 INVALID_CURSOR), 그다음
 //    위로 스크롤은 시드가 실어 온 실 id부터만 이어진다.
+//
+// CHAT-06 질문 큐는 2026-08-02에 실 호출로 바뀌었다 (S15P11A704-680) — `QuestionQueueController`가
+// 조회·제거 둘 다 들고 있다. 목 질문 3건이 사라져서 **목 모드에서도 큐는 실제 대기 질문만 보인다**
+// (판매자가 아니면 403 `NOT_AUCTION_HOST`로 안내 카드가 뜬다). `QUESTION_REMOVED`도 실발행으로
+// 바뀌었다(해결·검열 2·삭제 4곳).
 //
 // ※ 결과 화면 둘: `shared/api/results.ts`(S15P11A704-518)도 `predictions.ts`의
 //   `getPredictionResults`(S15P11A704-520)도 실 호출만 한다 — 서버에 `AuctionResultController`·
