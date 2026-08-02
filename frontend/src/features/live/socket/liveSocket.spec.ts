@@ -293,7 +293,7 @@ describe('questions 구독 — 판매자 경로만 (S15P11A704-541)', () => {
 describe('개인 에러 큐 — 채팅 거절만 실패 통지 (S15P11A704-558)', () => {
   const ERRORS = '/user/queue/errors'
   const CHAT_DEST = '/app/auctions/42/chat'
-  const MUTED_MESSAGE = '채팅이 제한되어 메시지를 보낼 수 없어요.'
+  const MUTED_MESSAGE = '일시적으로 채팅이 제한되었습니다.'
 
   // 에러 프레임을 흘리고 실패 통지 스파이를 돌려준다.
   const emitError = (data: Record<string, unknown>) => {
@@ -326,6 +326,34 @@ describe('개인 에러 큐 — 채팅 거절만 실패 통지 (S15P11A704-558)'
     })
 
     expect(onFailed).not.toHaveBeenCalled()
+  })
+
+  // BE는 SEND destination에만 `/app` 프리픽스를 쓴다. 접미사(`/chat`)만 보면 채팅 토픽 SUBSCRIBE 거부의
+  // receipt가 correlationId를 달고 왔을 때 남의 실패로 내 낙관 행이 실패 표시된다.
+  it('`/app` SEND가 아닌 `/topic/.../chat` 거부는 통지하지 않는다 — 구독 receipt 오탐 방지', () => {
+    const onFailed = emitError({
+      code: 'SUBSCRIPTION_DENIED',
+      message: '권한이 없어요.',
+      refDestination: '/topic/auctions/42/chat',
+      correlationId: 'req-1',
+    })
+
+    expect(onFailed).not.toHaveBeenCalled()
+  })
+
+  // 채팅 실패로 라우팅되는 경로도 콘솔 흔적을 남긴다 — 조용히 삼키면 서버 거절을 추적할 수 없다.
+  it('채팅 거절로 라우팅해도 콘솔 경고는 남긴다', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onFailed = emitError({
+      code: 'CHAT_MUTED',
+      message: MUTED_MESSAGE,
+      refDestination: CHAT_DEST,
+      correlationId: 'req-1',
+    })
+
+    expect(onFailed).toHaveBeenCalledWith('req-1', MUTED_MESSAGE)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('WS 에러'), 'CHAT_MUTED')
+    warn.mockRestore()
   })
 
   it('correlationId가 없으면 어느 행인지 모르므로 통지하지 않는다', () => {

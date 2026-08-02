@@ -203,13 +203,11 @@ watch(
 const failedCount = computed(() => messages.value.filter((m) => m.failed === true).length)
 watch(failedCount, (now, before) => {
   if (now <= before) return
-  // 서버가 사유를 줬으면(558) 그것부터 읽는다 — 인라인 문구와 같은 정보가 화면을 못 보는 쪽에도 가야 한다.
+  // 사유(558)는 **덧붙이고 대체하지 않는다** — BE publicMessage 중 SLOW_MODE_LIMIT("잠시 후 다시 채팅을 보내
+  // 주세요.")·CHAT_CONTENT_INVALID("채팅 내용을 확인해 주세요.")는 전송이 실패했다는 사실 자체를 말하지 않는다
+  // (chat/application/ChatSendErrorCode.java). 사유로 갈아 끼우면 "안 나갔다"를 잃는다.
   const reason = [...messages.value].reverse().find((m) => m.failed === true)?.failReason
-  announce(
-    reason
-      ? `${reason} 다시 시도할 수 있어요.`
-      : '보낸 메시지가 전송되지 않았어요. 다시 시도할 수 있어요.',
-  )
+  announce(`보낸 메시지가 전송되지 않았어요.${reason ? ` ${reason}` : ''} 다시 시도할 수 있어요.`)
 })
 
 const draft = ref('')
@@ -485,8 +483,10 @@ function demoSendFailure() {
   if (mine?.clientMessageId)
     live.markChatFailed(
       mine.clientMessageId,
-      // 실제 문구는 서버 publicMessage다 — 시연은 뮤트 거절 케이스를 흉내 낸다.
-      withReason ? '채팅이 제한되어 메시지를 보낼 수 없어요.' : undefined,
+      // 실제 BE publicMessage를 그대로 쓴다(ChatSendErrorCode). CHAT_CONTENT_INVALID를 고른 이유는
+      // 이 문구가 전송 실패 사실을 전혀 말하지 않는 최악 케이스라 — 「전송 실패」 병기가 실제로 필요한지
+      // 시연에서 바로 드러난다. 창작 문구를 쓰면 그 검증이 안 된다.
+      withReason ? '채팅 내용을 확인해 주세요.' : undefined,
     )
 }
 
@@ -668,9 +668,14 @@ function demoDuplicateMessage() {
             title="약관에 따라 일부 내용이 가려졌어요"
             >검열됨</span
           >
-          <!-- 전송 실패(S15P11A704-383·400) — 대기 큐 상한 초과로 폐기됨. 재입력 신호라 흐리게 안 하고
-             중립 표식으로 주의를 끈다(레드=기능색이라 배제, 규칙 1). 재시도(같은 clientMessageId, 멱등)·닫기 경로 -->
-          <span v-if="m.failed" class="ml-1.5 inline-flex items-center gap-1.5 text-[11.5px]">
+          <!-- 전송 실패 — 세 경로가 여기로 모인다: 대기 큐 상한 초과 폐기(383)·에코 없는 전송 타임아웃(424)·
+             개인 에러 큐를 통한 서버 거절(558). 재입력 신호라 흐리게 안 하고 중립 표식으로 주의를 끈다
+             (레드=기능색이라 배제, 규칙 1). 재시도(같은 clientMessageId, 멱등)·닫기 경로.
+             flex-wrap: 사유가 길면 문구 + 버튼 2개가 패널 폭을 넘어 잘린다 — 넘치면 줄을 바꾼다. -->
+          <span
+            v-if="m.failed"
+            class="ml-1.5 inline-flex flex-wrap items-center gap-1.5 text-[11.5px]"
+          >
             <!-- 표식을 키우고(10 → 11.5px) 굵게, 아이콘을 붙였다(S15P11A704-424). 이전엔 text-dim 10px라
                  "주의를 끈다"는 의도와 실제 렌더가 어긋났다. 색이 아니라 크기·굵기·아이콘으로 대비를 만든다. -->
             <span class="text-ink inline-flex items-center gap-1 font-semibold">
@@ -690,8 +695,10 @@ function demoDuplicateMessage() {
                 <path d="M12 9v4" />
                 <path d="M12 17h.01" />
               </svg>
-              <!-- 서버가 준 사유(WS-04 publicMessage, S15P11A704-558)가 있으면 그대로, 없으면 기본 문구 -->
-              {{ m.failReason ?? '전송 실패' }}
+              <!-- 서버 사유(WS-04 publicMessage, S15P11A704-558)는 **병기**한다 — 대체하면 안 된다.
+                   SLOW_MODE_LIMIT·CHAT_CONTENT_INVALID의 문구는 전송이 실패했다는 사실을 말하지 않아서
+                   (ChatSendErrorCode.java) 사유만 남기면 "안 나갔다"가 사라진다. -->
+              {{ m.failReason ? `전송 실패 — ${m.failReason}` : '전송 실패' }}
             </span>
             <button
               type="button"

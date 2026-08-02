@@ -122,14 +122,21 @@ function handleWsError(event: RawEvent): void {
     void reauth()
     return
   }
+  // 라우팅 여부와 무관하게 먼저 남긴다 — 채팅 실패로 라우팅되는 에러가 콘솔에서 조용히 사라지면
+  // 서버 거절을 추적할 흔적이 없어진다.
+  console.warn('[live/socket] WS 에러:', code)
   // 채팅 SEND 거절(뮤트·슬로우 모드·상태 위반 등, S15P11A704-558). BE가 correlationId에 요청의 clientMessageId를,
   // refDestination에 원 SEND destination을 실어 주므로 낙관 행을 바로 찾아 **사유와 함께** 실패로 표시한다
   // — 없으면 10초 타임아웃(424) 뒤에야 사유 없는 「전송 실패」가 뜬다.
-  if (data?.correlationId && data.refDestination?.endsWith('/chat')) {
+  // `/app` 프리픽스까지 본다: BE는 SEND에만 그 프리픽스를 쓰고, SUBSCRIBE 거부 receipt의 refDestination은
+  // `/topic/...`이다. 접미사만 보면 `/topic/auctions/{id}/chat` 구독 거부가 남의 낙관 행을 실패로 만든다.
+  if (
+    data?.correlationId &&
+    data.refDestination?.startsWith('/app/') &&
+    data.refDestination.endsWith('/chat')
+  ) {
     onChatDropped?.(data.correlationId, data.message ?? undefined)
-    return
   }
-  console.warn('[live/socket] WS 에러:', code)
 }
 
 async function reauth(): Promise<void> {

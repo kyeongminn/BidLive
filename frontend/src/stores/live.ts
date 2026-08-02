@@ -595,8 +595,9 @@ export const useLiveStore = defineStore('live', {
       }
       const next = [...this.chat]
       // 목 모드(chatPublish null)는 에코가 없어 영구 대기를 피하려 pending을 안 세운다(sendChat과 동일, 리뷰 3).
-      // 지난 실패 사유(558)는 지운다 — 다시 거절되면 그때 새 사유가 붙고, 남겨두면 낡은 문구가 재실패에 딸려 온다.
-      next[idx] = { ...row, failed: false, pending: chatPublish !== null, failReason: undefined }
+      // 지난 실패 사유(558)는 여기서 지우지 않는다 — 다시 실패하는 유일한 경로인 markChatFailed가 failReason을
+      // 항상 덮어쓰므로(사유 없으면 undefined) 낡은 문구가 남을 수 없다. 지우는 코드는 도달 불가였다.
+      next[idx] = { ...row, failed: false, pending: chatPublish !== null }
       this.chat = next
       chatPublish?.(payload)
       // 재시도도 pending으로 돌아가므로 같은 타임아웃을 다시 건다 — 없으면 재시도만 영구 대기에 빠진다(424).

@@ -78,10 +78,10 @@ describe('useLiveStore.markChatFailed', () => {
     const store = useLiveStore()
     store.chat = [chatRow({ clientMessageId: 'c1', pending: true })]
 
-    store.markChatFailed('c1', '채팅이 제한되어 메시지를 보낼 수 없어요.')
+    store.markChatFailed('c1', '일시적으로 채팅이 제한되었습니다.')
 
     expect(store.chat[0].failed).toBe(true)
-    expect(store.chat[0].failReason).toBe('채팅이 제한되어 메시지를 보낼 수 없어요.')
+    expect(store.chat[0].failReason).toBe('일시적으로 채팅이 제한되었습니다.')
   })
 
   it('에코로 확정된 행(서버 id)은 실패로 만들지 않는다 — 에코와 ERROR가 겹치면 에코가 이긴다', () => {
@@ -89,7 +89,7 @@ describe('useLiveStore.markChatFailed', () => {
     // 에코는 clientMessageId를 유지한 채 행을 서버 값으로 교체한다(임시키 opt- 소멸).
     store.chat = [chatRow({ id: 'srv-1', clientMessageId: 'c1', pending: undefined })]
 
-    store.markChatFailed('c1', '채팅이 제한되어 메시지를 보낼 수 없어요.')
+    store.markChatFailed('c1', '일시적으로 채팅이 제한되었습니다.')
 
     expect(store.chat[0].failed).toBeUndefined()
     expect(store.chat[0].failReason).toBeUndefined()
@@ -320,15 +320,6 @@ describe('useLiveStore 전송 실패 조치 (S15P11A704-400)', () => {
     expect(store.chat[0].pending).toBe(false)
     expect(store.chat[0].clientMessageId).toBe('c1') // 멱등 — 같은 키 재사용
     expect(store.chat[0].text).toBe('안녕하세요')
-  })
-
-  it('retryChat: 지난 실패 사유를 지운다 — 낡은 문구가 재실패에 딸려 오지 않게(S15P11A704-558)', () => {
-    const store = useLiveStore()
-    store.chat = [{ ...failedRow('c1'), failReason: '채팅이 제한되어 메시지를 보낼 수 없어요.' }]
-
-    store.retryChat('c1')
-
-    expect(store.chat[0].failReason).toBeUndefined()
   })
 
   it('retryChat: 실패 상태가 아니면 무시', () => {
