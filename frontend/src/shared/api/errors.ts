@@ -28,6 +28,11 @@ export const API_ERROR_CODE = {
    * 「연결이 안 된다」로만 보이고, 실제로 봐야 할 것은 응답 모양이다.
    */
   MEDIA_TOKEN_SHAPE_UNEXPECTED: 'MEDIA_TOKEN_SHAPE_UNEXPECTED',
+  /**
+   * API 자리에서 200 `text/html`이 왔다 — nginx SPA 폴백이 index.html을 돌려준 것이다
+   * (S15P11A704-671). 그냥 두면 화면이 HTML을 데이터로 받아 「로딩 성공 + 빈 화면」이 된다.
+   */
+  SPA_FALLBACK_HTML: 'SPA_FALLBACK_HTML',
 
   // ── 인증·회원 (MEM-01·MEM-02) ──
   UNAUTHORIZED: 'UNAUTHORIZED',
