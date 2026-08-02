@@ -25,8 +25,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** 환불 멱등성, 가용 잔액 검증과 지갑·원장 변경 흐름을 검증한다. */
+/** 환불 검증·원장 저장과 Redis 동기화 이벤트 발행을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class TradePointRefundServiceTest {
 
@@ -37,12 +38,17 @@ class TradePointRefundServiceTest {
 
 	@Mock
 	private TradePointRefundPersistence persistence;
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
 
 	private TradePointRefundService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new TradePointRefundService(persistence);
+		service = new TradePointRefundService(
+			persistence,
+			eventPublisher
+		);
 	}
 
 	@Test
@@ -84,6 +90,16 @@ class TradePointRefundServiceTest {
 			50_000L,
 			IDEMPOTENCY_KEY
 		));
+		verify(eventPublisher).publishEvent(
+			new TradeWalletBalanceChangedEvent(
+				25L,
+				1003L,
+				-30_000L,
+				0L,
+				120_000L,
+				50_000L
+			)
+		);
 	}
 
 	@Test

@@ -9,6 +9,7 @@ import java.net.Socket;
 import java.util.concurrent.TimeUnit;
 
 import com.ssafy.bidlive.common.support.redis.RealtimeWalletRedisKey;
+import com.ssafy.bidlive.wallet.application.TradeWalletBalanceChangedEvent;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,7 +20,7 @@ import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-/** 실제 Redis에서 TRADE 지갑 최초 적재와 기존·부분 상태 보호를 검증한다. */
+/** 실제 Redis에서 TRADE 지갑 최초 적재와 커밋 변경의 원자 동기화를 검증한다. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RedisTradeWalletRealtimeStateIntegrationTest {
 
@@ -127,6 +128,116 @@ class RedisTradeWalletRealtimeStateIntegrationTest {
 		assertThat(heldBalance()).isNull();
 	}
 
+	@Test
+	void appliesCommittedBalanceDeltaOnlyOnce() {
+		putBalances("150000", "50000");
+		TradeWalletBalanceChangedEvent event = change(
+			1003L,
+			-30_000L,
+			0L,
+			120_000L,
+			50_000L
+		);
+
+		realtimeState.synchronizeCommittedChange(event);
+		realtimeState.synchronizeCommittedChange(event);
+
+		assertThat(availableBalance()).isEqualTo("120000");
+		assertThat(heldBalance()).isEqualTo("50000");
+	}
+
+	@Test
+	void skipsDeltaWhenStateAlreadyMatchesCommittedSnapshot() {
+		putBalances("120000", "50000");
+
+		realtimeState.synchronizeCommittedChange(change(
+			1003L,
+			-30_000L,
+			0L,
+			120_000L,
+			50_000L
+		));
+
+		assertThat(availableBalance()).isEqualTo("120000");
+		assertThat(heldBalance()).isEqualTo("50000");
+	}
+
+	@Test
+	void appliesOutOfOrderCommittedDeltasWithoutLosingEitherChange() {
+		putBalances("100000", "100000");
+
+		realtimeState.synchronizeCommittedChange(change(
+			1002L,
+			20_000L,
+			-20_000L,
+			170_000L,
+			80_000L
+		));
+		realtimeState.synchronizeCommittedChange(change(
+			1001L,
+			50_000L,
+			0L,
+			150_000L,
+			100_000L
+		));
+
+		assertThat(availableBalance()).isEqualTo("170000");
+		assertThat(heldBalance()).isEqualTo("80000");
+	}
+
+	@Test
+	void restoresMissingStateFromNewestSnapshotAndIgnoresOlderEvent() {
+		realtimeState.synchronizeCommittedChange(change(
+			1002L,
+			20_000L,
+			-20_000L,
+			170_000L,
+			80_000L
+		));
+		realtimeState.synchronizeCommittedChange(change(
+			1001L,
+			50_000L,
+			0L,
+			150_000L,
+			100_000L
+		));
+
+		assertThat(availableBalance()).isEqualTo("170000");
+		assertThat(heldBalance()).isEqualTo("80000");
+	}
+
+	@Test
+	void rejectsNegativeResultAndRollsBackBothRedisBalances() {
+		putBalances("10000", "0");
+
+		assertThatThrownBy(() -> realtimeState.synchronizeCommittedChange(
+			change(1004L, -20_000L, 0L, 0L, 0L)
+		))
+			.isInstanceOf(IllegalStateException.class)
+			.hasMessageContaining("negative");
+
+		assertThat(availableBalance()).isEqualTo("10000");
+		assertThat(heldBalance()).isEqualTo("0");
+	}
+
+	@Test
+	void rejectsSynchronizationAgainstPartialRealtimeWallet() {
+		redisTemplate.opsForHash().put(
+			RealtimeWalletRedisKey.tradeAvailableBalancesKey(),
+			Long.toString(MEMBER_ID),
+			"150000"
+		);
+
+		assertThatThrownBy(() -> realtimeState.synchronizeCommittedChange(
+			change(1003L, -30_000L, 0L, 120_000L, 50_000L)
+		))
+			.isInstanceOf(IllegalStateException.class)
+			.hasMessageContaining("partially initialized");
+
+		assertThat(availableBalance()).isEqualTo("150000");
+		assertThat(heldBalance()).isNull();
+	}
+
 	private void putBalances(String availableBalance, String heldBalance) {
 		redisTemplate.opsForHash().put(
 			RealtimeWalletRedisKey.tradeAvailableBalancesKey(),
@@ -137,6 +248,23 @@ class RedisTradeWalletRealtimeStateIntegrationTest {
 			RealtimeWalletRedisKey.tradeHeldBalancesKey(),
 			Long.toString(MEMBER_ID),
 			heldBalance
+		);
+	}
+
+	private TradeWalletBalanceChangedEvent change(
+		long ledgerId,
+		long availableDelta,
+		long heldDelta,
+		long availableBalanceAfter,
+		long heldBalanceAfter
+	) {
+		return new TradeWalletBalanceChangedEvent(
+			MEMBER_ID,
+			ledgerId,
+			availableDelta,
+			heldDelta,
+			availableBalanceAfter,
+			heldBalanceAfter
 		);
 	}
 

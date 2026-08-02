@@ -27,8 +27,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** 충전 멱등성, 한도와 지갑·원장 변경 흐름을 검증한다. */
+/** 충전 검증·원장 저장과 Redis 동기화 이벤트 발행을 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class TradePointChargeServiceTest {
 
@@ -39,6 +40,8 @@ class TradePointChargeServiceTest {
 
 	@Mock
 	private TradePointChargePersistence persistence;
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
 
 	private TradePointChargeService service;
 
@@ -46,6 +49,7 @@ class TradePointChargeServiceTest {
 	void setUp() {
 		service = new TradePointChargeService(
 			persistence,
+			eventPublisher,
 			Clock.fixed(NOW, ZoneOffset.UTC)
 		);
 	}
@@ -91,6 +95,16 @@ class TradePointChargeServiceTest {
 			50_000L,
 			IDEMPOTENCY_KEY
 		));
+		verify(eventPublisher).publishEvent(
+			new TradeWalletBalanceChangedEvent(
+				25L,
+				1002L,
+				100_000L,
+				0L,
+				150_000L,
+				50_000L
+			)
+		);
 	}
 
 	@Test

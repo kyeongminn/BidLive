@@ -19,7 +19,7 @@
 | 구현 | ✅ **구현됨** — `TradePointOperationService` (S15P11A704-498) — 홀드·해제·정산 (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | BE↔BE, BE 내부 |
-| 의존 대상 | PostgreSQL, 포인트, 경매 |
+| 의존 대상 | PostgreSQL, Redis, 포인트, 경매 |
 | 마지막 수정 | 2026-07-27 02:08:14Z |
 
 ## 요약
@@ -92,6 +92,9 @@ settle(referenceType, referenceId, memberId, amount, idempotencyKey)
 - 지갑 잔액과 홀드액은 음수가 될 수 없다.
 - 동일 `idempotencyKey` 요청은 한 번만 처리한다.
 - 지갑 갱신과 포인트 원장 생성은 하나의 DB 트랜잭션으로 처리한다.
+- 입찰 `HOLD`는 원자적 입찰 처리에서 Redis 잔액을 먼저 변경하므로 DB 커밋 후 같은 금액을 다시 반영하지 않는다.
+- `RELEASE`, `SETTLEMENT`는 DB 커밋 뒤 `ledgerId` 기준으로 Redis 가용·홀드 잔액을 원자적으로 동기화한다.
+- Redis 지갑이 없으면 커밋 결과 스냅샷으로 복원하고, 중복되거나 복원 기준 원장보다 오래된 이벤트는 적용하지 않는다.
 ## 오류 응답
 <table>
 <tr>
@@ -132,6 +135,7 @@ settle(referenceType, referenceId, memberId, amount, idempotencyKey)
 → balance/heldAmount 원자적 변경
 → HOLD/RELEASE/SETTLEMENT 원장 생성
 → 트랜잭션 커밋
+→ RELEASE/SETTLEMENT Redis 잔액 원자 동기화
 → 변경된 지갑 상태 반환
 ```
 ## 원장 원칙
@@ -143,4 +147,3 @@ settle(referenceType, referenceId, memberId, amount, idempotencyKey)
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [포인트 홀드·해제·정산 처리 원본](https://app.notion.com/556776ebfd68837fb96c81286be9a8e0)
-

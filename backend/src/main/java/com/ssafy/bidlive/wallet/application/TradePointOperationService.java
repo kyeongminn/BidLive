@@ -18,21 +18,25 @@ import com.ssafy.bidlive.wallet.domain.PointLedgerReferenceType;
 import com.ssafy.bidlive.wallet.domain.TradePointOperationType;
 import com.ssafy.bidlive.wallet.domain.WalletType;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 입찰·경매·거래 모듈이 사용하는 거래 포인트 홀드 내부 서비스다. */
+/** 거래 포인트 작업을 DB에 반영하고 해제·정산의 Redis 동기화를 예약한다. */
 @Service
 public class TradePointOperationService {
 
 	private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 100;
 
 	private final TradePointOperationPersistence persistence;
+	private final ApplicationEventPublisher eventPublisher;
 
 	public TradePointOperationService(
-		TradePointOperationPersistence persistence
+		TradePointOperationPersistence persistence,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this.persistence = persistence;
+		this.eventPublisher = eventPublisher;
 	}
 
 	@Transactional
@@ -135,10 +139,21 @@ public class TradePointOperationService {
 		);
 
 		try {
-			return result(
-				operation,
-				persistence.save(operation)
-			);
+			OperationLedgerRecord ledger = persistence.save(operation);
+			TradePointOperationResult result = result(operation, ledger);
+			if (operationType != HOLD) {
+				eventPublisher.publishEvent(
+					new TradeWalletBalanceChangedEvent(
+						command.memberId(),
+						ledger.ledgerId(),
+						operation.availableDelta(),
+						operation.heldDelta(),
+						ledger.availableBalanceAfter(),
+						ledger.heldBalanceAfter()
+					)
+				);
+			}
+			return result;
 		} catch (DataIntegrityViolationException exception) {
 			throw new TradePointOperationException(
 				DUPLICATE_LEDGER_REFERENCE,
