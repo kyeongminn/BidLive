@@ -228,7 +228,7 @@
 | --- | --- | --- | --- | --- | --- |
 | ❌ | ❌ | `AI-01` | `POST` | [/api/v1/ai/products/analyze](./product/ai-01-post-ai-products-analyze-e36776eb.md) | 매핑 없음 (`97`, 프론트 `415`) / 프론트 호출 0건 |
 | ❌ | ❌ | `AI-02` | `POST` | [/api/v1/ai/price-recommendations](./product/ai-02-post-ai-price-recommendations-12b776eb.md) | 매핑 없음 (`98`, 프론트 `415`) / 프론트 호출 0건 |
-| ✅ | ❌ | `AI-04` | `POST` | [/api/v1/ai/products/inspect](./product/ai-04-post-ai-products-inspect-d62776eb.md) | `ProductInspectionController` (`SecurityConfig:117`) / 상품 등록 화면에 호출부 없음 |
+| ✅ | ✅ | `AI-04` | `POST` | [/api/v1/ai/products/inspect](./product/ai-04-post-ai-products-inspect-d62776eb.md) | `ProductInspectionController` (`SecurityConfig:117`) / `RoomCreateView.vue` 1단계 「다음」에서 호출 |
 
 ### `report` — 2건
 
@@ -275,9 +275,9 @@
 
 숫자는 전부 **행 수**이고, 괄호 안은 표에서 그 묶음을 뽑는 조건이다.
 
-**① 서버에 붙었는데 화면이 안 쓴다 — 8행** (구현 ✅ · 연동 ❌).
+**① 서버에 붙었는데 화면이 안 쓴다 — 7행** (구현 ✅ · 연동 ❌).
 `ROOM-08` · `CHAT-02` POST · `CHAT-02` DELETE · `DEAL-01` · `LIVE_ENDED` · `LIVE-06` ·
-`PRED-04`(BE는 `103` 완료) · `AI-04`. **프론트 작업만 남았다.**
+`PRED-04`(BE는 `103` 완료). **프론트 작업만 남았다.**
 
 **② 화면 계약에 비해 서버 구현이 부족하다 — 12행.**
 
