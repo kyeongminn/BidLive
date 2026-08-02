@@ -84,6 +84,8 @@ BettingPointGrantResult grant(BettingPointGrantCommand command)
 - `(memberId, grantType, sourceId)`에 UNIQUE 제약을 둔다.
 - 중복 요청은 다시 지급하지 않고 기존 결과를 성공으로 반환한다.
 - 지갑 잔액 증가와 포인트 원장 생성은 하나의 트랜잭션으로 처리한다.
+- 신규 GRANT 원장과 BETTING 지갑 변경이 커밋되면 지급액만큼 Redis의 BETTING
+  가용 잔액을 증가시킨다.
 - 가입·출석·시청 보상액은 서버 정책값으로 결정하며 클라이언트 입력을 신뢰하지 않는다.
 - `PNT-05`는 예측의 적중 여부나 배당액을 계산하지 않는다.
 - 가입·출석·시청 같은 일반 보상은 원장 유형 `GRANT`를 사용한다.
