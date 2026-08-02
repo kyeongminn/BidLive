@@ -197,6 +197,28 @@ describe('ChatPanel — 앞단 트림 스크롤 보정 (S15P11A704-392)', () => 
     expect(geo.scrollTop).toBe(480)
   })
 
+  // 상한 트림은 항상 앞단(=시야 위)이라 위치를 안 따져도 맞았지만, CHAT_DELETED(S15P11A704-681)는
+  // 아무 위치의 행이나 지운다 — 시야 안·아래가 사라지면 아래가 위로 당겨질 뿐이라 보정하면 그만큼 튄다.
+  it('미지원 + 시야 아래 행이 사라지면 보정하지 않는다 (CHAT_DELETED)', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('a'), msg('b'), msg('c'), msg('d'), msg('e')]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+    const geo = stubGeometry(wrapper, {
+      rowHeight: 20,
+      scrollTop: 30,
+      scrollHeight: 1000,
+      clientHeight: 300,
+    })
+
+    // c(index 2)의 아래 경계는 60 — scrollTop 30보다 아래라 시야 안이다(앞단 트림이 아니다)
+    live.chat = [msg('a'), msg('b'), msg('d'), msg('e')]
+    await flushPromises()
+
+    expect(geo.scrollTop).toBe(30)
+  })
+
   it('overflow-anchor 지원(Chrome·FF): 네이티브 앵커링에 맡기고 수동 보정하지 않는다', async () => {
     // 같은 상황이지만 지원 브라우저 → 수동 보정을 건너뛰어 scrollTop을 안 건드린다(멀쩡한 경로 무변경).
     const geo = await mountAndTrim(true, 500)
@@ -1135,7 +1157,7 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
   // 서버 확정 행 — id가 ULID다. msg()는 낙관 행(`opt-`)이라 고정 대상이 아니다.
   const confirmed = (key: string): ChatMessage => ({
     ...msg(key),
-    id: `01J8W3P2N9KQ4${key}`,
+    id: `01J8W3P2N9KQ4RSTVWXYZ0123${key}`,
     clientMessageId: null,
   })
 
@@ -1184,7 +1206,7 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
     await pinButtons(wrapper)[0].trigger('click')
     await flushPromises()
 
-    expect(pinNoticeMock).toHaveBeenCalledWith(7, '01J8W3P2N9KQ4T')
+    expect(pinNoticeMock).toHaveBeenCalledWith(7, '01J8W3P2N9KQ4RSTVWXYZ0123T')
     expect(live.pinnedNotice).toBeNull() // 응답으로 스토어를 덮지 않는다(NOTICE_PINNED가 주인)
   })
 
@@ -1195,7 +1217,7 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
 
   it('고정 공지 배너의 해제 버튼도 판매자에게만 보이고, 누르면 해제 API를 부른다', async () => {
     const { live, wrapper } = await mounted({ canPin: true })
-    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4T', content: '택배비 포함가입니다' }
+    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4RSTVWXYZ0123T', content: '택배비 포함가입니다' }
     await flushPromises()
 
     await wrapper.get('[aria-label="고정 공지 해제"]').trigger('click')
@@ -1207,7 +1229,7 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
   // canPin 미지정(구매자·대기방)에서 두 액션이 **모두** 없어야 한다는 것을 한 번에 본다 — 배너 자체는 보인다.
   it('구매자에게는 배너만 보이고 고정·해제 액션이 없다 — 대기방 등 다른 화면도 무변경이다', async () => {
     const { live, wrapper } = await mounted({})
-    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4T', content: '택배비 포함가입니다' }
+    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4RSTVWXYZ0123T', content: '택배비 포함가입니다' }
     await flushPromises()
 
     expect(wrapper.text()).toContain('택배비 포함가입니다')
@@ -1230,7 +1252,7 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
   it('해제가 실패해도 마찬가지다', async () => {
     unpinNoticeMock.mockRejectedValue(new Error('호스트가 아닙니다'))
     const { live, wrapper } = await mounted({ canPin: true })
-    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4T', content: '공지' }
+    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4RSTVWXYZ0123T', content: '공지' }
     await flushPromises()
 
     await wrapper.get('[aria-label="고정 공지 해제"]').trigger('click')
@@ -1244,9 +1266,11 @@ describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
 // 노출 분기가 고정(canPin)과 **다른 값**이라는 것이 이 describe의 핵심이다 — 삭제는 운영자도 되는데
 // 한 값으로 합치면 운영자에게 고정 버튼까지 보이고, 그건 서버가 NOT_AUCTION_HOST로 되돌린다.
 describe('ChatPanel — 메시지 삭제 액션 (S15P11A704-681)', () => {
+  // id는 **26자 정규 ULID**여야 한다 — 서버 ChatMessageId가 길이를 검증해 짧으면 400 INVALID_MESSAGE_ID다
+  // (S15P11A704-613). 픽스처가 14자면 실제로는 못 나갈 값으로 테스트가 통과한다.
   const confirmed = (key: string): ChatMessage => ({
     ...msg(key),
-    id: `01J8W3P2N9KQ4${key}`,
+    id: `01J8W3P2N9KQ4RSTVWXYZ0123${key}`,
     clientMessageId: null,
   })
 
@@ -1287,7 +1311,7 @@ describe('ChatPanel — 메시지 삭제 액션 (S15P11A704-681)', () => {
     await deleteButtons(wrapper)[0].trigger('click')
     await flushPromises()
 
-    expect(deleteChatMessageMock).toHaveBeenCalledWith(7, '01J8W3P2N9KQ4T')
+    expect(deleteChatMessageMock).toHaveBeenCalledWith(7, '01J8W3P2N9KQ4RSTVWXYZ0123T')
     expect(live.chat).toHaveLength(1) // 낙관적으로 지우지 않는다 — 403·404면 되살릴 방법이 없다
   })
 
@@ -1317,6 +1341,21 @@ describe('ChatPanel — 메시지 삭제 액션 (S15P11A704-681)', () => {
     const alert = wrapper.get('[role="alert"]')
     expect(alert.text()).toContain('메시지를 삭제하지 못했어요')
     expect(alert.text()).toContain('권한이 없습니다')
+  })
+
+  // 지운 메시지가 공지였다면 서버는 CHAT_DELETED와 함께 NOTICE_UNPINNED도 보낸다 — 스트립이 고정·삭제
+  // 공용이라, 출처를 안 가리면 그 에코가 방금 띄운 삭제 실패 사유를 읽기도 전에 지운다.
+  it('삭제 실패 문구는 공지 배너가 바뀌어도 남는다 — 관계없는 사건이다', async () => {
+    deleteChatMessageMock.mockRejectedValue(new Error('권한이 없습니다'))
+    const { live, wrapper } = await mounted({ canDelete: true })
+
+    await deleteButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4RSTVWXYZ0123T', content: '택배비 포함가입니다' }
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('메시지를 삭제하지 못했어요')
   })
 })
 

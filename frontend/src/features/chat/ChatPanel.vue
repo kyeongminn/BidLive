@@ -314,6 +314,12 @@ const supportsScrollAnchor =
 // 「다음 행의 offsetTop − 이 행의 offsetTop」(자기 높이 + 뒤 간격)이라, 제거가 중간·불연속이어도 정확하다.
 // 메시지 행만 [data-chat-row]로 집는다 — el.children 순서에 기대지 않아 날짜 구분선·시스템 행이 껴도 안전(리뷰 3).
 // jsdom 등 레이아웃이 없으면 offsetTop이 0이라 보정이 no-op(무해).
+//
+// **시야 위에서 사라진 행만 센다**(S15P11A704-681). scrollTop을 줄이는 보정은 「내가 보던 것이 위로 밀렸다」를
+// 되돌리는 것인데, 그건 사라진 행이 시야보다 **위**에 있었을 때만 참이다. 시야 안·아래 행이 사라지면 아래가
+// 위로 당겨질 뿐 보던 지점은 그대로라, 거기에 보정까지 걸면 화면이 그 높이만큼 튄다.
+// 상한 트림(capChat)은 항상 앞단이라 이 구분이 없어도 됐지만, CHAT_DELETED(681)는 **아무 위치의 행이나** 지운다
+// — 사용자가 직접 닫은 실패 행(skipTrimOnce)이 같은 이유로 이미 예외였던 것을, 모든 제거 경로에 일반화한다.
 function measureRemovedPx(el: HTMLElement, indices: number[]): number {
   if (indices.length === 0) return 0
   const rows = el.querySelectorAll<HTMLElement>('[data-chat-row]')
@@ -323,6 +329,7 @@ function measureRemovedPx(el: HTMLElement, indices: number[]): number {
     if (!row) continue
     const nextRow = rows[i + 1]
     const bottom = nextRow ? nextRow.offsetTop : el.scrollHeight
+    if (bottom > el.scrollTop) continue // 시야 안·아래에서 사라진 행 — 보정 대상이 아니다
     sum += bottom - row.offsetTop
   }
   return sum
@@ -457,8 +464,12 @@ function dismissFailed(m: ChatMessage) {
  * 스트립이 하나인 이유: 한 번에 한 액션만 나갈 수 있어(actionBusy) 두 문구가 겹칠 일이 없다.
  * ⚠️ 이름이 `pinError`였는데 삭제 실패까지 담게 되어 바꿨다 — 이름이 담는 것을 좁게 말하면
  * 다음 사람이 "삭제 실패는 어디 있지"를 코드에서 찾게 된다.
+ *
+ * **문구와 함께 출처를 든다**(S15P11A704-681) — 아래 `watch(pinned)`가 공지 에코로 스트립을 지우는데,
+ * 삭제 실패 문구까지 같이 지우면 관계없는 공지 변경에 사유가 사라진다. 플래그를 따로 두지 않고 한 값에
+ * 묶는 이유는 둘이 어긋날 수 없게 하기 위해서다.
  */
-const actionError = ref<string | null>(null)
+const actionError = ref<{ source: 'pin' | 'delete'; message: string } | null>(null)
 
 /**
  * 호출 중 잠금 (리뷰 반영). 성공해도 화면은 소켓 에코를 기다리므로 누른 직후 **아무 일도 일어나지 않은 것처럼
@@ -474,8 +485,10 @@ const actionBusy = ref(false)
 // 남의 메시지가 들어올 때마다 바뀌어서 감시하면 **다음 채팅 한 줄에 스트립이 지워진다** — 사유를 읽기 전에
 // 사라지는 쪽이 더 나쁘다. 재시도할 때 아래 액션들이 진입 즉시 비우므로 「고친 뒤에도 옛 문구가 남는」
 // 경로는 그걸로 이미 닫힌다.
+// **고정 실패만 지운다**(681) — CHAT_DELETED가 공지 대상 메시지를 지우면 서버가 NOTICE_UNPINNED도 함께
+// 보내므로, 출처를 안 가리면 삭제 실패 문구가 그 에코에 휩쓸려 사라진다(둘은 관계없는 사건이다).
 watch(pinned, () => {
-  actionError.value = null
+  if (actionError.value?.source === 'pin') actionError.value = null
 })
 
 async function pin(m: ChatMessage) {
@@ -484,7 +497,10 @@ async function pin(m: ChatMessage) {
   try {
     await pinNotice(props.roomId, m.id)
   } catch (caught) {
-    actionError.value = `공지로 고정하지 못했어요 — ${toApiError(caught).message}`
+    actionError.value = {
+      source: 'pin',
+      message: `공지로 고정하지 못했어요 — ${toApiError(caught).message}`,
+    }
   } finally {
     actionBusy.value = false
   }
@@ -496,7 +512,10 @@ async function unpin() {
   try {
     await unpinNotice(props.roomId)
   } catch (caught) {
-    actionError.value = `공지를 해제하지 못했어요 — ${toApiError(caught).message}`
+    actionError.value = {
+      source: 'pin',
+      message: `공지를 해제하지 못했어요 — ${toApiError(caught).message}`,
+    }
   } finally {
     actionBusy.value = false
   }
@@ -514,8 +533,14 @@ async function removeMessage(m: ChatMessage) {
   actionBusy.value = true
   try {
     await deleteChatMessage(props.roomId, m.id)
+    // 성공은 화면에 아무 흔적을 남기지 않는다 — 행이 사라지는 것은 CHAT_DELETED 에코가 오고 나서다.
+    // 비시각 사용자에겐 그 사이가 통째로 침묵이라(눌렀는데 아무 일도 없다) 204 시점에 한 번 알린다.
+    announce('메시지를 삭제했어요')
   } catch (caught) {
-    actionError.value = `메시지를 삭제하지 못했어요 — ${toApiError(caught).message}`
+    actionError.value = {
+      source: 'delete',
+      message: `메시지를 삭제하지 못했어요 — ${toApiError(caught).message}`,
+    }
   } finally {
     actionBusy.value = false
   }
@@ -738,7 +763,7 @@ function demoDuplicateMessage() {
       class="border-line bg-line/40 text-dim flex-none border-b px-4 py-2 text-[12px] leading-relaxed"
       role="alert"
     >
-      {{ actionError }}
+      {{ actionError.message }}
     </p>
 
     <!-- 메시지 목록 -->

@@ -7,7 +7,8 @@
 //   ⚠️ 삭제만 경로가 `chats`(복수)다 — 고정 공지의 `chat/pin`과 한 글자 차이라 오타가 404로 나온다.
 //
 // 고정 공지는 판매자(호스트) 전용이다 — 아니면 403 `NOT_AUCTION_HOST`.
-// 목 분기는 없다(mock.ts 머리말) — 서버에 `PinnedNoticeController`가 있어 목 모드에서도 실 호출로 나간다.
+// 목 분기는 없다(mock.ts 머리말) — 서버에 `PinnedNoticeController`(고정)와 `ChatMessageDeletionController`
+// (삭제, `@RequestMapping("/api/v1/auctions/{auctionId}/chats/{messageId}")`)가 있어 목 모드에서도 실 호출로 나간다.
 //
 // 성공 응답으로 화면을 갱신하지 않는다. 서버가 커밋 후 채팅 토픽으로 `NOTICE_PINNED`/`NOTICE_UNPINNED`를
 // 되쏘고, 그걸 `features/live/socket/handlers.ts`의 handleNotice가 받아 스토어를 갱신한다 —
