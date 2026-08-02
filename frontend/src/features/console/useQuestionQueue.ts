@@ -1,14 +1,17 @@
 // CHAT-06 질문 큐의 조회·페이지 이어받기 (S15P11A704-371).
 //
 // 화면에서 떼어 낸 이유는 **커서 부기가 눈으로 안 잡히기 때문**이다. 큐가 100건을 넘긴 상태를
-// 목으로 만들 수 없어(목 질문 3건) 브라우저 확인은 임시 데이터로만 가능하고, 그마저도
-// 「재시드와 겹칠 때」 같은 경합은 손으로 못 만든다. 여기 있으면 스토어 자리에 평범한 객체를
-// 꽂고 검증할 수 있다.
+// 브라우저에서 만들려면 실제로 질문 100건을 넣어야 하고, 「재시드와 겹칠 때」 같은 경합은
+// 손으로 아예 못 만든다. 여기 있으면 스토어 자리에 평범한 객체를 꽂고 검증할 수 있다.
 //
 // 질문은 채팅 버퍼가 아니라 전용 API가 소스다 — 식별자(`questionId` ULID)도 다르고 PENDING만 온다.
 // REST로 시드한 뒤 소켓 `/questions`(QUESTION_ADDED/REMOVED)가 실시간 유지한다(S15P11A704-364).
+//
+// 조회·제거가 **같은 403(`NOT_AUCTION_HOST`)을 쓴다.** 그래서 답변 완료도 여기서 처리한다 —
+// 화면이 따로 잡던 시절엔 제거만 403을 오류 문구로 흘려서 조회 때와 화면이 달랐다(S15P11A704-680).
 import { computed, ref } from 'vue'
-import { getQuestionQueue, type QuestionQueueItem } from '@/shared/api/questions'
+import { getQuestionQueue, resolveQuestion, type QuestionQueueItem } from '@/shared/api/questions'
+import { expectQuestionRemoval } from '@/features/live/socket/handlers'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import type { QuestionItem } from '@/stores/live'
 
@@ -159,12 +162,52 @@ export function useQuestionQueue(
       lastAppended.value = appended.length
     } catch (caught) {
       if (mine !== seq) return
-      error.value = toApiError(caught).message
+      const apiError = toApiError(caught)
+      // 커서로 쥔 질문이 그사이 해결·검열·삭제되면 서버가 `INVALID_CURSOR`로 막는다. 그 커서는
+      // 영영 못 쓰므로 다시 눌러도 같은 400만 반복됐다 — 커서를 버리고 첫 페이지부터 다시 받는다.
+      // `load`는 커서 없이 시작하고 `loadMore`를 부르지 않으니 되풀이되지 않는다.
+      // 재조회도 실패하면 `load`가 자기 오류를 세운다(기존 오류 표시 그대로).
+      if (hasErrorCode(apiError, API_ERROR_CODE.INVALID_CURSOR)) {
+        cursor.value = null
+        await load()
+        return
+      }
+      error.value = apiError.message
     } finally {
       // 이 호출의 잠금이므로 세대와 무관하게 푼다 — 안 풀면 진 쪽이 버튼을 영구히 잠근다.
       loadingMore.value = false
     }
   }
 
-  return { error, loadingMore, hasMore, lastAppended, load, loadMore }
+  /** 지금 답변 완료 요청이 나가 있는 질문들. 질문끼리 독립이라 하나씩 잠근다 */
+  const resolving = ref<string[]>([])
+
+  /**
+   * 답변 완료 = PENDING → RESOLVED. 이미 처리된 질문도 204라 재시도가 안전하다(멱등).
+   * 잠금은 **질문 단위**다 — 다른 질문 처리를 막을 이유가 없다.
+   */
+  async function resolve(questionId: string): Promise<void> {
+    if (resolving.value.includes(questionId)) return
+    resolving.value = [...resolving.value, questionId]
+    const drop = () => {
+      // 서버 QUESTION_REMOVED 에코가 "이미 없음" 헛경고를 울리지 않게 먼저 예약한다.
+      expectQuestionRemoval(questionId)
+      sink.questions = sink.questions.filter((item) => item.questionId !== questionId)
+    }
+    try {
+      await resolveQuestion(auctionId(), questionId)
+      drop()
+    } catch (caught) {
+      const apiError = toApiError(caught)
+      // 이미 없는 질문이면 화면에서도 지운다 — 서버 기준으로 처리가 끝난 항목이다
+      if (hasErrorCode(apiError, API_ERROR_CODE.QUESTION_NOT_FOUND)) return drop()
+      // 조회와 **같은 403**이다. 오류 문구만 띄우면 큐는 그대로 남아서 눌러도 계속 실패한다.
+      if (hasErrorCode(apiError, API_ERROR_CODE.NOT_AUCTION_HOST)) return onHostRejected()
+      error.value = apiError.message
+    } finally {
+      resolving.value = resolving.value.filter((id) => id !== questionId)
+    }
+  }
+
+  return { error, loadingMore, hasMore, lastAppended, resolving, load, loadMore, resolve }
 }
