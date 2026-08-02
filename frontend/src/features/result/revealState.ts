@@ -7,40 +7,17 @@
 // 지금은 이 composable을 화면 로컬로 들고 있는다 — 스토어에 자리가 생기면 그대로 옮긴다.
 
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
-import type { NoSaleReason } from '@/shared/api/results'
+import type { AuctionEndEvent } from '@/features/live/socket/types'
 
-/** BID-07 — 서버 기준 마감. 신규 입찰·예측을 차단하고 BID-10 집계 중 화면으로 넘어간다 */
-export interface AuctionEndedEvent {
-  type: 'AUCTION_ENDED'
-  data: { endedAt: string; status: string }
-}
-
-/** BID-07 — 비크리 정산 완료. 낙찰자와 최종가를 전원에게 동시에 공개한다 */
-export interface AuctionSettledEvent {
-  type: 'AUCTION_SETTLED'
-  data: {
-    winner: string
-    highestBidAmount: number
-    secondHighestBidAmount: number
-    finalPrice: number
-    resultType: string
-  }
-}
-
-/** BID-07 — 유효 입찰이 없거나 낙찰 없이 종료 */
-export interface AuctionNoSaleEvent {
-  type: 'AUCTION_NO_SALE'
-  data: { reason: NoSaleReason; endedAt: string }
-}
-
-/** DEAL-09 — 운영 강제 종료 + 환급 완료. 서버 구현 완료(S15P11A704-522) */
-export interface AuctionCanceledEvent {
-  type: 'AUCTION_CANCELED'
-  data: { reason: string; endedAt: string; resultPath: string }
-}
-
-export type RevealSocketEvent =
-  AuctionEndedEvent | AuctionSettledEvent | AuctionNoSaleEvent | AuctionCanceledEvent
+/**
+ * 마감·공개를 일으키는 4종(AUCTION_ENDED·SETTLED·NO_SALE·CANCELED).
+ *
+ * 이 파일이 같은 4종을 따로 선언하고 있었는데 `socket/types.ts`의 사본이라 지웠다 —
+ * 실소켓 핸들러가 담아 주는 값(`live.endEvent`)을 화면이 그대로 `apply`에 넘길 수 있어야 한다.
+ * (사본 쪽 `AUCTION_NO_SALE.reason`은 `NoSaleReason` 3값으로 좁혀 있었지만, 소켓 명세는
+ *  값 목록 미확인이라 string이 맞다. 모르는 값 처리는 RevealOverlay가 이미 한다.)
+ */
+export type RevealSocketEvent = AuctionEndEvent
 
 /** `hidden`을 뺀 나머지가 오버레이가 실제로 그리는 국면이다 */
 export type RevealPhase = 'hidden' | 'settling' | 'sold' | 'nosale' | 'canceled'
