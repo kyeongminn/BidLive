@@ -293,7 +293,8 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
     expect(store.chatHasMore).toBe(true) // 유지 → 재스크롤 시 재시도
   })
 
-  it('4xx(INVALID_CURSOR 등)면 hasMore를 내려 재요청을 끊는다 (S15P11A704-679)', async () => {
+  it('4xx(INVALID_CURSOR 등)면 hasMore를 내리고 차단 표시를 세워 재요청을 끊는다 (S15P11A704-679)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const store = useLiveStore()
     store.joinRoom(1)
     store.chat = [serverRow(100)]
@@ -304,9 +305,66 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
     await store.loadOlderChat()
 
     expect(store.chatHasMore).toBe(false)
+    // 「대화의 처음이에요」와 구분되는 종료다 — 화면이 이 플래그로 그 배너를 억제한다.
+    expect(store.chatOlderBlocked).toBe(true)
+    expect(warn.mock.calls[0]?.[0]).toContain('INVALID_CURSOR') // 원인 코드를 흔적으로 남긴다
 
     await store.loadOlderChat() // 다시 스크롤해도 같은 답이라 안 부른다
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('5xx·네트워크 실패는 차단으로 보지 않는다 — 재시도 가능한 실패다', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100)]
+    fetchMock.mockRejectedValue(new Error('network'))
+
+    await store.loadOlderChat()
+
+    expect(store.chatOlderBlocked).toBe(false)
+  })
+
+  // 방 세대 가드 (S15P11A704-679, 367 관용구). 응답을 기다리는 사이 방이 바뀌면 이전 방의 이력이다.
+  it('응답이 도착하기 전에 방이 바뀌었으면 그 페이지를 버린다', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100)]
+    let resolvePage: (page: unknown) => void = () => {}
+    fetchMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePage = resolve
+      }),
+    )
+
+    const loading = store.loadOlderChat()
+    store.joinRoom(2) // 다른 방으로 이동($reset — chat·플래그가 비워진다)
+    store.chat = [serverRow(500)] // 새 방이 자기 메시지를 받기 시작했다
+    resolvePage({ messages: [serverRow(98), serverRow(99)], hasMore: false })
+    await loading
+
+    expect(store.chat.map((m) => m.id)).toEqual(['500']) // 이전 방의 이력이 섞이지 않는다
+    expect(store.chatHasMore).toBe(true) // 이전 방의 hasMore:false도 새 방에 옮겨 붙지 않는다
+  })
+
+  it('꼬리가 늦게 도착해도 새 방의 로딩 플래그를 덮지 않는다 — 덮으면 중복 요청이 샌다', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100)]
+    let rejectPage: (error: unknown) => void = () => {}
+    fetchMock.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectPage = reject
+      }),
+    )
+
+    const loading = store.loadOlderChat()
+    store.joinRoom(2)
+    store.chatLoadingOlder = true // 새 방이 자기 조회를 걸어 둔 상태
+    rejectPage(new ApiError('없는 방', { status: 404, code: 'AUCTION_NOT_FOUND' }))
+    await loading
+
+    expect(store.chatLoadingOlder).toBe(true)
+    expect(store.chatOlderBlocked).toBe(false) // 이전 방의 404를 새 방의 차단으로 기록하지 않는다
   })
 
   it('older 보관 상한(CHAT_OLDER_MAX)에 도달하면 더 안 불러온다(406 — 무한 누적 방어)', async () => {
@@ -322,6 +380,55 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
     await store.loadOlderChat()
 
     expect(fetchMock).not.toHaveBeenCalled() // 상한 도달 → 조회 안 함
+  })
+})
+
+// 빈 채팅창 이력 시드 (S15P11A704-679).
+//
+// 시드는 ChatPanel의 onMounted가 아니라 **방을 잡는 연결 경로**에 있다 — Vue가 자식을 부모보다 먼저
+// 마운트하므로 패널에 두면 LiveView의 connect()(→ joinRoom → $reset)보다 앞서 돌고, 이전 방의 roomId로
+// 나간 요청의 응답이 $reset 뒤에 도착한다. 여기 있으면 방 확정과 시드가 같은 함수 안에서 순서대로 일어난다.
+describe('useLiveStore 채팅 이력 시드 (S15P11A704-679)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValue({ messages: [], hasMore: false })
+  })
+  afterEach(async () => {
+    mockApi.value = true
+    await useLiveStore().disconnect()
+  })
+
+  it('connect는 방을 잡은 뒤 커서 없이 첫 페이지를 시드한다', async () => {
+    mockApi.value = false
+    const store = useLiveStore()
+
+    await store.connect(7)
+
+    // roomId는 joinRoom이 이미 잡았다 — 시드가 그 뒤라 0이나 이전 방으로 나가지 않는다.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(7, undefined))
+  })
+
+  it('connectWaitingRoom도 같은 자리에서 시드한다 — 대기 채팅도 입장하면 이력이 보여야 한다', async () => {
+    mockApi.value = false
+    const store = useLiveStore()
+    store.joinRoom(7) // 호출부(WaitingRoomView.enter)가 먼저 잡는다
+
+    await store.connectWaitingRoom(7)
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(7, undefined))
+  })
+
+  it('이미 채팅이 있으면 시드하지 않는다 — 채팅을 넘겨받은 입장에서 중복 조회를 막는다', async () => {
+    mockApi.value = false
+    const store = useLiveStore()
+    store.joinRoom(7)
+    store.chat = [serverRow(100)]
+
+    await store.connectWaitingRoom(7)
+
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 

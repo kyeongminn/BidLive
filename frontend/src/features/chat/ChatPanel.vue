@@ -3,7 +3,7 @@
 //
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
-import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, CHAT_MAX_LENGTH, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
@@ -197,12 +197,22 @@ watch(connectionNote, (note) => {
 
 // 과거 조회 진행·완료 통지(S15P11A704-422). 새 메시지 통지가 꼬리 추가만 대상이라 prepend는 조용한데,
 // 그러면 위로 스크롤해 불러온 사실 자체를 비시각 사용자가 알 수 없다 — 시작과 끝을 여기서 알린다.
+//
+// **사용자가 위로 스크롤해 부른 로드만** 알린다(422의 원래 취지). 방 입장 시드(679)는 사용자가 요청한
+// 적 없는 로드라 「불러오는 중 → 모두 불러왔어요」가 입장하자마자 낭독되고, 그건 시작 안내를 밀어낸다.
+// 스토어 플래그로는 두 경로가 같은 모양이라 **부른 쪽**에서 표시한다 — onScroll이 세우고 여기서 소비한다.
+let announceNextLoad = false
 watch(
   () => live.chatLoadingOlder,
   (loading, before) => {
+    if (!announceNextLoad) return
     if (loading) announce('이전 메시지 불러오는 중')
-    else if (before)
-      announce(live.chatHasMore ? '이전 메시지를 불러왔어요' : '이전 메시지를 모두 불러왔어요')
+    else if (before) {
+      announceNextLoad = false
+      // 4xx로 끊긴 경우(chatOlderBlocked)는 「모두 불러왔어요」가 거짓말이다 — 못 불러온 것이지 끝난 게 아니다.
+      if (live.chatOlderBlocked) announce('이전 메시지를 불러오지 못했어요')
+      else announce(live.chatHasMore ? '이전 메시지를 불러왔어요' : '이전 메시지를 모두 불러왔어요')
+    }
   },
 )
 
@@ -392,6 +402,9 @@ function announceAppended(count: number, rows: ChatMessage[]): void {
 }
 
 // 상단 근처에 닿으면 이전 메시지를 불러온다(과거 조회, S15P11A704-379). 중복은 store가 loadingOlder로 막는다.
+// 빈 채팅창 시드(679)는 여기가 아니라 스토어 연결 경로(live.seedChatHistory)가 맡는다 — 빈 목록은 넘칠 게
+// 없어 스크롤 이벤트 자체가 안 나는데, 그걸 이 패널의 onMounted로 메우면 자식이 부모(LiveView.connect)보다
+// 먼저 마운트되는 순서에 기대게 된다.
 const LOAD_OLDER_THRESHOLD_PX = 80
 
 // 사용자가 스크롤로 바닥에 되돌아오면 미읽음을 해제하고, 상단에 닿으면 과거를 로드한다.
@@ -405,16 +418,10 @@ function onScroll() {
     !live.chatLoadingOlder &&
     !atOlderCap.value // 보관 상한 도달이면 더 안 부른다(406) — store도 가드하지만 스크롤마다 호출하지 않게
   ) {
+    announceNextLoad = true
     void live.loadOlderChat()
   }
 }
-
-// 방 입장 직후 채팅창이 비어 있으면 첫 페이지를 시드한다 (S15P11A704-679). 빈 목록은 넘칠 게 없어 스크롤
-// 이벤트가 아예 안 나므로 onScroll이 못 도는 유일한 구간이다 — 여기만 채워 주면 이후는 기존 상단 스크롤이 잇는다.
-// 중복·끝·상한·실패 판정은 전부 store가 한다(loadOlderChat 가드).
-onMounted(() => {
-  if (messages.value.length === 0) void live.loadOlderChat()
-})
 
 // "새 메시지" pill 클릭 — 최신으로 이동하고 미읽음 해제.
 function jumpToLatest() {
@@ -717,9 +724,13 @@ function demoDuplicateMessage() {
         aria-live="off"
         @scroll="onScroll"
       >
-        <!-- 과거 조회 끝(S15P11A704-379) — 맨 위에 도달했고 더 없을 때. 인라인이라 스크롤백 최상단에 정적으로 뜬다. -->
+        <!-- 과거 조회 끝(S15P11A704-379) — 맨 위에 도달했고 더 없을 때. 인라인이라 스크롤백 최상단에 정적으로 뜬다.
+             **서버가 마지막 페이지를 준 경우만이다**(679): 4xx로 끊긴 경우(chatOlderBlocked)는 hasMore가 같이
+             내려가지만 "처음"에 닿은 게 아니라 401 비로그인·403·비공개 방 404로 **못 읽은** 것이라, 그때 이
+             문구를 띄우면 화면이 사용자에게 거짓말을 한다. 대신 아무 문구도 띄우지 않는다 —
+             막힌 이유를 여기서 설명할 재료가 없고(코드는 콘솔에 남긴다), 위쪽 잠금·로그인 안내가 이미 맥락을 준다. -->
         <p
-          v-if="!live.chatHasMore && messages.length > 0"
+          v-if="!live.chatHasMore && !live.chatOlderBlocked && messages.length > 0"
           class="text-faint py-2 text-center text-[11.5px]"
         >
           대화의 처음이에요

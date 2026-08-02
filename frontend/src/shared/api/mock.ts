@@ -35,8 +35,11 @@
 //    버그가 아니라 목 분기를 걷어낸 결과다 — 화면 판정이 아니라 **서버 판정이 그대로 보이는 것**이다.
 //
 // CHAT 채팅 이력(`/auctions/{id}/chats`)도 2026-08-02에 실 호출로 바뀌었다 (S15P11A704-679) —
-// `features/chat/history.ts`에 목 분기가 없다. 서버에 `ChatHistoryController`가 있고, 목 모드에서
-// 위로 스크롤하면 이제 실제 DB의 이력이 온다(목 시절엔 「지난 대화 메시지 #N」이 무한히 나왔다).
+// `features/chat/history.ts`에 목 분기가 없다. 서버에 `ChatHistoryController`가 있어 목 모드에서도
+// 실제 DB의 이력이 온다(목 시절엔 「지난 대화 메시지 #N」이 무한히 나왔다).
+// ⚠️ 다만 목 모드에서 실 이력이 오는 것은 **방 입장 시드(첫 페이지)뿐이다.** 목 피드가 흘리는 채팅의
+//    id는 `mock-*`이라 커서로 쓸 수 없고(서버가 26자 ULID를 요구해 400 INVALID_CURSOR), 그다음
+//    위로 스크롤은 시드가 실어 온 실 id부터만 이어진다.
 //
 // ※ 결과 화면 둘: `shared/api/results.ts`(S15P11A704-518)도 `predictions.ts`의
 //   `getPredictionResults`(S15P11A704-520)도 실 호출만 한다 — 서버에 `AuctionResultController`·

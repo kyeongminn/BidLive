@@ -379,6 +379,15 @@ export const useLiveStore = defineStore('live', {
     // 과거 조회(S15P11A704-379) — 위로 스크롤 시 이전 메시지 REST 로드. hasMore=더 과거 남음, loadingOlder=요청 중(중복 방지).
     chatHasMore: true,
     chatLoadingOlder: false,
+    /**
+     * 과거 조회가 **막혀서** 끊겼는지 (S15P11A704-679).
+     *
+     * 4xx는 다시 물어도 같은 답이라 `chatHasMore`를 내려 재요청을 끊는데, 그러면 화면이
+     * 「대화의 처음이에요」를 띄운다 — 401(비로그인)·403·비공개 방 404에서 그건 **거짓말**이다.
+     * 서버가 실제로 마지막 페이지를 준 경우(`hasMore:false`)와 구분하려고 플래그를 하나 든다.
+     * 방 스코프라 joinRoom($reset)에서 함께 지워진다.
+     */
+    chatOlderBlocked: false,
     pinnedNotice: null as PinnedNotice | null, // CHAT-02 고정 공지
     muted: false, // AI-05 CHAT_MUTED (muted/mutedUntil 정합·영구제한 의미는 후속)
     mutedUntil: null as number | null, // 제한 해제 시각 (서버값 기준 표시, epoch ms)
@@ -446,6 +455,7 @@ export const useLiveStore = defineStore('live', {
       bumpMockBid = null
       chatPublish = null
       this.joinRoom(roomId)
+      this.seedChatHistory()
       this.connectionStatus = 'connecting' // 모드 무관 연결 상태 UI (리뷰 3)
       if (isMockApi()) {
         // 목 모드 — 실 WS 서버가 없으므로 목 피드가 스토어를 구동한다. 채팅은 낙관 반영만.
@@ -480,6 +490,7 @@ export const useLiveStore = defineStore('live', {
       // 대기방 → 라이브는 실제로 제일 자주 밟는 전환이라 여기에도 세대 가드가 필요하다 (S15P11A704-329)
       const generation = ++connectionGeneration
       chatPublish = null
+      this.seedChatHistory()
       this.connectionStatus = 'connecting'
       const socket = await import('@/features/live/socket/liveSocket')
       if (generation !== connectionGeneration) return
@@ -632,6 +643,31 @@ export const useLiveStore = defineStore('live', {
     },
 
     /**
+     * 빈 채팅창 이력 시드 (S15P11A704-679) — 방 입장 직후 한 번, 최신 한 페이지를 채운다.
+     *
+     * 빈 목록은 넘칠 게 없어 스크롤 이벤트가 아예 안 나므로 ChatPanel의 `onScroll`이 못 도는
+     * 유일한 구간이다. 여기만 채워 주면 이후는 기존 상단 스크롤이 잇는다.
+     *
+     * **방을 잡는 쪽(연결 경로)에서 부른다.** 패널의 `onMounted`에 두면 Vue가 자식을 부모보다 먼저
+     * 마운트해서 LiveView의 `connect()`(→ `joinRoom()` → `$reset()`)보다 **앞서** 돈다 — 이전 방의
+     * `roomId`(또는 null→0)로 요청이 나가고 응답은 `$reset()` 뒤에 도착한다. 여기서 부르면 그
+     * 순서 의존이 없다.
+     *
+     * 이미 채팅이 있으면 부르지 않는다. 지금 두 호출부는 앞에서 늘 비우므로(`connect`는 `joinRoom`,
+     * `connectWaitingRoom`은 호출부 `WaitingRoomView.enter`가) 항상 시드가 돌지만, 채팅을 넘겨받는
+     * 경로가 생기면 그때 이 조건이 중복 조회를 막는다.
+     * 중복·끝·상한·차단 판정은 전부 `loadOlderChat`이 한다.
+     *
+     * ⚠️ 알려진 비용: `connect()`는 채팅을 그리지 않는 화면(ConsoleView·ResultView)도 부른다 —
+     * 그 둘에서 읽는 이가 없는 요청이 한 번씩 나간다. 화면당 1회·최대 30행이라 그대로 뒀다.
+     * 거슬리면 채팅을 그리는 화면(LiveView·WaitingRoomView)이 직접 부르게 옮긴다 —
+     * `connect()`는 `joinRoom()`을 **동기로** 끝내고 첫 await로 가므로 호출 직후에 불러도 방은 잡혀 있다.
+     */
+    seedChatHistory(): void {
+      if (this.chat.length === 0) void this.loadOlderChat()
+    },
+
+    /**
      * 채팅 과거 조회 (CHAT, S15P11A704-379) — 현재 가진 가장 오래된 확정 메시지 이전 한 페이지를 REST로 불러와 앞에 붙인다.
      * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(ULID 문자열).
      * 확정 판별은 `!id.startsWith('opt-')` — 서버 id(ULID)를 받은 행(라이브·older)만 커서 후보다. 낙관 임시키(`opt-N`)는 건너뛴다(S15P11A704-416).
@@ -639,30 +675,44 @@ export const useLiveStore = defineStore('live', {
      * 커서 후보가 없으면(빈 채팅창·낙관 행뿐) **커서 없이** 부른다 — 서버가 첫 페이지(최신 30개)를 준다(S15P11A704-679).
      * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어).
      * 실패 처리는 상태로 갈린다: 5xx·네트워크는 조용히 두고 재스크롤 시 재시도(hasMore 유지),
-     * 4xx(INVALID_CURSOR·ROOM_ACCESS_DENIED·404·401 등)는 다시 물어도 같은 답이라 hasMore를 내려 영구 재요청을 끊는다.
+     * 4xx(INVALID_CURSOR·ROOM_ACCESS_DENIED·404·401 등)는 다시 물어도 같은 답이라 hasMore를 내려 영구 재요청을
+     * 끊고 `chatOlderBlocked`를 세운다 — 화면이 「대화의 처음이에요」를 띄우면 안 되는 종료이기 때문이다.
      */
     async loadOlderChat(): Promise<void> {
       if (this.chatLoadingOlder || !this.chatHasMore) return
       // 보관 중인 older가 상한이면 더 안 불러온다 — 무한 누적 방어(S15P11A704-406). 화면 안내와 같은 getter를 읽는다.
       if (this.atOlderChatCap) return
       const oldest = this.chat.find((m) => !m.id.startsWith('opt-'))
+      // 이 **입장**을 캡처해 둔다 — 응답을 기다리는 사이 방이 바뀌면 이전 방의 이력을 새 방에 붙이게 된다
+      // (LiveView·WaitingRoomView의 언마운트 정리와 같은 관용구, S15P11A704-367).
+      // 로딩 플래그도 같이 지킨다: 새 방이 이미 자기 조회를 걸었는데 이 꼬리가 false로 덮으면 중복 요청이 샌다.
+      const session = this.roomSession
       this.chatLoadingOlder = true
       try {
         const { fetchChatHistory } = await import('@/features/chat/history')
         const page = await fetchChatHistory(this.roomId ?? 0, oldest?.id)
+        if (session !== this.roomSession) return
         const existing = new Set(this.chat.map((m) => m.id))
         // older 표시 — capChat이 상한 트림에서 보호한다(라이브 한 건에 방금 불러온 과거가 잘려나가지 않게, 리뷰 1).
+        // 시드(첫 페이지)도 같은 표시를 받는다: 스크롤로 불러온 것이 아니어도 REST로 받은 과거라
+        // 보호·상한 근거가 그대로 적용된다(30건이 CHAT_OLDER_MAX 400에서 차지하는 몫은 무시할 수준).
         const fresh = page.messages
           .filter((m) => !existing.has(m.id))
           .map((m) => ({ ...m, older: true }))
         this.chat = [...fresh, ...this.chat]
         this.chatHasMore = page.hasMore
       } catch (error) {
+        if (session !== this.roomSession) return
         // 코드가 아니라 상태로 가른다 — 4xx는 요청이 틀렸다는 뜻이라 같은 요청을 반복할 이유가 없다.
-        const { status } = toApiError(error)
-        if (status !== null && status >= 400 && status < 500) this.chatHasMore = false
+        const { status, code } = toApiError(error)
+        if (status !== null && status >= 400 && status < 500) {
+          this.chatHasMore = false
+          this.chatOlderBlocked = true
+          // 조용히 끊으면 화면상 "이력이 원래 없는 방"과 구분되지 않는다 — 원인 코드를 흔적으로 남긴다.
+          console.warn(`[chat] 이력 조회가 막혀 과거 조회를 멈춘다 — ${status} ${code}`)
+        }
       } finally {
-        this.chatLoadingOlder = false
+        if (session === this.roomSession) this.chatLoadingOlder = false
       }
     },
   },

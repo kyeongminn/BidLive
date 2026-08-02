@@ -49,12 +49,6 @@ vi.mock('@/shared/api/chat', () => ({
   unpinNotice: unpinNoticeMock,
 }))
 
-// 빈 채팅창 마운트는 이력 첫 페이지를 시드한다(S15P11A704-679) — 여기선 배선 밖이라 무해한 빈 응답으로 막는다
-// (안 막으면 스펙마다 실 http 호출이 나간다). 시드 조건 자체는 stores/live.spec.ts가 잠근다.
-vi.mock('@/features/chat/history', () => ({
-  fetchChatHistory: vi.fn().mockResolvedValue({ messages: [], hasMore: true }),
-}))
-
 function member(): MemberProfile {
   return { id: 25, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null }
 }
@@ -404,6 +398,34 @@ describe('ChatPanel — 과거 보관 상한 (S15P11A704-406)', () => {
     await wrapper.get('.overflow-y-auto').trigger('scroll') // scrollTop 0 ≤ 80 + hasMore true지만 상한이라 안 부름
 
     expect(spy).not.toHaveBeenCalled()
+  })
+})
+
+// 「대화의 처음이에요」는 **서버가 마지막 페이지를 준 경우만** 사실이다 (S15P11A704-679).
+// 4xx로 끊긴 경우엔 hasMore가 같이 내려가는데, 그 원인은 401 비로그인·403·비공개 방 404라
+// 같은 문구를 띄우면 "이 방엔 원래 대화가 없다"고 거짓말을 하게 된다.
+describe('ChatPanel — 과거 조회 차단 표시 (S15P11A704-679)', () => {
+  it('4xx로 끊겼으면(chatOlderBlocked) 「대화의 처음이에요」를 띄우지 않는다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('a')]
+    live.chatHasMore = false
+    live.chatOlderBlocked = true
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('대화의 처음이에요')
+  })
+
+  it('서버가 마지막 페이지를 준 경우엔 그대로 띄운다 — 차단 분리가 정상 경로를 죽이지 않게', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [msg('a')]
+    live.chatHasMore = false
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('대화의 처음이에요')
   })
 })
 
@@ -892,8 +914,10 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     expect(announced(wrapper)).not.toContain('새 메시지')
   })
 
-  it('과거 조회는 시작과 끝을 알린다 — 꼬리 통지 대상이 아니어서 침묵하지 않게', async () => {
+  it('사용자가 스크롤해 부른 과거 조회는 시작과 끝을 알린다 — 꼬리 통지 대상이 아니어서 침묵하지 않게', async () => {
     const { live, wrapper } = await mounted()
+    vi.spyOn(live, 'loadOlderChat').mockResolvedValue()
+    await wrapper.get('.overflow-y-auto').trigger('scroll') // 상단(scrollTop 0) → 이 로드는 사용자가 부른 것
 
     live.chatLoadingOlder = true
     await flushPromises()
@@ -903,6 +927,34 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     live.chatLoadingOlder = false
     await flushPromises()
     expect(announced(wrapper)).toBe('이전 메시지를 모두 불러왔어요')
+  })
+
+  // 방 입장 시드(679)는 사용자가 요청한 적 없는 로드다 — 낭독하면 입장 안내를 밀어낸다(422의 취지).
+  it('스크롤 없이 도는 시드 로드는 통지하지 않는다', async () => {
+    const { live, wrapper } = await mounted()
+
+    live.chatLoadingOlder = true
+    await flushPromises()
+    live.chatLoadingOlder = false
+    await flushPromises()
+
+    expect(announced(wrapper)).toBe('')
+  })
+
+  // 4xx 차단(679)은 「모두 불러왔어요」가 아니다 — 못 읽은 것이지 처음에 닿은 게 아니다.
+  it('4xx로 막혀 끊긴 조회는 「모두 불러왔어요」 대신 실패를 알린다', async () => {
+    const { live, wrapper } = await mounted()
+    vi.spyOn(live, 'loadOlderChat').mockResolvedValue()
+    await wrapper.get('.overflow-y-auto').trigger('scroll')
+
+    live.chatLoadingOlder = true
+    await flushPromises()
+    live.chatHasMore = false
+    live.chatOlderBlocked = true
+    live.chatLoadingOlder = false
+    await flushPromises()
+
+    expect(announced(wrapper)).toBe('이전 메시지를 불러오지 못했어요')
   })
 
   it('연결 상태 변화를 통지한다 — 시각 배너는 v-if라 통지를 못 맡는다', async () => {
