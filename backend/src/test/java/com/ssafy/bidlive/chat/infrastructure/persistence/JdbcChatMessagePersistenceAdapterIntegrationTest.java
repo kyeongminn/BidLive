@@ -123,7 +123,8 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 				sender_member_id,
 				message_type,
 				content,
-				moderation_status
+				moderation_status,
+				question_queue_status
 			FROM chat_message
 			WHERE message_id = ?
 			""", MESSAGE_ID_1);
@@ -134,7 +135,8 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 			.containsEntry("client_message_id", CLIENT_MESSAGE_ID_1)
 			.containsEntry("message_type", "CHAT")
 			.containsEntry("content", "연락처 ******")
-			.containsEntry("moderation_status", "PENDING");
+			.containsEntry("moderation_status", "PENDING")
+			.containsEntry("question_queue_status", null);
 		assertThat(((Number) row.get("auction_room_id")).longValue())
 			.isEqualTo(AUCTION_ID);
 		assertThat(((Number) row.get("sender_member_id")).longValue())
@@ -276,7 +278,7 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 	}
 
 	@Test
-	void storesQuestionMarkerAsMessageType() {
+	void storesQuestionWithPendingQueueStatus() {
 		persistence.saveIfAbsent(message(
 			MESSAGE_ID_1,
 			CLIENT_MESSAGE_ID_2,
@@ -284,12 +286,49 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 			true
 		));
 
-		String messageType = jdbcTemplate.queryForObject("""
-			SELECT message_type
+		Map<String, Object> row = jdbcTemplate.queryForMap("""
+			SELECT message_type, moderation_status, question_queue_status
 			FROM chat_message
 			WHERE message_id = ?
-			""", String.class, MESSAGE_ID_1);
-		assertThat(messageType).isEqualTo("QUESTION");
+			""", MESSAGE_ID_1);
+		assertThat(row)
+			.containsEntry("message_type", "QUESTION")
+			.containsEntry("moderation_status", "PENDING")
+			.containsEntry("question_queue_status", "PENDING");
+	}
+
+	@Test
+	void storesDuplicateQuestionOnlyOnce() {
+		ChatMessage first = message(
+			MESSAGE_ID_1,
+			CLIENT_MESSAGE_ID_2,
+			PARTICIPANT_ID,
+			true
+		);
+		ChatMessage duplicate = message(
+			MESSAGE_ID_2,
+			CLIENT_MESSAGE_ID_2,
+			PARTICIPANT_ID,
+			true
+		);
+
+		ChatMessagePersistenceResult created = persistence.saveIfAbsent(first);
+		ChatMessagePersistenceResult existing =
+			persistence.saveIfAbsent(duplicate);
+
+		Long storedCount = jdbcTemplate.queryForObject("""
+			SELECT COUNT(*)
+			FROM chat_message
+			WHERE sender_member_id = ?
+				AND client_message_id = ?
+				AND question_queue_status = 'PENDING'
+			""", Long.class, PARTICIPANT_ID, CLIENT_MESSAGE_ID_2);
+		assertThat(created.created()).isTrue();
+		assertThat(existing)
+			.isEqualTo(ChatMessagePersistenceResult.existing(
+				new ChatMessageId(MESSAGE_ID_1)
+			));
+		assertThat(storedCount).isEqualTo(1L);
 	}
 
 	@Test
