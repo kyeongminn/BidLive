@@ -8,6 +8,7 @@ import com.ssafy.bidlive.chat.api.dto.PinNoticeRequest;
 import com.ssafy.bidlive.chat.api.dto.PinnedNoticeResponse;
 import com.ssafy.bidlive.chat.application.PinnedNoticeCommandService;
 import com.ssafy.bidlive.chat.application.PinnedNoticeException;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -37,9 +38,9 @@ public class PinnedNoticeController {
 		Authentication authentication
 	) {
 		return PinnedNoticeResponse.from(commandService.pin(
-			parsePositiveId(auctionId, true),
+			parseAuctionId(auctionId),
 			authenticatedMemberId(authentication),
-			parsePositiveId(request.messageId(), false)
+			parseMessageId(request.messageId())
 		));
 	}
 
@@ -50,12 +51,12 @@ public class PinnedNoticeController {
 		Authentication authentication
 	) {
 		commandService.unpin(
-			parsePositiveId(auctionId, true),
+			parseAuctionId(auctionId),
 			authenticatedMemberId(authentication)
 		);
 	}
 
-	private static long parsePositiveId(String value, boolean auctionId) {
+	private static long parseAuctionId(String value) {
 		try {
 			long parsed = Long.parseLong(value);
 			if (parsed <= 0) {
@@ -63,10 +64,15 @@ public class PinnedNoticeController {
 			}
 			return parsed;
 		} catch (NumberFormatException exception) {
-			throw new PinnedNoticeException(
-				auctionId ? INVALID_AUCTION_ID : INVALID_MESSAGE_ID,
-				exception
-			);
+			throw new PinnedNoticeException(INVALID_AUCTION_ID, exception);
+		}
+	}
+
+	private static ChatMessageId parseMessageId(String value) {
+		try {
+			return new ChatMessageId(value);
+		} catch (IllegalArgumentException exception) {
+			throw new PinnedNoticeException(INVALID_MESSAGE_ID, exception);
 		}
 	}
 

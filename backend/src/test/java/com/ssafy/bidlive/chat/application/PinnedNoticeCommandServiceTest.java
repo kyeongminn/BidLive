@@ -11,6 +11,7 @@ import java.util.Optional;
 import com.ssafy.bidlive.auction.application.AuctionOwnershipReader;
 import com.ssafy.bidlive.auction.application.AuctionRoomDetailPersistence;
 import com.ssafy.bidlive.auction.application.AuctionRoomDetailRow;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import com.ssafy.bidlive.chat.domain.NoticePinnedEvent;
 import com.ssafy.bidlive.chat.domain.NoticeUnpinnedEvent;
 import com.ssafy.bidlive.chat.domain.PinnedNotice;
@@ -29,7 +30,9 @@ class PinnedNoticeCommandServiceTest {
 
 	private static final long AUCTION_ID = 42L;
 	private static final long SELLER_ID = 7L;
-	private static final long MESSAGE_ID = 101L;
+	private static final ChatMessageId MESSAGE_ID = new ChatMessageId(
+		"01J8W3P2N9KQ4T123456789ABC"
+	);
 
 	@Mock
 	private PinnedNoticePersistence persistence;
@@ -54,7 +57,10 @@ class PinnedNoticeCommandServiceTest {
 
 	@Test
 	void pinsMessageAndPublishesChangeEvent() {
-		PinnedNotice notice = new PinnedNotice("101", "배송비 포함입니다.");
+		PinnedNotice notice = new PinnedNotice(
+			MESSAGE_ID.value(),
+			"배송비 포함입니다."
+		);
 		when(ownershipReader.isSeller(AUCTION_ID, SELLER_ID)).thenReturn(true);
 		when(persistence.findMessageForPin(AUCTION_ID, MESSAGE_ID))
 			.thenReturn(Optional.of(notice));
@@ -70,7 +76,10 @@ class PinnedNoticeCommandServiceTest {
 
 	@Test
 	void treatsSamePinnedMessageAsIdempotent() {
-		PinnedNotice notice = new PinnedNotice("101", "배송비 포함입니다.");
+		PinnedNotice notice = new PinnedNotice(
+			MESSAGE_ID.value(),
+			"배송비 포함입니다."
+		);
 		when(ownershipReader.isSeller(AUCTION_ID, SELLER_ID)).thenReturn(true);
 		when(persistence.findMessageForPin(AUCTION_ID, MESSAGE_ID))
 			.thenReturn(Optional.of(notice));
@@ -104,6 +113,16 @@ class PinnedNoticeCommandServiceTest {
 				assertThat(exception.errorCode())
 					.isEqualTo(PinnedNoticeErrorCode.NOT_AUCTION_HOST));
 		verify(persistence, never()).lockAuction(AUCTION_ID);
+	}
+
+	@Test
+	void rejectsNullMessageIdBeforeCheckingOwnership() {
+		assertThatThrownBy(() -> service.pin(AUCTION_ID, SELLER_ID, null))
+			.isInstanceOfSatisfying(PinnedNoticeException.class, exception ->
+				assertThat(exception.errorCode())
+					.isEqualTo(PinnedNoticeErrorCode.INVALID_MESSAGE_ID));
+
+		verify(ownershipReader, never()).isSeller(AUCTION_ID, SELLER_ID);
 	}
 
 	@Test

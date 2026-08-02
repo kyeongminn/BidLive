@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.ssafy.bidlive.chat.application.PinnedNoticePersistence;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import com.ssafy.bidlive.chat.domain.PinnedNotice;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -23,20 +24,20 @@ public class JpaPinnedNoticePersistenceAdapter
 		""";
 
 	private static final String FIND_MESSAGE_QUERY = """
-		SELECT chat_message_id, content
+		SELECT message_id, content
 		FROM chat_message
 		WHERE auction_room_id = :auctionId
-			AND chat_message_id = :messageId
+			AND message_id = :messageId
 			AND is_deleted = FALSE
 		""";
 
 	private static final String FIND_PINNED_QUERY = """
-		SELECT chat_message_id, content
+		SELECT message_id, content
 		FROM chat_message
 		WHERE auction_room_id = :auctionId
 			AND is_pinned = TRUE
 			AND is_deleted = FALSE
-		ORDER BY created_at DESC, chat_message_id DESC
+		ORDER BY created_at DESC, message_id DESC
 		LIMIT 1
 		""";
 
@@ -45,14 +46,14 @@ public class JpaPinnedNoticePersistenceAdapter
 		SET is_pinned = FALSE
 		WHERE auction_room_id = :auctionId
 			AND is_pinned = TRUE
-			AND chat_message_id <> :messageId
+			AND message_id <> :messageId
 		""";
 
 	private static final String PIN_MESSAGE_QUERY = """
 		UPDATE chat_message
 		SET is_pinned = TRUE
 		WHERE auction_room_id = :auctionId
-			AND chat_message_id = :messageId
+			AND message_id = :messageId
 			AND is_deleted = FALSE
 		""";
 
@@ -81,11 +82,11 @@ public class JpaPinnedNoticePersistenceAdapter
 	@Transactional(readOnly = true)
 	public Optional<PinnedNotice> findMessageForPin(
 		long auctionId,
-		long messageId
+		ChatMessageId messageId
 	) {
 		return singleNotice(entityManager.createNativeQuery(FIND_MESSAGE_QUERY)
 			.setParameter("auctionId", auctionId)
-			.setParameter("messageId", messageId));
+			.setParameter("messageId", messageId.value()));
 	}
 
 	@Override
@@ -97,14 +98,14 @@ public class JpaPinnedNoticePersistenceAdapter
 
 	@Override
 	@Transactional(propagation = Propagation.MANDATORY)
-	public boolean replacePinned(long auctionId, long messageId) {
+	public boolean replacePinned(long auctionId, ChatMessageId messageId) {
 		entityManager.createNativeQuery(CLEAR_OTHER_PINNED_QUERY)
 			.setParameter("auctionId", auctionId)
-			.setParameter("messageId", messageId)
+			.setParameter("messageId", messageId.value())
 			.executeUpdate();
 		return entityManager.createNativeQuery(PIN_MESSAGE_QUERY)
 			.setParameter("auctionId", auctionId)
-			.setParameter("messageId", messageId)
+			.setParameter("messageId", messageId.value())
 			.executeUpdate() == 1;
 	}
 
@@ -124,7 +125,7 @@ public class JpaPinnedNoticePersistenceAdapter
 		}
 		Object[] row = rows.getFirst();
 		return Optional.of(new PinnedNotice(
-			String.valueOf(((Number) row[0]).longValue()),
+			(String) row[0],
 			(String) row[1]
 		));
 	}
