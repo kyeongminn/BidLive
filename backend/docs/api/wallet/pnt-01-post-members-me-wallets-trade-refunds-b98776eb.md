@@ -19,7 +19,7 @@
 | 구현 | ✅ **구현됨** — `TradePointRefundController` (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | Front↔BE, BE 내부 |
-| 의존 대상 | Front, PostgreSQL, 포인트 |
+| 의존 대상 | Front, PostgreSQL, Redis, 포인트 |
 | 마지막 수정 | 2026-07-27 02:08:12Z |
 
 ## 요약
@@ -78,6 +78,8 @@ Idempotency-Key: {uuid}
 - 입찰로 홀드된 금액은 환불할 수 없다.
 - 같은 `Idempotency-Key` 요청은 한 번만 처리한다.
 - 지갑 차감과 `REFUND` 원장 생성은 하나의 DB 트랜잭션으로 처리한다.
+- DB 트랜잭션이 커밋된 뒤 `ledgerId`를 멱등 키로 사용해 Redis TRADE 가용 잔액을 차감한다.
+- Redis 지갑이 없으면 커밋 결과 스냅샷으로 복원하고, 일부 잔액 필드만 존재하거나 결과가 음수가 되는 갱신은 적용하지 않는다.
 ## 오류 응답
 <table>
 <tr>
@@ -119,6 +121,8 @@ Idempotency-Key: {uuid}
 → 가용 포인트 확인
 → TRADE 지갑 잔액 차감
 → REFUND 포인트 원장 생성
+→ DB 트랜잭션 커밋
+→ Redis 가용 잔액 원자 동기화
 → 변경된 지갑 상태 반환
 ```
 
@@ -126,4 +130,3 @@ Idempotency-Key: {uuid}
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [거래 포인트 환불 원본](https://app.notion.com/b98776ebfd688361880281fc259c3382)
-

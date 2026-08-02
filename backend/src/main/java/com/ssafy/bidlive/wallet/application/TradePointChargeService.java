@@ -15,33 +15,39 @@ import com.ssafy.bidlive.wallet.application.TradePointChargePersistence.NewCharg
 import com.ssafy.bidlive.wallet.domain.TradePointChargePolicy;
 import com.ssafy.bidlive.wallet.domain.TradePointChargePolicy.DailyWindow;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** P0 거래 포인트 충전을 지갑과 CHARGE 원장에 원자적으로 반영한다. */
+/** 거래 포인트 충전을 DB에 반영하고 커밋 후 Redis 동기화 이벤트를 발행한다. */
 @Service
 public class TradePointChargeService {
 
 	private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 100;
 
 	private final TradePointChargePersistence persistence;
+	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
 	public TradePointChargeService(
-		TradePointChargePersistence persistence
+		TradePointChargePersistence persistence,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this(
 			persistence,
+			eventPublisher,
 			Clock.system(TradePointChargePolicy.DAILY_LIMIT_ZONE)
 		);
 	}
 
 	TradePointChargeService(
 		TradePointChargePersistence persistence,
+		ApplicationEventPublisher eventPublisher,
 		Clock clock
 	) {
 		this.persistence = persistence;
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 	}
 
@@ -85,7 +91,7 @@ public class TradePointChargeService {
 			wallet.heldBalance(),
 			command.idempotencyKey()
 		));
-		return new TradePointChargeResult(
+		TradePointChargeResult result = new TradePointChargeResult(
 			command.amount(),
 			balanceAfter,
 			ledger.heldBalanceAfter(),
@@ -93,6 +99,15 @@ public class TradePointChargeService {
 			ledger.ledgerId(),
 			ledger.chargedAt()
 		);
+		eventPublisher.publishEvent(new TradeWalletBalanceChangedEvent(
+			command.memberId(),
+			ledger.ledgerId(),
+			command.amount(),
+			0L,
+			ledger.availableBalanceAfter(),
+			ledger.heldBalanceAfter()
+		));
+		return result;
 	}
 
 	private void validate(TradePointChargeCommand command) {

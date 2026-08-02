@@ -143,6 +143,7 @@ Idempotency-Key: {uuid}
 ## 처리 흐름
 ```plain text
 Controller 인증 사용자 확인
+→ Redis 회원 전역 TRADE 지갑이 없으면 PostgreSQL 스냅샷 최초 적재
 → BID-01 Redis Lua 원자 처리(경매별 입찰 갱신 + 회원 전역 지갑 차액 홀드)
 → 입찰 이력 및 포인트 원장 저장
 → 요청자에게 개인 결과 REST 응답
@@ -152,6 +153,9 @@ Controller 인증 사용자 확인
 ## 현재 구현 범위
 
 - Redis Lua가 경매 상태, 상향 입찰, 참여 유형과 회원 전역 가용액을 원자적으로 검증하고 갱신한다.
+- 신규 입찰 전에 PostgreSQL TRADE 지갑 행을 잠그고, Redis 가용액과 홀드액이 모두 없으면
+  잠근 지갑 스냅샷을 원자적으로 최초 적재한다. 기존 Redis 잔액은 덮어쓰지 않고 부분 초기화
+  상태는 오류로 중단한다.
 - Redis 승인 후 같은 PostgreSQL 트랜잭션에서 `BIDDER` 참여자와 모든 상향 입찰 이력을 저장하고,
   `TradePointOperationService`로 추가 홀드 금액만 TRADE 지갑과 불변 원장에 반영한다.
 - PostgreSQL advisory lock으로 Idempotency-Key와 경매·회원별 입찰 순서를 직렬화한다.
@@ -167,4 +171,3 @@ REST 응답에는 본인의 입찰 금액과 홀드 정보만 포함한다. 다�
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [금액 직접 입력 입찰 원본](https://app.notion.com/c39776ebfd688361b19f81ccb9966939)
-

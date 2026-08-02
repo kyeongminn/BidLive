@@ -7,6 +7,7 @@ import static com.ssafy.bidlive.bid.domain.BidFailureCode.PREDICTION_ALREADY_JOI
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -23,6 +24,7 @@ import com.ssafy.bidlive.wallet.application.TradePointOperationErrorCode;
 import com.ssafy.bidlive.wallet.application.TradePointOperationException;
 import com.ssafy.bidlive.wallet.application.TradePointOperationResult;
 import com.ssafy.bidlive.wallet.application.TradePointOperationService;
+import com.ssafy.bidlive.wallet.application.TradeWalletRealtimeInitializationService;
 import com.ssafy.bidlive.wallet.application.WalletQueryResult;
 import com.ssafy.bidlive.wallet.application.WalletQueryResult.WalletSummary;
 import com.ssafy.bidlive.wallet.application.WalletQueryService;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -56,6 +59,10 @@ class BidCommandServiceTest {
 	private TradePointOperationService tradePointOperationService;
 
 	@Mock
+	private TradeWalletRealtimeInitializationService
+		tradeWalletRealtimeInitializationService;
+
+	@Mock
 	private WalletQueryService walletQueryService;
 
 	@Mock
@@ -73,6 +80,7 @@ class BidCommandServiceTest {
 			bidProcessor,
 			persistence,
 			tradePointOperationService,
+			tradeWalletRealtimeInitializationService,
 			walletQueryService,
 			eventPublisher,
 			clock
@@ -105,6 +113,13 @@ class BidCommandServiceTest {
 			118_000L,
 			REQUESTED_AT
 		));
+		InOrder realtimeOrder = inOrder(
+			tradeWalletRealtimeInitializationService,
+			bidProcessor
+		);
+		realtimeOrder.verify(tradeWalletRealtimeInitializationService)
+			.initializeIfAbsent(25L);
+		realtimeOrder.verify(bidProcessor).process(any());
 		verify(persistence).lockIdempotencyKey(IDEMPOTENCY_KEY.toString());
 		verify(persistence).lockParticipation(100L, 25L);
 		ArgumentCaptor<NewBid> bidCaptor =
@@ -136,6 +151,8 @@ class BidCommandServiceTest {
 		assertThat(result.submittedAt()).isEqualTo(REQUESTED_AT);
 		assertThat(result.myBidAmount()).isEqualTo(82_000L);
 		verify(bidProcessor, never()).process(any());
+		verify(tradeWalletRealtimeInitializationService, never())
+			.initializeIfAbsent(any());
 		verify(persistence, never()).save(any());
 		verify(tradePointOperationService, never()).hold(
 			any(), any(), any(), org.mockito.ArgumentMatchers.anyLong(), any()
@@ -149,6 +166,8 @@ class BidCommandServiceTest {
 
 		assertRejected(() -> create(83_000L), IDEMPOTENCY_KEY_REUSED);
 		verify(bidProcessor, never()).process(any());
+		verify(tradeWalletRealtimeInitializationService, never())
+			.initializeIfAbsent(any());
 	}
 
 	@Test
@@ -160,6 +179,8 @@ class BidCommandServiceTest {
 
 		assertRejected(() -> create(82_000L), PREDICTION_ALREADY_JOINED);
 		verify(bidProcessor, never()).process(any());
+		verify(tradeWalletRealtimeInitializationService, never())
+			.initializeIfAbsent(any());
 	}
 
 	@Test

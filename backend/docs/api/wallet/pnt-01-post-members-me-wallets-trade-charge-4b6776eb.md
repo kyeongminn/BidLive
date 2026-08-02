@@ -19,7 +19,7 @@
 | 구현 | ✅ **구현됨** — `TradePointChargeController` (`2026-07-30` 확인) |
 | 우선순위 | High |
 | 연결 구분 | Front↔BE, BE 내부 |
-| 의존 대상 | Front, PostgreSQL, 포인트 |
+| 의존 대상 | Front, PostgreSQL, Redis, 포인트 |
 | 마지막 수정 | 2026-07-27 02:08:12Z |
 
 ## 요약
@@ -80,6 +80,8 @@ Idempotency-Key: {uuid}
 - 같은 `Idempotency-Key` 요청은 한 번만 처리한다.
 - `Idempotency-Key`는 UUID 형식이어야 하며 전체 충전 요청에서 유일하게 사용한다.
 - 지갑 잔액 증가와 `CHARGE` 원장 생성은 하나의 DB 트랜잭션으로 처리한다.
+- DB 트랜잭션이 커밋된 뒤 `ledgerId`를 멱등 키로 사용해 Redis TRADE 가용 잔액을 증가시킨다.
+- Redis 지갑이 없으면 커밋 결과 스냅샷으로 복원하고, 일부 잔액 필드만 존재하거나 결과가 음수가 되는 갱신은 적용하지 않는다.
 - P0 원클릭 충전은 실제 결제가 아니므로 `point_charge` 결제 행을 생성하지 않는다.
 ## 오류 응답
 <table>
@@ -121,6 +123,8 @@ Idempotency-Key: {uuid}
 → 중복 요청 확인
 → TRADE 지갑 잔액 증가
 → CHARGE 포인트 원장 생성
+→ DB 트랜잭션 커밋
+→ Redis 가용 잔액 원자 동기화
 → 변경된 지갑 상태 반환
 ```
 
@@ -128,4 +132,3 @@ Idempotency-Key: {uuid}
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)
 - [거래 포인트 충전 원본](https://app.notion.com/4b6776ebfd68824893f38196a75e3258)
-

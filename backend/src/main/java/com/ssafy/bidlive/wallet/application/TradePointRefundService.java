@@ -12,19 +12,23 @@ import com.ssafy.bidlive.wallet.application.TradePointRefundPersistence.LockedTr
 import com.ssafy.bidlive.wallet.application.TradePointRefundPersistence.NewRefund;
 import com.ssafy.bidlive.wallet.application.TradePointRefundPersistence.RefundLedgerRecord;
 import com.ssafy.bidlive.wallet.domain.TradePointRefundPolicy;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** P0 거래 포인트 환불을 지갑과 REFUND 원장에 원자적으로 반영한다. */
+/** 거래 포인트 환불을 DB에 반영하고 커밋 후 Redis 동기화 이벤트를 발행한다. */
 @Service
 public class TradePointRefundService {
 
 	private final TradePointRefundPersistence persistence;
+	private final ApplicationEventPublisher eventPublisher;
 
 	public TradePointRefundService(
-		TradePointRefundPersistence persistence
+		TradePointRefundPersistence persistence,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this.persistence = persistence;
+		this.eventPublisher = eventPublisher;
 	}
 
 	@Transactional
@@ -62,7 +66,7 @@ public class TradePointRefundService {
 			wallet.heldBalance(),
 			command.idempotencyKey()
 		));
-		return new TradePointRefundResult(
+		TradePointRefundResult result = new TradePointRefundResult(
 			command.amount(),
 			balanceAfter,
 			ledger.heldBalanceAfter(),
@@ -70,6 +74,15 @@ public class TradePointRefundService {
 			ledger.ledgerId(),
 			ledger.refundedAt()
 		);
+		eventPublisher.publishEvent(new TradeWalletBalanceChangedEvent(
+			command.memberId(),
+			ledger.ledgerId(),
+			-command.amount(),
+			0L,
+			ledger.availableBalanceAfter(),
+			ledger.heldBalanceAfter()
+		));
+		return result;
 	}
 
 	private void validate(TradePointRefundCommand command) {

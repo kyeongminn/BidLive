@@ -9,9 +9,6 @@ public final class RealtimeAuctionRedisKey {
 	private static final String AUCTION_PREFIX = "bid:{bid}:auction:%d:";
 	private static final String PREDICTION_REQUEST_PREFIX =
 		"bid:{bid}:prediction:processed-request:";
-	private static final String BETTING_WALLET_PREFIX =
-		"bid:{bid}:wallet:betting-";
-	private static final String WALLET_PREFIX = "bid:{bid}:wallet:";
 
 	private RealtimeAuctionRedisKey() {
 	}
@@ -33,8 +30,8 @@ public final class RealtimeAuctionRedisKey {
 			auctionPrefix + "member-bids",
 			auctionPrefix + "submitted-at",
 			auctionPrefix + "participation",
-			WALLET_PREFIX + "available-balances",
-			WALLET_PREFIX + "held-balances",
+			RealtimeWalletRedisKey.tradeAvailableBalancesKey(),
+			RealtimeWalletRedisKey.tradeHeldBalancesKey(),
 			auctionPrefix + "processed-requests"
 		);
 	}
@@ -53,7 +50,7 @@ public final class RealtimeAuctionRedisKey {
 			auctionPrefix + "state",
 			auctionPrefix + "participation",
 			PREDICTION_REQUEST_PREFIX + clientRequestId,
-			BETTING_WALLET_PREFIX + "available-balances"
+			RealtimeWalletRedisKey.bettingAvailableBalancesKey()
 		);
 	}
 

@@ -33,8 +33,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** 홀드·해제·정산의 잔액 계산과 중복·참조 검증을 고정한다. */
+/** 홀드·해제·정산 계산과 해제·정산 동기화 이벤트를 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class TradePointOperationServiceTest {
 
@@ -45,12 +46,17 @@ class TradePointOperationServiceTest {
 
 	@Mock
 	private TradePointOperationPersistence persistence;
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
 
 	private TradePointOperationService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new TradePointOperationService(persistence);
+		service = new TradePointOperationService(
+			persistence,
+			eventPublisher
+		);
 	}
 
 	@Test
@@ -85,6 +91,7 @@ class TradePointOperationServiceTest {
 			IDEMPOTENCY_KEY
 		);
 		verify(persistence, never()).findRemainingHold(any(), any(), any());
+		verifyNoInteractions(eventPublisher);
 	}
 
 	@Test
@@ -115,6 +122,16 @@ class TradePointOperationServiceTest {
 			138_000L,
 			62_000L,
 			key
+		);
+		verify(eventPublisher).publishEvent(
+			new TradeWalletBalanceChangedEvent(
+				MEMBER_ID,
+				1002L,
+				20_000L,
+				-20_000L,
+				138_000L,
+				62_000L
+			)
 		);
 	}
 
