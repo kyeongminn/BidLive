@@ -49,7 +49,9 @@ export interface ProductInspectionInput {
   imageUrls?: string[]
 }
 
-const REJECTION_HINT = '다른 이미지·문구로 수정해 주세요.'
+// 폼의 다른 문구와 같은 해요체다 — 사유 뒤에 그대로 이어 붙어 한 문장을 이룬다.
+// "이미지"가 아니라 "사진"인 것도 1단계 라벨(「상품 사진」)에 맞춘 것이다.
+const REJECTION_HINT = '다른 사진·문구로 수정해 주세요.'
 
 /**
  * 상품을 등록 전에 검열하고, **차단해야 하면** 사용자에게 보여줄 한 줄을 돌려준다. 통과면 null.
@@ -69,13 +71,16 @@ export async function findProductRejection(input: ProductInspectionInput): Promi
     const inspection = data.data
     if (inspection.verdict !== 'REJECTED') return null
     // 대표 사유 한 줄만 보여준다 — 카테고리·점수까지 펼치는 패널은 와이어프레임에 근거가 없다.
+    // **텍스트가 우선이다**(제목·설명이 걸렸으면 그걸 먼저 고치게 한다).
     const rejected = [inspection.textResult, ...inspection.imageResults].find(
       (unit) => unit?.verdict === 'REJECTED',
     )
+    // 사진이 걸렸으면 몇 번째인지 붙인다 — `imageResults`는 보낸 `imageUrls` 순서 그대로라
+    // 인덱스가 곧 1단계 사진 목록의 순번이다. 어느 장을 바꿔야 하는지 알려주는 한 줄이면 충분하다.
+    const imageIndex = rejected ? inspection.imageResults.indexOf(rejected) : -1
+    const where = imageIndex >= 0 ? `${imageIndex + 1}번째 사진: ` : ''
     const reason = rejected?.reason?.trim()
-    return reason
-      ? `${reason} ${REJECTION_HINT}`
-      : `등록할 수 없는 상품으로 판정됐어요. ${REJECTION_HINT}`
+    return `${where}${reason || '등록할 수 없는 상품으로 판정됐어요.'} ${REJECTION_HINT}`
   } catch (caught) {
     console.warn('[AI-04] 상품 사전 검열을 건너뛴다 —', toApiError(caught).message)
     return null

@@ -49,18 +49,47 @@ describe('findProductRejection', () => {
     })
   })
 
-  it('REJECTED면 대표 사유 한 줄로 차단한다', async () => {
+  it('PASSED면 차단하지 않는다', async () => {
+    vi.spyOn(http, 'post').mockResolvedValue(
+      respond({
+        verdict: 'PASSED',
+        textResult: unit('PASSED'),
+        imageResults: [unit('PASSED')],
+        inspectedAt: '',
+      }),
+    )
+
+    expect(await findProductRejection({ title: '자켓' })).toBeNull()
+  })
+
+  it('REJECTED면 대표 사유 한 줄로 차단하고, 사진이면 몇 번째인지 붙인다', async () => {
     vi.spyOn(http, 'post').mockResolvedValue(
       respond({
         verdict: 'REJECTED',
         textResult: unit('PASSED'),
-        imageResults: [unit('REJECTED', '정품을 사칭한 로고가 확인됩니다.')],
+        imageResults: [unit('PASSED'), unit('REJECTED', '정품을 사칭한 로고가 확인됩니다.')],
         inspectedAt: '',
       }),
     )
 
     expect(await findProductRejection({ title: '짝퉁' })).toBe(
-      '정품을 사칭한 로고가 확인됩니다. 다른 이미지·문구로 수정해 주세요.',
+      '2번째 사진: 정품을 사칭한 로고가 확인됩니다. 다른 사진·문구로 수정해 주세요.',
+    )
+  })
+
+  it('텍스트·사진이 함께 걸리면 텍스트 사유를 먼저 보여준다', async () => {
+    vi.spyOn(http, 'post').mockResolvedValue(
+      respond({
+        verdict: 'REJECTED',
+        textResult: unit('REJECTED', '금지된 품목명이 포함돼 있습니다.'),
+        imageResults: [unit('REJECTED', '이미지에서 위조품이 확인됩니다.')],
+        inspectedAt: '',
+      }),
+    )
+
+    // 사진 순번을 붙이지 않는다 — 텍스트 판정에는 「N번째 사진」이 없다
+    expect(await findProductRejection({ title: '짝퉁' })).toBe(
+      '금지된 품목명이 포함돼 있습니다. 다른 사진·문구로 수정해 주세요.',
     )
   })
 
@@ -70,7 +99,7 @@ describe('findProductRejection', () => {
     )
 
     expect(await findProductRejection({ title: '짝퉁' })).toBe(
-      '등록할 수 없는 상품으로 판정됐어요. 다른 이미지·문구로 수정해 주세요.',
+      '등록할 수 없는 상품으로 판정됐어요. 다른 사진·문구로 수정해 주세요.',
     )
   })
 
@@ -96,6 +125,13 @@ describe('findProductRejection', () => {
 
   it('호출이 실패해도 통과시킨다 — fail-open (502 크레딧 소진·네트워크)', async () => {
     vi.spyOn(http, 'post').mockRejectedValue(new Error('boom'))
+
+    expect(await findProductRejection({ title: '자켓' })).toBeNull()
+    expect(console.warn).toHaveBeenCalled()
+  })
+
+  it('봉투가 무너져도 터지지 않고 통과시킨다 — 계약이 바뀌어도 방 개설은 계속돼야 한다', async () => {
+    vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
 
     expect(await findProductRejection({ title: '자켓' })).toBeNull()
     expect(console.warn).toHaveBeenCalled()
