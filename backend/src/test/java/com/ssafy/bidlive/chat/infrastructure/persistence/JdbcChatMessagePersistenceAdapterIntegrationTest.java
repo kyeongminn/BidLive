@@ -2,6 +2,8 @@ package com.ssafy.bidlive.chat.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Array;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -104,7 +106,7 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 	}
 
 	@Test
-	void storesNewChatMessage() {
+	void storesNewChatMessage() throws SQLException {
 		ChatMessage message = message(
 			MESSAGE_ID_1,
 			CLIENT_MESSAGE_ID_1,
@@ -123,6 +125,7 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 				sender_member_id,
 				message_type,
 				content,
+				masked_fields,
 				moderation_status,
 				question_queue_status
 			FROM chat_message
@@ -141,6 +144,9 @@ class JdbcChatMessagePersistenceAdapterIntegrationTest {
 			.isEqualTo(AUCTION_ID);
 		assertThat(((Number) row.get("sender_member_id")).longValue())
 			.isEqualTo(SELLER_ID);
+		Array maskedFields = (Array) row.get("masked_fields");
+		assertThat((String[]) maskedFields.getArray())
+			.containsExactly("CONTACT");
 	}
 
 	@Test
