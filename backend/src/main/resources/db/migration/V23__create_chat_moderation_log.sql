@@ -11,8 +11,6 @@ CREATE TABLE chat_moderation_log (
     created_at TIMESTAMPTZ NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT uq_chat_moderation_log_message UNIQUE (message_id),
-    CONSTRAINT fk_chat_moderation_log_message
-        FOREIGN KEY (message_id) REFERENCES chat_message(message_id),
     CONSTRAINT ck_chat_moderation_log_context
         CHECK (auction_room_id > 0 AND member_id > 0),
     CONSTRAINT ck_chat_moderation_log_encryption

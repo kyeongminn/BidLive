@@ -79,7 +79,8 @@ FilterResult filter(String content)
   저장한다. `messageId`, `auctionId`, `memberId`를 AAD로 결합하므로 암호문을 다른 채팅
   문맥으로 옮겨 복호화할 수 없다.
 - `message_id` 고유 제약과 `ON CONFLICT DO NOTHING`으로 같은 메시지의 감사 레코드를
-  한 건만 유지한다.
+  한 건만 유지한다. 감사 보존기간을 원본 채팅의 물리 생명주기와 분리하기 위해
+  `chat_message` 외래 키는 두지 않는다.
 - 감사 암호화·저장 실패는 원문이나 내부 오류 메시지 없이 실패 유형만 기록하며, 이미
   커밋된 채팅을 롤백하거나 전송 결과를 실패로 바꾸지 않는다.
 - 암호화 키는 `CHAT_MODERATION_AUDIT_ENCRYPTION_KEY_BASE64`에 32바이트 키의 Base64 값을,
