@@ -75,9 +75,12 @@ export async function findProductRejection(input: ProductInspectionInput): Promi
     const rejected = [inspection.textResult, ...inspection.imageResults].find(
       (unit) => unit?.verdict === 'REJECTED',
     )
-    // 사진이 걸렸으면 몇 번째인지 붙인다 — `imageResults`는 보낸 `imageUrls` 순서 그대로라
-    // 인덱스가 곧 1단계 사진 목록의 순번이다. 어느 장을 바꿔야 하는지 알려주는 한 줄이면 충분하다.
-    const imageIndex = rejected ? inspection.imageResults.indexOf(rejected) : -1
+    // 사진이 걸렸으면 몇 번째인지 붙인다 — 어느 장을 바꿔야 하는지 알려주는 한 줄이면 충분하다.
+    // ⚠️ 순번을 `imageResults` 인덱스로 세면 안 된다. BE `InspectionContent.normalizeUrls()`가
+    //    `distinct().sorted()`로 갈아엎어 **응답은 보낸 순서가 아니라 URL 사전순**이고,
+    //    중복이 있었으면 길이도 달라진다. 그래서 1단계 사진 목록의 순번은 내가 보낸 `imageUrls`에서 되찾는다.
+    //    거기 없으면(정규화로 걸러진 URL) 접두 없이 — 텍스트 판정과 같은 폴백이다.
+    const imageIndex = rejected?.imageUrl ? (input.imageUrls ?? []).indexOf(rejected.imageUrl) : -1
     const where = imageIndex >= 0 ? `${imageIndex + 1}번째 사진: ` : ''
     const reason = rejected?.reason?.trim()
     return `${where}${reason || '등록할 수 없는 상품으로 판정됐어요.'} ${REJECTION_HINT}`
