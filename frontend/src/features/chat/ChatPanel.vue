@@ -202,7 +202,14 @@ watch(
 // 실패는 재시도·닫기 조치가 필요한 상태라 통지 가치가 있고, 인라인 표식은 시각 사용자용으로 남는다.
 const failedCount = computed(() => messages.value.filter((m) => m.failed === true).length)
 watch(failedCount, (now, before) => {
-  if (now > before) announce('보낸 메시지가 전송되지 않았어요. 다시 시도할 수 있어요.')
+  if (now <= before) return
+  // 서버가 사유를 줬으면(558) 그것부터 읽는다 — 인라인 문구와 같은 정보가 화면을 못 보는 쪽에도 가야 한다.
+  const reason = [...messages.value].reverse().find((m) => m.failed === true)?.failReason
+  announce(
+    reason
+      ? `${reason} 다시 시도할 수 있어요.`
+      : '보낸 메시지가 전송되지 않았어요. 다시 시도할 수 있어요.',
+  )
 })
 
 const draft = ref('')
@@ -472,7 +479,15 @@ function demoModerationWarning() {
 function demoSendFailure() {
   live.sendChat('전송 실패 시연 메시지')
   const mine = [...live.chat].reverse().find((m) => m.clientMessageId !== null && !m.failed)
-  if (mine?.clientMessageId) live.markChatFailed(mine.clientMessageId)
+  // 누를 때마다 사유 있는 서버 거절(558)과 사유 없는 큐 폐기(383)를 번갈아 띄운다 — 표시가 두 갈래라 둘 다 봐야 한다.
+  // 갈림은 이미 쌓인 실패 행 수로 정한다(모듈 상태를 안 만든다 — 첫 클릭은 항상 사유 있는 쪽).
+  const withReason = live.chat.filter((m) => m.failed === true).length % 2 === 0
+  if (mine?.clientMessageId)
+    live.markChatFailed(
+      mine.clientMessageId,
+      // 실제 문구는 서버 publicMessage다 — 시연은 뮤트 거절 케이스를 흉내 낸다.
+      withReason ? '채팅이 제한되어 메시지를 보낼 수 없어요.' : undefined,
+    )
 }
 
 function demoReconnecting() {
@@ -675,7 +690,8 @@ function demoDuplicateMessage() {
                 <path d="M12 9v4" />
                 <path d="M12 17h.01" />
               </svg>
-              전송 실패
+              <!-- 서버가 준 사유(WS-04 publicMessage, S15P11A704-558)가 있으면 그대로, 없으면 기본 문구 -->
+              {{ m.failReason ?? '전송 실패' }}
             </span>
             <button
               type="button"

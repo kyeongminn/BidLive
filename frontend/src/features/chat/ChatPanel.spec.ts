@@ -677,6 +677,22 @@ describe('ChatPanel — 전송 실패 표식 강화 (S15P11A704-424)', () => {
     expect(rows[0].classes().some((c) => c.startsWith('border-l'))).toBe(true)
     expect(rows[1].classes().some((c) => c.startsWith('border-l'))).toBe(false)
   })
+
+  // 서버 거절 사유 표시 (S15P11A704-558). 사유 없는 「전송 실패」는 왜 안 갔는지를 못 알려준다 —
+  // 개인 에러 큐가 준 문구(publicMessage)가 있으면 그걸 그대로 쓴다.
+  it('실패 사유가 있으면 기본 문구 대신 서버 문구를 보여준다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [
+      { ...msg('c1'), failed: true, failReason: '채팅이 제한되어 메시지를 보낼 수 없어요.' },
+    ]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('채팅이 제한되어 메시지를 보낼 수 없어요.')
+    expect(failedMarker(wrapper)).toBeUndefined() // 기본 문구는 대체됐다
+    expect(wrapper.text()).toContain('다시 시도') // 조치 경로는 그대로
+  })
 })
 
 // 실시간 연결 상태 표시 (S15P11A704-425).
@@ -886,6 +902,17 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     expect(announced(wrapper)).toContain('전송되지 않았어요')
     expect(announced(wrapper)).toContain('다시 시도')
   })
+
+  it('실패 사유가 있으면 통지도 그 사유를 읽는다 (S15P11A704-558)', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [
+      { ...msg('a'), failed: true, failReason: '채팅이 제한되어 메시지를 보낼 수 없어요.' },
+    ]
+    await flushPromises()
+
+    expect(announced(wrapper)).toContain('채팅이 제한되어')
+    expect(announced(wrapper)).toContain('다시 시도')
+  })
 })
 
 // 목 모드 시연·검증 트리거 (S15P11A704-453).
@@ -918,7 +945,8 @@ describe('ChatPanel — 목 시연 트리거 (S15P11A704-453)', () => {
     await flushPromises()
 
     expect(live.chat.some((m) => m.failed === true)).toBe(true)
-    expect(wrapper.text()).toContain('전송 실패')
+    // 첫 클릭은 사유 있는 서버 거절 케이스다(558) — 목 모드로 사유 표시까지 브라우저에서 확인할 수 있어야 한다.
+    expect(live.chat.some((m) => m.failReason !== undefined)).toBe(true)
     expect(btn(wrapper, '다시 시도')).toBeTruthy()
   })
 
