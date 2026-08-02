@@ -75,6 +75,31 @@ messageId 멱등 판정; timeout·지수 백오프·최대 3회·DLQ 정책
 - 늦은 응답 상태 역전 방지
 - LLM 장애가 채팅 경로에 영향 없음
 
+## 로컬 구현 설정
+
+비동기 검열은 기본적으로 비활성화하며 다음 환경변수로 활성화한다.
+
+| 환경변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `CHAT_MODERATION_ENABLED` | `false` | worker 활성화 여부 |
+| `CHAT_MODERATION_BASE_URL` | 없음 | GMS 호환 API base URL |
+| `CHAT_MODERATION_API_KEY` | 없음 | 로그에 남기지 않는 Bearer key |
+| `CHAT_MODERATION_MODEL` | `gpt-4o-mini` | 판정 모델 |
+| `CHAT_MODERATION_TIMEOUT` | `5s` | 단일 호출 제한 시간 |
+| `CHAT_MODERATION_MAX_ATTEMPTS` | `3` | 최초 시도를 포함한 최대 시도 횟수 |
+| `CHAT_MODERATION_BASE_BACKOFF` | `2s` | 지수 백오프 기준값 |
+| `CHAT_MODERATION_LEASE` | `1m` | PROCESSING 작업 복구 기준 |
+| `CHAT_MODERATION_POLL_DELAY` | `1s` | worker polling 간격 |
+| `CHAT_MODERATION_BATCH_SIZE` | `10` | polling 1회 처리 상한 |
+| `CHAT_MODERATION_VIOLATION_THRESHOLD` | `3` | 뮤트 적용 누적 위반 횟수 |
+| `CHAT_MODERATION_VIOLATION_WINDOW` | `30m` | 누적 위반 TTL |
+| `CHAT_MODERATION_MUTE_DURATION` | `10m` | 채팅 뮤트 TTL |
+
+- 작업 큐에는 `filteredContent`만 저장하며 원문은 저장하지 않는다.
+- `messageId` UNIQUE와 상태 조건부 갱신으로 판정·알림을 멱등 처리한다.
+- `BLOCKED`는 `CHAT_DELETED`를 통해 이미 배포된 메시지를 제거한다.
+- 최종 실패 작업에는 원문 없이 시도 횟수와 오류 코드만 남긴다.
+
 ## 출처
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)

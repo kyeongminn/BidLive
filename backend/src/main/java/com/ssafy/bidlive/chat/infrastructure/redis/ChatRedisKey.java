@@ -7,6 +7,8 @@ final class ChatRedisKey {
 		"bidlive:chat:{%d}:slow-mode:%d";
 	private static final String MUTE_PATTERN =
 		"bidlive:chat:{%d}:mute:%d";
+	private static final String MODERATION_VIOLATIONS_PATTERN =
+		"bidlive:chat:{%d}:moderation-violations:%d";
 
 	private ChatRedisKey() {
 	}
@@ -19,6 +21,11 @@ final class ChatRedisKey {
 	static String mute(long auctionId, long memberId) {
 		validateIdentifiers(auctionId, memberId);
 		return MUTE_PATTERN.formatted(auctionId, memberId);
+	}
+
+	static String moderationViolations(long auctionId, long memberId) {
+		validateIdentifiers(auctionId, memberId);
+		return MODERATION_VIOLATIONS_PATTERN.formatted(auctionId, memberId);
 	}
 
 	private static void validateIdentifiers(
