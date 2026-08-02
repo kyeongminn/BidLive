@@ -148,6 +148,20 @@ public class ChatSendService {
 		}
 
 		eventPublisher.publishEvent(new ChatMessageCreatedEvent(message));
+		if (!message.maskedFields().isEmpty()) {
+			eventPublisher.publishEvent(
+				new ChatModerationAuditRequestedEvent(
+					new ChatModerationAuditContext(
+						message.messageId(),
+						message.auctionId(),
+						message.memberId()
+					),
+					validated.content().value(),
+					message.maskedFields(),
+					message.createdAt()
+				)
+			);
+		}
 		return ChatSendResult.created(message.messageId());
 	}
 

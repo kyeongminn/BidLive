@@ -144,6 +144,46 @@ class ChatSendServiceTest {
 		verify(eventPublisher).publishEvent(event.capture());
 		assertThat(event.getValue().message())
 			.isEqualTo(savedMessage.getValue());
+
+		ArgumentCaptor<ChatModerationAuditRequestedEvent> auditEvent =
+			ArgumentCaptor.forClass(ChatModerationAuditRequestedEvent.class);
+		verify(eventPublisher).publishEvent(auditEvent.capture());
+		assertThat(auditEvent.getValue().context()).isEqualTo(
+			new ChatModerationAuditContext(MESSAGE_ID, AUCTION_ID, MEMBER_ID)
+		);
+		assertThat(auditEvent.getValue().originalContent())
+			.isEqualTo("연락은 010-1234-5678");
+		assertThat(auditEvent.getValue().maskedFields())
+			.containsExactly(MaskingCategory.CONTACT);
+		assertThat(auditEvent.getValue().toString())
+			.doesNotContain("010-1234-5678");
+	}
+
+	@Test
+	void doesNotRequestAuditForUnmaskedMessage() {
+		givenOpenAuction(AuctionStatus.LIVE);
+		givenActiveMember("경매참여자");
+		when(messagePersistence.findMessageId(anyLong(), any()))
+			.thenReturn(Optional.empty());
+		when(muteReader.findMutedUntil(AUCTION_ID, MEMBER_ID))
+			.thenReturn(Optional.empty());
+		when(slowModeChecker.checkAndConsume(
+			AUCTION_ID,
+			MEMBER_ID,
+			REQUESTED_AT
+		)).thenReturn(ChatSlowModeResult.permit());
+		when(contentFilter.filter("안녕하세요."))
+			.thenReturn(new FilterResult("안녕하세요.", Set.of()));
+		when(messageIdGenerator.nextId()).thenReturn(MESSAGE_ID);
+		when(messagePersistence.saveIfAbsent(any(ChatMessage.class)))
+			.thenReturn(ChatMessagePersistenceResult.created(MESSAGE_ID));
+
+		service.send(command("안녕하세요."));
+
+		verify(eventPublisher).publishEvent(any(ChatMessageCreatedEvent.class));
+		verify(eventPublisher, never()).publishEvent(
+			any(ChatModerationAuditRequestedEvent.class)
+		);
 	}
 
 	@Test
