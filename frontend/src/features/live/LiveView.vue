@@ -151,6 +151,36 @@ watch(
   },
 )
 
+/**
+ * 마감 캐치업 — 정산 순간 소켓이 끊겨 있던 뷰어 (S15P11A704-674).
+ *
+ * 위 watch가 잡는 것은 **종료 이벤트를 실제로 받은** 경우뿐이다. 정산 순간 STOMP가 끊겨 있으면
+ * AUCTION_ENDED·SETTLED·NO_SALE을 통째로 유실하고, 재접속 스냅샷(WS-03)이 `auctionStatus`를
+ * 'ENDED'로 정확히 복원해도 화면은 타이머 00:00인 라이브에 그대로 멈춰 있었다 — 마감 전환이
+ * 이벤트 핸들러에만 걸려 있었기 때문이다.
+ *
+ * 스냅샷엔 낙찰자·최종가·유찰 사유가 없어 오버레이 연출은 그릴 재료가 없다. 그래서 연출을
+ * 흉내 내지 않고 **결과 화면으로 보낸다** — 처음부터 끝난 방에 들어왔을 때와 같은 처리다
+ * (`WaitingRoomView`가 `roomStatus === 'ENDED'`에서 하는 replace와 동일). 유찰·강제 종료 구분도
+ * 여기서 하지 않는다: `ResultView`가 결과 응답(`isSoldResult`)을 보고 `nosale`로 스스로 replace하고,
+ * 정산 전(409)이면 「정산이 끝나면 공개돼요」 안내로 떨어진다.
+ *
+ * ⚠️ `endEvent !== null`이면 손대지 않는다 — 이벤트를 받은 정상 경로에서는 연출이 우선이다.
+ * 종료 핸들러(`handleAuctionEnd`)가 `auctionStatus`와 `endEvent`를 같은 tick에 함께 세우므로
+ * 이 watch가 플러시될 때는 이미 채워져 있다.
+ * `immediate`도 붙이지 않는다 — 위 watch와 같은 이유로 이전 방의 상태를 집는다. 이 방의 스냅샷은
+ * `onMounted`의 `connect()`(→ `joinRoom()`이 'WAITING'으로 초기화) 이후에 오므로 변화로 관측된다.
+ */
+// 종료를 뜻하는 상태 문자열. 목록 API는 'ENDED' 3값이지만 스냅샷·소켓엔 정산 세부 상태가 더 온다(stores/live.ts).
+const ENDED_STATUSES = ['ENDED', 'SETTLING', 'SETTLED', 'NO_SALE', 'CANCELED']
+watch(
+  () => live.auctionStatus,
+  (status) => {
+    if (live.endEvent !== null || !ENDED_STATUSES.includes(status)) return
+    void router.replace({ name: 'result', params: { id: String(auctionId.value) } })
+  },
+)
+
 onMounted(() => {
   // 잔액은 매번 새로 받는다 — 입찰·베팅 판정의 기준값이라 굳으면 안 된다.
   // 중복 조회는 스토어의 single-flight가 막는다 (S15P11A704-333).

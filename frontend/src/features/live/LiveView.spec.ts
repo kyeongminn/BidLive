@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useLiveStore } from '@/stores/live'
 import { usePredictionStore } from '@/stores/prediction'
+import { dispatchAuctionTopic } from './socket/handlers'
 import LiveView from './LiveView.vue'
 
 // 라이브를 떠날 때 예측 스토어가 실제로 비워지는지 (S15P11A704-546 리뷰).
@@ -16,12 +17,14 @@ import LiveView from './LiveView.vue'
 //
 // 자식 컴포넌트·소켓은 전부 스텁·스파이다. 여기서 보는 것은 언마운트가 남기는 스토어 상태뿐이다.
 
+// 라우터는 호출을 단언해야 하므로 매 호출 새 스파이를 만들지 않고 하나를 고정해 둔다(마감 캐치업, 674).
+const { pushMock, replaceMock } = vi.hoisted(() => ({ pushMock: vi.fn(), replaceMock: vi.fn() }))
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
   return {
     ...actual,
     useRoute: () => ({ params: { id: '7' }, query: {}, fullPath: '/rooms/7/live' }),
-    useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+    useRouter: () => ({ push: pushMock, replace: replaceMock }),
   }
 })
 
@@ -142,6 +145,75 @@ describe('LiveView 마감 공개 배선', () => {
     expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(false)
     expect(wrapper.text()).not.toContain('경매가 마감돼') // 새 방에서 입찰이 잠기면 안 된다
 
+    wrapper.unmount()
+  })
+})
+
+// 정산 순간 소켓이 끊겨 있던 뷰어의 캐치업 (S15P11A704-674).
+//
+// 종료 이벤트를 유실하면 마감 전환의 유일한 트리거가 사라진다 — 재접속 스냅샷(WS-03)이 `auctionStatus`를
+// 'ENDED'로 정확히 복원해도 화면은 타이머 00:00인 라이브에 멈춰 있었다. 실사로 재현된 구멍이고,
+// 이벤트 경로가 멀쩡해서 위 스펙만으로는 잡히지 않는다.
+describe('LiveView 마감 캐치업 (S15P11A704-674)', () => {
+  const settledEvent = {
+    type: 'AUCTION_SETTLED',
+    data: {
+      winner: '●●3',
+      highestBidAmount: 82_000,
+      secondHighestBidAmount: 74_000,
+      finalPrice: 74_000,
+      resultType: 'SECOND_PRICE',
+    },
+  }
+
+  it('이벤트 없이 스냅샷이 ENDED만 복원해도 결과 화면으로 보낸다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    // applySnapshot이 하는 일 — 이 경로엔 endEvent가 없다(스냅샷엔 낙찰/유찰 payload가 안 실린다)
+    live.auctionStatus = 'ENDED'
+    await flushPromises()
+
+    expect(replaceMock).toHaveBeenCalledWith({ name: 'result', params: { id: '7' } })
+    wrapper.unmount()
+  })
+
+  it('종료 이벤트를 받은 경로에서는 이동하지 않는다 — 연출이 우선', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 실제 핸들러로 흘린다 — auctionStatus와 endEvent를 같은 tick에 세우는 것이 중복 발화를 막는 근거다
+    dispatchAuctionTopic(live, settledEvent)
+    await flushPromises()
+
+    expect(live.auctionStatus).toBe('SETTLED')
+    expect(replaceMock).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('진행 중 상태(WAITING·LIVE)에서는 아무 데도 가지 않는다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    live.auctionStatus = 'LIVE'
+    await flushPromises()
+    live.auctionStatus = 'WAITING'
+    await flushPromises()
+
+    expect(replaceMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })
