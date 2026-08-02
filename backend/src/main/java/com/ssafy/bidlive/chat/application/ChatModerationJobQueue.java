@@ -29,4 +29,10 @@ public interface ChatModerationJobQueue {
 		ChatLlmFailureCode failureCode,
 		Instant now
 	);
+
+	int recoverExhaustedLeases(
+		Instant staleBefore,
+		int maxAttempts,
+		Instant now
+	);
 }

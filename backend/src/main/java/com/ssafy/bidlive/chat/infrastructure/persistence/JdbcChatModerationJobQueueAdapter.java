@@ -75,6 +75,14 @@ public class JdbcChatModerationJobQueueAdapter
 			last_error_code = ?, updated_at = ?
 		WHERE job_id = ? AND status = 'PROCESSING'
 		""";
+	private static final String RECOVER_EXHAUSTED = """
+		UPDATE chat_moderation_job
+		SET status = 'DEAD_LETTER', locked_at = NULL,
+			last_error_code = 'LLM_RETRY_EXHAUSTED', updated_at = ?
+		WHERE status = 'PROCESSING'
+			AND attempt_count >= ?
+			AND locked_at < ?
+		""";
 
 	private final JdbcTemplate jdbcTemplate;
 
@@ -160,6 +168,20 @@ public class JdbcChatModerationJobQueueAdapter
 			failureCode.name(),
 			Timestamp.from(now),
 			jobId
+		);
+	}
+
+	@Override
+	public int recoverExhaustedLeases(
+		Instant staleBefore,
+		int maxAttempts,
+		Instant now
+	) {
+		return jdbcTemplate.update(
+			RECOVER_EXHAUSTED,
+			Timestamp.from(now),
+			maxAttempts,
+			Timestamp.from(staleBefore)
 		);
 	}
 
