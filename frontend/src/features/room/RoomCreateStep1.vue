@@ -21,6 +21,12 @@ defineProps<{
 }>()
 
 const TITLE_MAX = 100
+/**
+ * `description`은 DB가 TEXT고 ROOM-01 계약에도 길이 제한이 없다 — 이 값은 **AI-04 검열 상한**이다
+ * (`ai-04-post-ai-products-inspect-*.md` Request Body: `description String(≤5000)`).
+ * 넘으면 방 개설은 되는데 검열만 400으로 조용히 fail-open돼서, 입력 단계에서 잘라 둔다.
+ */
+const DESCRIPTION_MAX = 5000
 
 const CONDITION_OPTIONS: { value: ConditionStatus; label: string }[] = [
   { value: 'NEW', label: '새 상품' },
@@ -222,6 +228,7 @@ onBeforeUnmount(() => {
             id="cr-desc"
             v-model="description"
             rows="5"
+            :maxlength="DESCRIPTION_MAX"
             placeholder="상태·구성품·사용 기간 등 구매자가 궁금해할 내용을 적어주세요."
             class="border-line text-ink placeholder:text-faint focus:border-terra mt-2 w-full resize-y rounded-xl border px-3.5 py-2.5 text-[14px] leading-relaxed transition outline-none"
             :class="errors.description && 'border-red'"
