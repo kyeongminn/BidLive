@@ -101,11 +101,15 @@ export const API_ERROR_CODE = {
   EXTENSION_LIMIT_EXCEEDED: 'EXTENSION_LIMIT_EXCEEDED',
   EXTENSION_TOO_LATE: 'EXTENSION_TOO_LATE',
 
-  // ── 채팅·질문 큐 (CHAT-06) ──
-  /** 해당 경매의 호스트(판매자)가 아니다 — 질문 큐 조회·처리 전용 코드 */
+  // ── 채팅·질문 큐 (CHAT-02·CHAT-06) ──
+  /** 해당 경매의 호스트(판매자)가 아니다 — 질문 큐 조회·처리, 고정 공지 등록·해제 공통 */
   NOT_AUCTION_HOST: 'NOT_AUCTION_HOST',
   QUESTION_NOT_FOUND: 'QUESTION_NOT_FOUND',
   INVALID_PAGE_SIZE: 'INVALID_PAGE_SIZE',
+  /** 고정하려는 채팅이 없거나 다른 경매의 메시지다 (CHAT-02) */
+  MESSAGE_NOT_FOUND: 'MESSAGE_NOT_FOUND',
+  /** 고정 요청의 messageId가 서버 검증을 통과하지 못했다 (CHAT-02) */
+  INVALID_MESSAGE_ID: 'INVALID_MESSAGE_ID',
 
   // ── 예측 (PRED-02) ──
   PREDICTION_RESULT_NOT_AVAILABLE: 'PREDICTION_RESULT_NOT_AVAILABLE',
