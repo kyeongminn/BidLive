@@ -1,6 +1,7 @@
 package com.ssafy.bidlive.chat.infrastructure.persistence;
 
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.util.Optional;
 
 import com.ssafy.bidlive.chat.application.ChatMessagePersistence;
@@ -36,6 +37,7 @@ public class JdbcChatMessagePersistenceAdapter
 			message_type,
 			content,
 			moderation_status,
+			question_queue_status,
 			created_at
 		)
 		VALUES (
@@ -46,6 +48,7 @@ public class JdbcChatMessagePersistenceAdapter
 			:messageType,
 			:content,
 			'PENDING',
+			:questionQueueStatus,
 			:createdAt
 		)
 		ON CONFLICT (sender_member_id, client_message_id) DO NOTHING
@@ -88,6 +91,11 @@ public class JdbcChatMessagePersistenceAdapter
 				message.isQuestion() ? "QUESTION" : "CHAT"
 			)
 			.addValue("content", message.content().value())
+			.addValue(
+				"questionQueueStatus",
+				message.isQuestion() ? "PENDING" : null,
+				Types.VARCHAR
+			)
 			.addValue("createdAt", Timestamp.from(message.createdAt()));
 
 		Optional<ChatMessageId> insertedMessageId =
