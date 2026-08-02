@@ -8,6 +8,7 @@ import com.ssafy.bidlive.chat.application.ChatModerationJobQueue;
 import com.ssafy.bidlive.chat.application.ChatModerationOutcomeHandler;
 import com.ssafy.bidlive.chat.application.ChatModerationWorker;
 import com.ssafy.bidlive.chat.infrastructure.gms.GmsChatLlmModerationGateway;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -48,12 +49,14 @@ public class ChatAsyncModerationConfiguration {
 		ChatModerationJobQueue jobQueue,
 		ChatLlmModerationGateway gateway,
 		ChatModerationOutcomeHandler outcomeHandler,
+		RealtimeObservationMetrics metrics,
 		ChatAsyncModerationProperties properties
 	) {
 		return new ChatModerationWorker(
 			jobQueue,
 			gateway,
 			outcomeHandler,
+			metrics,
 			Clock.systemUTC(),
 			properties.getMaxAttempts(),
 			properties.getBaseBackoff(),
