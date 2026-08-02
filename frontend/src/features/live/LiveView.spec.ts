@@ -175,6 +175,7 @@ describe('LiveView 마감 캐치업 (S15P11A704-674)', () => {
     endAt: '2026-01-01T00:10:00.000Z',
     remainingSeconds: 0,
     extendCount: 0,
+    remainingExtensions: 3,
     bidCount: 3,
     bidParticipantCount: 2,
     viewerCount: 10,

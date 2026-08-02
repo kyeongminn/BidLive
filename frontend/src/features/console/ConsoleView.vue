@@ -12,7 +12,7 @@ import { isMockApi } from '@/shared/api/mock'
 import { toEpochMs } from '@/shared/api/types'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useCountdown } from '@/shared/lib/useCountdown'
-import { useLiveStore } from '@/stores/live'
+import { MAX_EXTENSIONS, useLiveStore } from '@/stores/live'
 import { useRoomStore } from '@/stores/room'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
@@ -80,8 +80,7 @@ const notificationCount = computed(() => room.value?.notificationCount ?? null)
 
 // ── 판매자 액션 (ROOM-06 시작 · BID-03 연장) ──
 
-/** `auction_room.extension_count BETWEEN 0 AND 3` */
-const MAX_EXTENSIONS = 3
+// 연장 상한 분모는 스토어의 MAX_EXTENSIONS 한 벌을 쓴다 (`auction_room.extension_count BETWEEN 0 AND 3`).
 
 const actionPending = ref(false)
 const actionError = ref<string | null>(null)

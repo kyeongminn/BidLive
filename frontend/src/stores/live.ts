@@ -165,7 +165,7 @@ export interface ModerationWarning {
 
 /**
  * BID-03 방송 연장 상한 (`auction_room.extension_count BETWEEN 0 AND 3`, docs/04 §3.4).
- * 재접속 스냅샷엔 사용 횟수(extendCount)만 와서 남은 횟수를 이 상한에서 유도한다(handlers.applySnapshot, S15P11A704-301).
+ * 남은 횟수는 서버 값(스냅샷·AUCTION_EXTENDED)을 쓰고 이 상수로 유도하지 않는다 — 여긴 표시용 분모다.
  * 목 피드(liveFeed)도 같은 상수를 공유한다 — 매직넘버가 두 곳에서 어긋나지 않게.
  */
 export const MAX_EXTENSIONS = 3
@@ -335,7 +335,7 @@ export const useLiveStore = defineStore('live', {
      */
     serverOffset: null as number | null,
     extensionCount: 0, // 판매자 연장 횟수 (BID-03)
-    remainingExtensions: null as number | null, // 남은 연장 횟수 (스냅샷은 extendCount만 → MAX_EXTENSIONS에서 유도, S15P11A704-301)
+    remainingExtensions: null as number | null, // 남은 연장 횟수 (서버 권위 — 스냅샷·AUCTION_EXTENDED가 직접 준다)
 
     // ── 비크리 공개 집계 (규칙 6 — 공개 허용값은 이 둘뿐) ──
     // null = 스냅샷/이벤트 미수신. "0건 0명"을 사실로 렌더하지 않기 위함.

@@ -183,6 +183,7 @@ function snapshot(over: Partial<RealtimeState> = {}): RealtimeState {
     endAt: '2026-01-01T00:10:00.000Z',
     remainingSeconds: 600,
     extendCount: 1,
+    remainingExtensions: 2,
     bidCount: 3,
     bidParticipantCount: 2,
     viewerCount: 10,
@@ -198,11 +199,12 @@ function snapshot(over: Partial<RealtimeState> = {}): RealtimeState {
 }
 
 describe('applySnapshot', () => {
-  it('남은 연장 횟수를 상한(MAX_EXTENSIONS=3)에서 유도한다(스냅샷은 사용 횟수만 준다)', () => {
+  it('남은 연장 횟수는 스냅샷 값을 그대로 쓴다(FE 상한에서 유도하지 않는다)', () => {
     const store = useLiveStore()
-    applySnapshot(store, snapshot({ extendCount: 1 }))
+    // FE 상수로 유도하면 2가 나오는 조합 — 서버 정책이 상한이므로 서버가 준 1이 이겨야 한다
+    applySnapshot(store, snapshot({ extendCount: 1, remainingExtensions: 1 }))
     expect(store.extensionCount).toBe(1)
-    expect(store.remainingExtensions).toBe(2) // 3 - 1
+    expect(store.remainingExtensions).toBe(1)
   })
 
   it('pinnedNotice.messageId(ULID)를 Number 변환 없이 그대로 복원한다(S15P11A704-416)', () => {
@@ -239,12 +241,6 @@ describe('applySnapshot', () => {
     expect(store.myBid).toBe(52_000)
     expect(store.myPredictedPrice).toBeNull()
     expect(store.myStakeAmount).toBeNull()
-  })
-
-  it('extendCount가 상한을 넘어도 남은 횟수는 0으로 클램프한다', () => {
-    const store = useLiveStore()
-    applySnapshot(store, snapshot({ extendCount: 5 }))
-    expect(store.remainingExtensions).toBe(0)
   })
 
   it('뮤트가 아니면 스냅샷에 시각이 있어도 mutedUntil을 null로 정리한다(이전 세션 잔존 방지)', () => {
