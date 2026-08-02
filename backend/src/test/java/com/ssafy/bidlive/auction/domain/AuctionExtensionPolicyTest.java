@@ -15,6 +15,23 @@ class AuctionExtensionPolicyTest {
 		Instant.parse("2026-07-20T12:20:00Z");
 
 	@Test
+	void calculatesRemainingExtensionsFromServerPolicy() {
+		assertThat(AuctionExtensionPolicy.remainingExtensions(0)).isEqualTo(3);
+		assertThat(AuctionExtensionPolicy.remainingExtensions(1)).isEqualTo(2);
+		assertThat(AuctionExtensionPolicy.remainingExtensions(3)).isZero();
+	}
+
+	@Test
+	void rejectsExtensionCountOutsideServerPolicy() {
+		assertThatThrownBy(() -> AuctionExtensionPolicy.remainingExtensions(-1))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("extensionCount");
+		assertThatThrownBy(() -> AuctionExtensionPolicy.remainingExtensions(4))
+			.isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("extensionCount");
+	}
+
+	@Test
 	void allowsSellerAtExactlyOneMinuteWithOneExtensionRemaining() {
 		AuctionExtensionDecision decision = AuctionExtensionPolicy.evaluate(
 			state(AuctionStatus.LIVE, NOW.plusSeconds(60), 2),

@@ -25,6 +25,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 /** realtime-state REST 경로의 익명·인증 응답과 안정적인 오류 매핑을 통합 검증합니다. */
 class RealtimeAuctionStateApiIntegrationTest {
+	private static final OffsetDateTime MUTED_UNTIL =
+		OffsetDateTime.parse("2026-08-02T12:10:00Z");
 
 	private RealtimeAuctionStateQueryService queryService;
 	private MockMvc mockMvc;
@@ -59,12 +61,14 @@ class RealtimeAuctionStateApiIntegrationTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.stateVersion").value(184L))
 			.andExpect(jsonPath("$.auctionStatus").value("LIVE"))
+			.andExpect(jsonPath("$.remainingExtensions").value(2))
 			.andExpect(jsonPath("$.bidParticipantCount").value(5L))
 			.andExpect(jsonPath("$.myBidAmount").value(52_000L))
 			.andExpect(jsonPath("$.myParticipationType").value("BID"))
 			.andExpect(jsonPath("$.pinnedNotice.messageId")
 				.value("01J8W3P2N9KQ4T"))
 			.andExpect(jsonPath("$.amIMuted").value(true))
+			.andExpect(jsonPath("$.mutedUntil").exists())
 			.andExpect(jsonPath("$.predictionBuckets").doesNotExist());
 
 		verify(queryService).getState(42L, 7L);
@@ -82,7 +86,9 @@ class RealtimeAuctionStateApiIntegrationTest {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.myBidAmount").doesNotExist())
 			.andExpect(jsonPath("$.myParticipationType").value("NONE"))
-			.andExpect(jsonPath("$.amIMuted").value(false));
+			.andExpect(jsonPath("$.remainingExtensions").value(2))
+			.andExpect(jsonPath("$.amIMuted").value(false))
+			.andExpect(jsonPath("$.mutedUntil").doesNotExist());
 
 		verify(queryService).getState(42L, null);
 	}
@@ -122,6 +128,7 @@ class RealtimeAuctionStateApiIntegrationTest {
 			OffsetDateTime.parse("2026-08-02T12:07:11Z"),
 			431L,
 			1,
+			2,
 			7L,
 			5L,
 			23L,
@@ -130,7 +137,8 @@ class RealtimeAuctionStateApiIntegrationTest {
 			null,
 			participationType,
 			new PinnedNotice("01J8W3P2N9KQ4T", "택배비 포함가입니다"),
-			amIMuted
+			amIMuted,
+			amIMuted ? MUTED_UNTIL : null
 		);
 	}
 }

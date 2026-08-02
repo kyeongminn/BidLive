@@ -9,6 +9,7 @@ public record RealtimeAuctionStateResult(
 	OffsetDateTime endAt,
 	long remainingSeconds,
 	int extendCount,
+	int remainingExtensions,
 	long bidCount,
 	long bidParticipantCount,
 	long viewerCount,
@@ -17,7 +18,8 @@ public record RealtimeAuctionStateResult(
 	Long myStakeAmount,
 	ParticipationType myParticipationType,
 	PinnedNotice pinnedNotice,
-	boolean amIMuted
+	boolean amIMuted,
+	OffsetDateTime mutedUntil
 ) {
 
 	/** 회원의 상호 배타적인 실시간 경매 참여 유형입니다. */
