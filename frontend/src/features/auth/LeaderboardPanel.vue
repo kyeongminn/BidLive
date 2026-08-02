@@ -43,8 +43,10 @@ const isEmpty = computed(() => items.value.length === 0)
 //
 // 적중률은 여기 싣지 않는다 — 마이페이지 헤더 활동 요약(`GET /members/me`의 `predictionHitRate`)이
 // 이미 같은 화면에서 말하고 있고, 그 값은 **여기와 같은 집계다**(BE 대조: 같은 조인·같은 필터,
-// 차이는 반올림 자릿수뿐 — scale 2 대 1이고 화면은 양쪽 다 `Math.round`라 항상 같은 정수다).
-// 즉 두 숫자는 같은 게 정상이고, **어긋나면 표기를 맞출 게 아니라 데이터 버그로 봐야 한다.**
+// 차이는 반올림 자릿수뿐 — scale 2 대 1이고 화면은 양쪽 다 `Math.round`라 사실상 같은 정수다).
+// 다만 자릿수가 다르니 **이중 반올림 경계값에서는 1 차이가 날 수 있다**: 45.4545…라면
+// scale 1은 45.5 → 46, scale 2는 45.45 → 45다. 그래서 1 차이는 반올림 경계일 뿐일 수 있다.
+// 그보다 벌어지면 **표기를 맞출 게 아니라 데이터 버그로 봐야 한다.**
 // 이 카드가 존재하는 이유는 헤더에 없는 것 — 등급·뱃지·배당이다.
 const achievements = ref<PredictionAchievementsResponse | null>(null)
 const achievementsPending = ref(true)
@@ -126,14 +128,27 @@ onMounted(() => {
 
     <!--
       조회 중에는 **자리를 비우지 않는다** — 나중에 나타나면 아래 리더보드가 통째로 밀린다(홈 티커와 같은 판단).
-      실패하면 그때 통째로 접는다(위 `v-if`가 이미 그렇게 한다). 높이는 실제 내용과 맞춰 못 박는다:
-      등급 칩 줄 26px(12px×1.5 + `py-1`) + `mt-2` 8px + 뱃지 줄 20.5px(11px×1.5 + `py-0.5`).
+      실패하면 그때 통째로 접는다(위 `v-if`가 이미 그렇게 한다).
+      높이는 계산해 못 박지 않고 **위 카드와 같은 마크업을 `invisible`로 둬서** 브라우저가 재게 한다 —
+      칩·뱃지 크기를 손대도 자리표시자가 저절로 따라온다. 빈 칸은 `&nbsp;`다(줄 상자가 있어야 높이가 산다).
     -->
     <section
       v-else-if="achievementsPending"
       class="border-line bg-surface mb-3 rounded-2xl border px-4 py-3"
     >
-      <p class="text-faint text-[11.5px] leading-[54.5px]">예측 업적을 불러오는 중이에요</p>
+      <p class="sr-only">예측 업적을 불러오는 중이에요</p>
+      <div class="invisible" aria-hidden="true">
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            class="bg-slate-tint text-slate-tint-text rounded-full px-2.5 py-1 text-[12px] font-bold"
+            >&nbsp;</span
+          >
+          <span class="text-faint text-[11.5px]">&nbsp;</span>
+        </div>
+        <ul class="mt-2 flex flex-wrap gap-1.5">
+          <li class="border-line text-ink rounded-full border px-2 py-0.5 text-[11px]">&nbsp;</li>
+        </ul>
+      </div>
     </section>
 
     <p class="text-faint text-[11.5px] leading-relaxed">

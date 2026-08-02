@@ -80,8 +80,11 @@ describe('LeaderboardPanel 예측 업적', () => {
     vi.spyOn(predictionsApi, 'getMyPredictionAchievements').mockResolvedValue(achievements())
     const wrapper = mount(LeaderboardPanel)
 
+    // 자리를 잡는 건 문구가 아니라 `invisible` 골격이다 — 문구만 보면 골격을 지워도 통과한다
+    expect(wrapper.find('.invisible').exists()).toBe(true)
     expect(wrapper.text()).toContain('예측 업적을 불러오는 중이에요')
     await flushPromises()
+    expect(wrapper.find('.invisible').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('예측 업적을 불러오는 중이에요')
   })
 
