@@ -192,7 +192,30 @@ class StompConnectIntegrationTest {
 		);
 	}
 
+	@Test
+	void ignoresClientSuppliedIdentityHeadersAndUsesVerifiedTokenPrincipal() throws Exception {
+		String response = connect(
+			List.of("Bearer " + accessToken(ACTIVE_MEMBER_ID)),
+			List.of(
+				"memberId:999999",
+				"user:999999",
+				"simpUser:999999"
+			)
+		);
+
+		assertThat(response).startsWith("CONNECTED\n");
+		assertThat(principalCollector.awaitName())
+			.isEqualTo(Long.toString(ACTIVE_MEMBER_ID));
+	}
+
 	private String connect(List<String> authorizationHeaders) throws Exception {
+		return connect(authorizationHeaders, List.of());
+	}
+
+	private String connect(
+		List<String> authorizationHeaders,
+		List<String> additionalHeaders
+	) throws Exception {
 		StompFrameListener listener = new StompFrameListener();
 		WebSocket webSocket = HttpClient.newHttpClient()
 			.newWebSocketBuilder()
@@ -201,7 +224,10 @@ class StompConnectIntegrationTest {
 			.buildAsync(webSocketUri(), listener)
 			.get(5, TimeUnit.SECONDS);
 		try {
-			webSocket.sendText(connectFrame(authorizationHeaders), true)
+			webSocket.sendText(
+				connectFrame(authorizationHeaders, additionalHeaders),
+				true
+			)
 				.get(5, TimeUnit.SECONDS);
 			return listener.awaitFrame();
 		} finally {
@@ -213,13 +239,19 @@ class StompConnectIntegrationTest {
 		return URI.create("ws://127.0.0.1:" + port + webSocketProperties.getEndpoint());
 	}
 
-	private String connectFrame(List<String> authorizationHeaders) {
+	private String connectFrame(
+		List<String> authorizationHeaders,
+		List<String> additionalHeaders
+	) {
 		StringBuilder frame = new StringBuilder()
 			.append("CONNECT\n")
 			.append("accept-version:1.2\n")
 			.append("heart-beat:10000,10000\n");
 		authorizationHeaders.forEach(value -> frame
 			.append("Authorization:")
+			.append(value)
+			.append('\n'));
+		additionalHeaders.forEach(value -> frame
 			.append(value)
 			.append('\n'));
 		return frame.append('\n').append('\0').toString();

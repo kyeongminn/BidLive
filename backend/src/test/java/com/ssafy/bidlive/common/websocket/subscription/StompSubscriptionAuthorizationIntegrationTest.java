@@ -51,6 +51,7 @@ class StompSubscriptionAuthorizationIntegrationTest {
 
 	private static final long SELLER_ID = 201L;
 	private static final long OTHER_MEMBER_ID = 202L;
+	private static final long FORGED_MEMBER_ID = 999_999L;
 	private static final long AUCTION_ID = 42L;
 	private static final String USER_ERROR_DESTINATION = "/user/queue/errors";
 	private static final String QUESTIONS_DESTINATION =
@@ -157,6 +158,60 @@ class StompSubscriptionAuthorizationIntegrationTest {
 				"unknown-receipt"
 			);
 			assertThat(subscriptionCollector.wasObserved(UNKNOWN_DESTINATION))
+				.isFalse();
+		}
+	}
+
+	@Test
+	void deniesQuestionsWhenNonSellerSuppliesSellerIdentityHeaders() throws Exception {
+		try (TestStompClient client = connect(OTHER_MEMBER_ID)) {
+			client.subscribe("errors", USER_ERROR_DESTINATION, null);
+			subscriptionCollector.await(USER_ERROR_DESTINATION);
+
+			client.subscribe(
+				"spoofed-questions",
+				QUESTIONS_DESTINATION,
+				"spoofed-questions-receipt",
+				"memberId:" + SELLER_ID,
+				"user:" + SELLER_ID,
+				"simpUser:" + SELLER_ID
+			);
+			assertDeniedError(
+				client.awaitMessage(),
+				QUESTIONS_DESTINATION,
+				"spoofed-questions-receipt"
+			);
+			assertThat(subscriptionCollector.wasObserved(QUESTIONS_DESTINATION))
+				.isFalse();
+
+			client.subscribe("public-after-spoof", PUBLIC_DESTINATION, null);
+			subscriptionCollector.await(PUBLIC_DESTINATION);
+		}
+
+		verify(auctionOwnershipReader).isSeller(
+			AUCTION_ID,
+			OTHER_MEMBER_ID
+		);
+	}
+
+	@Test
+	void deniesDestinationThatAttemptsToAddressAnotherUserQueue() throws Exception {
+		String foreignUserQueue = "/user/" + FORGED_MEMBER_ID + "/queue/errors";
+		try (TestStompClient client = connect(SELLER_ID)) {
+			client.subscribe("errors", USER_ERROR_DESTINATION, null);
+			subscriptionCollector.await(USER_ERROR_DESTINATION);
+
+			client.subscribe(
+				"foreign-user-queue",
+				foreignUserQueue,
+				"foreign-user-queue-receipt"
+			);
+			assertDeniedError(
+				client.awaitMessage(),
+				foreignUserQueue,
+				"foreign-user-queue-receipt"
+			);
+			assertThat(subscriptionCollector.wasObserved(foreignUserQueue))
 				.isFalse();
 		}
 	}
@@ -317,7 +372,8 @@ class StompSubscriptionAuthorizationIntegrationTest {
 		void subscribe(
 			String subscriptionId,
 			String destination,
-			String receiptId
+			String receiptId,
+			String... additionalHeaders
 		) throws Exception {
 			StringBuilder frame = new StringBuilder()
 				.append("SUBSCRIBE\n")
@@ -326,6 +382,9 @@ class StompSubscriptionAuthorizationIntegrationTest {
 				.append("ack:auto\n");
 			if (receiptId != null) {
 				frame.append("receipt:").append(receiptId).append('\n');
+			}
+			for (String additionalHeader : additionalHeaders) {
+				frame.append(additionalHeader).append('\n');
 			}
 			send(frame.append('\n').append('\0').toString());
 		}
