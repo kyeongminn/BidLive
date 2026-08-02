@@ -149,7 +149,9 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
 // ─────────────────────────────────────────────────────────────
 
 /** CHAT_MESSAGE.data → 스토어 ChatMessage. 발신자 null(탈퇴)·서버가 가린 필드 목록을 그대로 넘긴다 */
-// 과거 조회 REST(features/chat/history.ts, S15P11A704-379)도 같은 정규화를 쓴다 — 이력·소켓 응답 shape가 같다는 가정.
+// 과거 조회 REST(features/chat/history.ts)도 같은 정규화를 쓴다 — 이력 응답이 소켓과 같은 shape로 확정됐다(S15P11A704-679).
+// 단 nickname null(탈퇴)은 이력 경로로는 안 온다 — BE가 member를 INNER JOIN하고 sender_member_id NULL 행을
+// 걸러서 탈퇴 회원 메시지 자체가 이력에서 빠진다(JdbcChatHistoryPersistenceAdapter). 소켓 쪽만 null을 본다.
 export function toChatMessage(data: ChatMessageData): ChatMessage {
   return {
     id: data.messageId,
