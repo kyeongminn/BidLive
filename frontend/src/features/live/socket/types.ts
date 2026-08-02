@@ -195,6 +195,25 @@ export interface ChatMessageData {
 export type ChatMessageEvent = SocketEvent<'CHAT_MESSAGE', ChatMessageData>
 
 /**
+ * CHAT_DELETED — 이미 뿌려진 메시지가 사라진다(CHAT-01). 필드 확정이다:
+ * 명세(`chat/chat-01-delete-auctions-by-auctionid-chats-by-messageid.md` :43-52,
+ * `chat/chat-01-ws-topic-auctions-by-auctionid-chat-533776eb.md` :73-85)와
+ * BE `StompChatDeletedEventPublisher`가 일치한다.
+ *
+ * **판매자·운영자 수동 삭제와 AI 사후 차단이 같은 이벤트로 온다** — 수신 처리는 하나면 둘 다 덮는다.
+ * payload는 `messageId` 하나뿐이다: 삭제 사유와 처리 회원은 공개 payload에 싣지 않는 것이 명세 확정이라
+ * 「누가 왜 지웠는지」를 화면이 말할 재료가 애초에 없다.
+ *
+ * 처리 규칙도 명세가 정한다 — 같은 messageId를 **화면과 로컬 버퍼에서 제거**한다(자리표시 tombstone이 아니다).
+ * 이력·스냅샷·질문 큐는 서버가 `is_deleted`로 이미 걸러 주므로 재접속·과거 조회로 되살아나지 않는다.
+ */
+export interface ChatDeletedData {
+  /** 삭제된 메시지 — ULID 문자열(CHAT_MESSAGE.messageId·ChatMessage.id와 같은 공간) */
+  messageId: string
+}
+export type ChatDeletedEvent = SocketEvent<'CHAT_DELETED', ChatDeletedData>
+
+/**
  * NOTICE_* — 고정 공지 등록·해제 계열(CHAT-02). 명세는 `NOTICE_*` 프리픽스만 준다.
  * 정확한 하위 타입명·필드가 미확정이라 프리픽스 매칭으로 처리한다(핸들러에서 startsWith).
  */

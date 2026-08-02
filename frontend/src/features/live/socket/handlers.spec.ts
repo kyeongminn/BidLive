@@ -81,6 +81,32 @@ describe('dispatchChatTopic — CHAT_MESSAGE', () => {
   })
 })
 
+// CHAT_DELETED (S15P11A704-681) — 판매자·운영자 삭제와 AI 사후 차단이 같은 이벤트로 온다.
+// 명세가 「화면·로컬 버퍼에서 제거」로 확정했다(tombstone 아님).
+describe('dispatchChatTopic — CHAT_DELETED', () => {
+  it('같은 messageId의 행만 목록에서 제거한다', () => {
+    const store = useLiveStore()
+    store.chat = []
+    dispatchChatTopic(store, { type: 'CHAT_MESSAGE', data: chatData({ messageId: 'srv-1' }) })
+    dispatchChatTopic(store, { type: 'CHAT_MESSAGE', data: chatData({ messageId: 'srv-2' }) })
+
+    dispatchChatTopic(store, { type: 'CHAT_DELETED', data: { messageId: 'srv-1' } })
+
+    expect(store.chat.map((m) => m.id)).toEqual(['srv-2'])
+  })
+
+  // 상한(capChat)에 밀려났거나 애초에 못 받은 메시지의 삭제 이벤트는 정상 경로다 — 크래시도 부작용도 없어야 한다.
+  it('가지고 있지 않은 id면 아무것도 바꾸지 않는다', () => {
+    const store = useLiveStore()
+    store.chat = []
+    dispatchChatTopic(store, { type: 'CHAT_MESSAGE', data: chatData({ messageId: 'srv-1' }) })
+
+    dispatchChatTopic(store, { type: 'CHAT_DELETED', data: { messageId: 'srv-없음' } })
+
+    expect(store.chat.map((m) => m.id)).toEqual(['srv-1'])
+  })
+})
+
 describe('handleNotice — pinnedNotice messageId ULID 보존 (S15P11A704-416)', () => {
   it('NOTICE_PINNED의 messageId(ULID)를 Number 코어싱 없이 문자열 그대로 담는다', () => {
     const store = useLiveStore()
