@@ -19,4 +19,9 @@ public interface QuestionQueuePersistence {
 		Optional<QuestionQueueCursor> cursor,
 		int limit
 	);
+
+	QuestionResolutionResult resolvePending(
+		long auctionId,
+		ChatMessageId questionId
+	);
 }

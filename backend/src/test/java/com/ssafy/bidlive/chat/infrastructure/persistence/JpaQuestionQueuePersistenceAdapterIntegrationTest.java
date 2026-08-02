@@ -6,9 +6,16 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import com.ssafy.bidlive.chat.application.QuestionQueueCursor;
 import com.ssafy.bidlive.chat.application.QuestionQueuePersistence;
+import com.ssafy.bidlive.chat.application.QuestionResolutionResult;
 import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import com.ssafy.bidlive.chat.domain.QuestionQueueItem;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,7 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 실제 PostgreSQL에서 PENDING 필터와 생성 시각·ULID 커서 정렬을 검증한다. */
 @SpringBootTest
@@ -44,6 +54,9 @@ class JpaQuestionQueuePersistenceAdapterIntegrationTest {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	@BeforeEach
 	void insertFixture() {
@@ -153,6 +166,83 @@ class JpaQuestionQueuePersistenceAdapterIntegrationTest {
 		assertThat(persistence.findCursor(999_999L, QUESTION_ID_1)).isEmpty();
 	}
 
+	@Test
+	void resolvesPendingQuestionOnlyOnce() {
+		QuestionResolutionResult first = persistence.resolvePending(
+			AUCTION_ID,
+			QUESTION_ID_1
+		);
+		QuestionResolutionResult second = persistence.resolvePending(
+			AUCTION_ID,
+			QUESTION_ID_1
+		);
+
+		String status = jdbcTemplate.queryForObject("""
+			SELECT question_queue_status
+			FROM chat_message
+			WHERE message_id = ?
+			""", String.class, QUESTION_ID_1.value());
+		assertThat(first).isEqualTo(QuestionResolutionResult.RESOLVED);
+		assertThat(second)
+			.isEqualTo(QuestionResolutionResult.ALREADY_HANDLED);
+		assertThat(status).isEqualTo("RESOLVED");
+	}
+
+	@Test
+	void treatsFilteredQuestionAsAlreadyHandled() {
+		jdbcTemplate.update("""
+			UPDATE chat_message
+			SET question_queue_status = 'FILTERED'
+			WHERE message_id = ?
+			""", QUESTION_ID_3.value());
+
+		assertThat(persistence.resolvePending(AUCTION_ID, QUESTION_ID_3))
+			.isEqualTo(QuestionResolutionResult.ALREADY_HANDLED);
+	}
+
+	@Test
+	void returnsNotFoundForUnknownOrOtherAuctionQuestion() {
+		ChatMessageId unknown =
+			new ChatMessageId("01J8W3P2N9KQ4T123456789ABJ");
+
+		assertThat(persistence.resolvePending(AUCTION_ID, unknown))
+			.isEqualTo(QuestionResolutionResult.NOT_FOUND);
+		assertThat(persistence.resolvePending(999_999L, QUESTION_ID_1))
+			.isEqualTo(QuestionResolutionResult.NOT_FOUND);
+	}
+
+	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	void permitsExactlyOneConcurrentResolution() throws Exception {
+		ExecutorService executor = Executors.newFixedThreadPool(2);
+		CountDownLatch ready = new CountDownLatch(2);
+		CountDownLatch start = new CountDownLatch(1);
+
+		try {
+			Future<QuestionResolutionResult> first = executor.submit(() ->
+				resolveAfterStart(ready, start)
+			);
+			Future<QuestionResolutionResult> second = executor.submit(() ->
+				resolveAfterStart(ready, start)
+			);
+			assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+
+			assertThat(List.of(
+				first.get(10, TimeUnit.SECONDS),
+				second.get(10, TimeUnit.SECONDS)
+			)).containsExactlyInAnyOrder(
+				QuestionResolutionResult.RESOLVED,
+				QuestionResolutionResult.ALREADY_HANDLED
+			);
+		} finally {
+			start.countDown();
+			executor.shutdownNow();
+			executor.awaitTermination(5, TimeUnit.SECONDS);
+			deleteCommittedFixture();
+		}
+	}
+
 	private void insertMessage(
 		ChatMessageId messageId,
 		String clientMessageId,
@@ -184,6 +274,45 @@ class JpaQuestionQueuePersistenceAdapterIntegrationTest {
 			questionQueueStatus,
 			deleted,
 			Timestamp.from(createdAt)
+		);
+	}
+
+	private QuestionResolutionResult resolveAfterStart(
+		CountDownLatch ready,
+		CountDownLatch start
+	) throws InterruptedException {
+		ready.countDown();
+		if (!start.await(5, TimeUnit.SECONDS)) {
+			throw new IllegalStateException("question resolution start timed out");
+		}
+		TransactionTemplate transaction =
+			new TransactionTemplate(transactionManager);
+		return Objects.requireNonNull(transaction.execute(status ->
+			persistence.resolvePending(AUCTION_ID, QUESTION_ID_1)
+		));
+	}
+
+	private void deleteCommittedFixture() {
+		jdbcTemplate.update(
+			"DELETE FROM chat_message WHERE auction_room_id = ?",
+			AUCTION_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM auction_room WHERE auction_room_id = ?",
+			AUCTION_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM product WHERE product_id = ?",
+			PRODUCT_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM product_category WHERE category_id = ?",
+			CATEGORY_ID
+		);
+		jdbcTemplate.update(
+			"DELETE FROM member WHERE member_id IN (?, ?)",
+			SELLER_ID,
+			PARTICIPANT_ID
 		);
 	}
 }

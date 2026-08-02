@@ -8,11 +8,13 @@ import java.util.Optional;
 
 import com.ssafy.bidlive.chat.application.QuestionQueueCursor;
 import com.ssafy.bidlive.chat.application.QuestionQueuePersistence;
+import com.ssafy.bidlive.chat.application.QuestionResolutionResult;
 import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import com.ssafy.bidlive.chat.domain.QuestionQueueItem;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** PostgreSQL에서 PENDING 질문을 생성 시각과 ULID 기준으로 안정 조회한다. */
@@ -68,6 +70,25 @@ public class JpaQuestionQueuePersistenceAdapter
 		ORDER BY cm.created_at ASC, cm.message_id ASC
 		""";
 
+	private static final String RESOLVE_PENDING_QUERY = """
+		UPDATE chat_message
+		SET question_queue_status = 'RESOLVED'
+		WHERE auction_room_id = :auctionId
+			AND message_id = :questionId
+			AND message_type = 'QUESTION'
+			AND question_queue_status = 'PENDING'
+			AND is_deleted = FALSE
+		""";
+
+	private static final String FIND_QUESTION_STATUS_QUERY = """
+		SELECT question_queue_status
+		FROM chat_message
+		WHERE auction_room_id = :auctionId
+			AND message_id = :questionId
+			AND message_type = 'QUESTION'
+			AND is_deleted = FALSE
+		""";
+
 	private final EntityManager entityManager;
 
 	public JpaQuestionQueuePersistenceAdapter(EntityManager entityManager) {
@@ -119,6 +140,36 @@ public class JpaQuestionQueuePersistenceAdapter
 		List<Object[]> rows = query.getResultList();
 		return rows.stream().map(JpaQuestionQueuePersistenceAdapter::toItem)
 			.toList();
+	}
+
+	@Override
+	@Transactional(propagation = Propagation.MANDATORY)
+	public QuestionResolutionResult resolvePending(
+		long auctionId,
+		ChatMessageId questionId
+	) {
+		int updated = entityManager.createNativeQuery(RESOLVE_PENDING_QUERY)
+			.setParameter("auctionId", auctionId)
+			.setParameter("questionId", questionId.value())
+			.executeUpdate();
+		if (updated == 1) {
+			return QuestionResolutionResult.RESOLVED;
+		}
+
+		@SuppressWarnings("unchecked")
+		List<String> statuses = entityManager
+			.createNativeQuery(FIND_QUESTION_STATUS_QUERY)
+			.setParameter("auctionId", auctionId)
+			.setParameter("questionId", questionId.value())
+			.getResultList();
+		if (statuses.isEmpty()) {
+			return QuestionResolutionResult.NOT_FOUND;
+		}
+		String status = statuses.getFirst();
+		if ("RESOLVED".equals(status) || "FILTERED".equals(status)) {
+			return QuestionResolutionResult.ALREADY_HANDLED;
+		}
+		return QuestionResolutionResult.NOT_FOUND;
 	}
 
 	private static QuestionQueueItem toItem(Object[] row) {
