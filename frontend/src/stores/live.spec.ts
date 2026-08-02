@@ -9,6 +9,7 @@ import {
   type ChatMessage,
 } from './live'
 import { useRoomStore } from './room'
+import { useAuthStore } from './auth'
 import { ApiError } from '@/shared/api/errors'
 
 // 과거 조회(S15P11A704-379) — loadOlderChat이 동적 import하는 fetch를 대역으로 통제한다.
@@ -394,6 +395,14 @@ describe('useLiveStore 채팅 이력 시드 (S15P11A704-679)', () => {
     vi.clearAllMocks()
     fetchMock.mockReset()
     fetchMock.mockResolvedValue({ messages: [], hasMore: false })
+    // 이력 조회는 인증이 필수라 기본 픽스처는 로그인 상태다 — 비로그인은 아래 전용 케이스에서 본다.
+    useAuthStore().user = {
+      id: 25,
+      nickname: '준호',
+      role: 'USER',
+      status: 'ACTIVE',
+      withdrawnAt: null,
+    }
   })
   afterEach(async () => {
     mockApi.value = true
@@ -429,6 +438,17 @@ describe('useLiveStore 채팅 이력 시드 (S15P11A704-679)', () => {
     await store.connectWaitingRoom(7)
 
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('비로그인이면 시드하지 않는다 — 확정 401이 세울 차단이 로그인 후까지 남는다', async () => {
+    mockApi.value = false
+    useAuthStore().user = null
+    const store = useLiveStore()
+
+    await store.connect(7)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(store.chatOlderBlocked).toBe(false)
   })
 })
 

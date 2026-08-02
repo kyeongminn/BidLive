@@ -664,6 +664,10 @@ export const useLiveStore = defineStore('live', {
      * `connect()`는 `joinRoom()`을 **동기로** 끝내고 첫 await로 가므로 호출 직후에 불러도 방은 잡혀 있다.
      */
     seedChatHistory(): void {
+      // 이력 조회는 인증이 필수다 — 비로그인 시드는 확정 401 왕복 + warn 노이즈일 뿐이고,
+      // 그 401이 세운 `chatOlderBlocked`가 남으면 **로그인한 뒤에도 그 방에선 이력이 안 붙는다**.
+      // 아예 안 쏘면 차단 흔적이 없어 로그인 후 상단 스크롤이 정상 동작한다.
+      if (!useAuthStore().isLoggedIn) return
       if (this.chat.length === 0) void this.loadOlderChat()
     },
 
