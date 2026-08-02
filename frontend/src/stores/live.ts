@@ -74,6 +74,11 @@ export interface ChatMessage {
    */
   failed?: boolean
   /**
+   * 실패 사유 — 서버 에러 큐가 준 표시용 문구(WS-04 `publicMessage`, S15P11A704-558). 그대로 화면에 노출한다.
+   * 큐 폐기·타임아웃처럼 서버 회신 없이 실패한 경우엔 없고, 화면은 기본 「전송 실패」로 떨어진다.
+   */
+  failReason?: string
+  /**
    * 과거 조회로 불러온 이전 메시지 (S15P11A704-379). 상한 트림에서 보호한다 — 위로 읽는 중 라이브 한 건에
    * 방금 불러온 과거가 잘려나가(+스크롤이 튀어) 사라지는 것을 막는다(capChat이 보호 행으로 취급).
    */
@@ -441,8 +446,8 @@ export const useLiveStore = defineStore('live', {
         if (generation !== connectionGeneration) return
         socket.connectLiveSocket(this, roomId, opts)
         chatPublish = socket.publishChat
-        // 재연결 대기 큐 폐기 통지 — 폐기된 낙관 행을 '전송 실패'로 표시한다(S15P11A704-383).
-        socket.setChatDroppedHandler((id) => this.markChatFailed(id))
+        // 채팅 실패 통지 — 폐기된 낙관 행(383)과 서버가 거절한 행(사유 포함, 558)을 '전송 실패'로 표시한다.
+        socket.setChatDroppedHandler((id, reason) => this.markChatFailed(id, reason))
       }
     },
 
@@ -465,7 +470,7 @@ export const useLiveStore = defineStore('live', {
       if (generation !== connectionGeneration) return
       socket.connectLiveSocket(this, roomId)
       chatPublish = socket.publishChat
-      socket.setChatDroppedHandler((id) => this.markChatFailed(id))
+      socket.setChatDroppedHandler((id, reason) => this.markChatFailed(id, reason))
     },
 
     /**
@@ -552,17 +557,22 @@ export const useLiveStore = defineStore('live', {
     },
 
     /**
-     * 전송 실패 표시 (S15P11A704-383). 재연결 대기 큐 상한 초과로 폐기된 낙관 행을 clientMessageId로 찾아
+     * 전송 실패 표시 (S15P11A704-383). 큐 폐기·타임아웃·서버 거절(558)로 못 나간 낙관 행을 clientMessageId로 찾아
      * pending을 해제하고 failed를 세운다 — 「전송 중…」이 무한히 남지 않고 「전송 실패」로 바뀌어 재입력을 알린다.
-     * 이미 상한(CHAT_KEEP) 밖으로 밀려 없으면 조용히 무시한다.
+     * reason(서버 표시용 문구)이 있으면 그 사유를 함께 남긴다. 이미 상한(CHAT_KEEP) 밖으로 밀려 없으면 조용히 무시한다.
      */
-    markChatFailed(clientMessageId: string): void {
+    markChatFailed(clientMessageId: string, reason?: string): void {
       // 이미 failed로 갈 행이라 대기 타이머는 쓸모가 없다(S15P11A704-424).
       clearChatSendTimer(clientMessageId)
       const idx = this.chat.findIndex((m) => m.clientMessageId === clientMessageId)
       if (idx === -1) return
+      // **에코로 확정된 행은 실패로 만들지 않는다** — 에코는 clientMessageId를 유지한 채 행을 서버 값으로
+      // 교체하므로(handlers.handleChatMessage) 키만 보면 이미 전송된 메시지가 「전송 실패」가 된다.
+      // 판별은 임시키 프리픽스다(loadOlderChat 커서와 같은 기준) — pending으로 보면 낙관 행을 pending:false로
+      // 두는 목 모드가 통째로 걸린다.
+      if (!this.chat[idx].id.startsWith('opt-')) return
       const next = [...this.chat]
-      next[idx] = { ...next[idx], pending: false, failed: true }
+      next[idx] = { ...next[idx], pending: false, failed: true, failReason: reason }
       this.chat = next
     },
 
@@ -585,6 +595,8 @@ export const useLiveStore = defineStore('live', {
       }
       const next = [...this.chat]
       // 목 모드(chatPublish null)는 에코가 없어 영구 대기를 피하려 pending을 안 세운다(sendChat과 동일, 리뷰 3).
+      // 지난 실패 사유(558)는 여기서 지우지 않는다 — 다시 실패하는 유일한 경로인 markChatFailed가 failReason을
+      // 항상 덮어쓰므로(사유 없으면 undefined) 낡은 문구가 남을 수 없다. 지우는 코드는 도달 불가였다.
       next[idx] = { ...row, failed: false, pending: chatPublish !== null }
       this.chat = next
       chatPublish?.(payload)

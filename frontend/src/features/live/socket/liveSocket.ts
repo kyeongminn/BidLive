@@ -15,7 +15,7 @@ import { getAccessToken } from '@/shared/api/authToken'
 import { fetchRealtimeState } from './realtimeState'
 import { planReplay } from './snapshotReplay'
 import type { useLiveStore } from '@/stores/live'
-import type { ChatSendPayload, ViewerCountData } from './types'
+import type { ChatSendPayload, ViewerCountData, WsErrorData } from './types'
 import {
   applySnapshot,
   dispatchAuctionTopic,
@@ -47,14 +47,17 @@ let chatQueue: ChatSendPayload[] = []
 const MAX_CHAT_QUEUE = 50
 
 /**
- * 큐 폐기 통지 콜백 (S15P11A704-383). 상한 초과로 payload가 확정 폐기될 때 그 clientMessageId를 스토어로 돌려준다
- * (chatPublish 주입의 역방향). 스토어가 해당 낙관 행을 '전송 실패'로 표시해, 「전송 중…」이 무한히 남는 걸 막는다.
+ * 채팅 실패 통지 콜백 (S15P11A704-383). 상한 초과로 payload가 확정 폐기되거나 서버가 SEND를 거절할 때(558)
+ * 그 clientMessageId를 스토어로 돌려준다(chatPublish 주입의 역방향). 스토어가 해당 낙관 행을 '전송 실패'로
+ * 표시해, 「전송 중…」이 무한히 남는 걸 막는다. reason은 서버가 준 표시용 문구 — 큐 폐기엔 없다.
  * connect가 주입하고 disconnect가 비운다.
  */
-let onChatDropped: ((clientMessageId: string) => void) | null = null
+let onChatDropped: ((clientMessageId: string, reason?: string) => void) | null = null
 
-/** 스토어가 폐기 통지 콜백을 등록/해제한다(연결 시 주입, 해제 시 null) */
-export function setChatDroppedHandler(fn: ((clientMessageId: string) => void) | null): void {
+/** 스토어가 실패 통지 콜백을 등록/해제한다(연결 시 주입, 해제 시 null) */
+export function setChatDroppedHandler(
+  fn: ((clientMessageId: string, reason?: string) => void) | null,
+): void {
   onChatDropped = fn
 }
 
@@ -111,14 +114,30 @@ function parse(message: IMessage): RawEvent | null {
   }
 }
 
-/** WS-04 에러 큐. AUTH_EXPIRED면 토큰 재발급 후 /app/auth/renew (수신 유지·발신 재개, WS-01) */
+/** WS-04 에러 큐. 채팅 SEND 거절은 낙관 행에 사유를 붙이고, AUTH_EXPIRED면 토큰 재발급 후 /app/auth/renew (수신 유지·발신 재개, WS-01) */
 function handleWsError(event: RawEvent): void {
-  const code = (event.data as { code?: string })?.code ?? event.type
-  if (code === 'AUTH_EXPIRED') {
-    void reauth()
-    return
-  }
+  const data = event.data as Partial<WsErrorData> | undefined
+  const code = data?.code ?? event.type
+  // 라우팅 여부와 무관하게 먼저 남긴다 — 채팅 실패로 라우팅되는 에러가 콘솔에서 조용히 사라지면
+  // 서버 거절을 추적할 흔적이 없어진다.
   console.warn('[live/socket] WS 에러:', code)
+  // 채팅 SEND 거절(뮤트·슬로우 모드·상태 위반 등, S15P11A704-558). BE가 correlationId에 요청의 clientMessageId를,
+  // refDestination에 원 SEND destination을 실어 주므로 낙관 행을 바로 찾아 **사유와 함께** 실패로 표시한다
+  // — 없으면 10초 타임아웃(424) 뒤에야 사유 없는 「전송 실패」가 뜬다.
+  // `/app` 프리픽스까지 본다: BE는 SEND에만 그 프리픽스를 쓰고, SUBSCRIBE 거부 receipt의 refDestination은
+  // `/topic/...`이다. 접미사만 보면 `/topic/auctions/{id}/chat` 구독 거부가 남의 낙관 행을 실패로 만든다.
+  // 아래 AUTH_EXPIRED 재인증보다 **앞**에 둔다(MR !295 리뷰): 만료 토큰으로 거절된 채팅도 SEND 거절이라
+  // 사유를 붙여야 하는데, reauth()는 /app/auth/renew만 쏘고 원 메시지를 재전송하지 않는다 — 뒤에 두면
+  // 이 경로만 사유 없는 「전송 실패」로 남는다. 여긴 return하지 않으니 재인증도 그대로 병행되고,
+  // 재인증 SEND(`/app/auth/renew`)는 correlationId가 없어 이 가드에 걸리지 않는다.
+  if (
+    data?.correlationId &&
+    data.refDestination?.startsWith('/app/') &&
+    data.refDestination.endsWith('/chat')
+  ) {
+    onChatDropped?.(data.correlationId, data.message ?? undefined)
+  }
+  if (code === 'AUTH_EXPIRED') void reauth()
 }
 
 async function reauth(): Promise<void> {

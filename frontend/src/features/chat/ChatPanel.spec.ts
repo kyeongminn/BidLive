@@ -677,6 +677,23 @@ describe('ChatPanel — 전송 실패 표식 강화 (S15P11A704-424)', () => {
     expect(rows[0].classes().some((c) => c.startsWith('border-l'))).toBe(true)
     expect(rows[1].classes().some((c) => c.startsWith('border-l'))).toBe(false)
   })
+
+  // 서버 거절 사유 표시 (S15P11A704-558). 사유 없는 「전송 실패」는 왜 안 갔는지를 못 알려준다 —
+  // 개인 에러 큐가 준 문구(publicMessage)가 있으면 덧붙인다. **대체가 아니라 병기다**: BE의
+  // CHAT_CONTENT_INVALID("채팅 내용을 확인해 주세요.")·SLOW_MODE_LIMIT은 전송이 실패했다는 사실을
+  // 말하지 않아서(ChatSendErrorCode.java), 사유로 갈아 끼우면 "안 나갔다"가 화면에서 사라진다.
+  it('실패 사유는 「전송 실패」와 함께 보여준다 — 사유만 남기면 실패 사실을 잃는다', async () => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = [{ ...msg('c1'), failed: true, failReason: '채팅 내용을 확인해 주세요.' }]
+    const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('전송 실패') // 사실이 남는다
+    expect(text).toContain('채팅 내용을 확인해 주세요.') // 사유도 붙는다
+    expect(text).toContain('다시 시도') // 조치 경로는 그대로
+  })
 })
 
 // 실시간 연결 상태 표시 (S15P11A704-425).
@@ -886,6 +903,17 @@ describe('ChatPanel — 스크린리더 통지 (S15P11A704-422)', () => {
     expect(announced(wrapper)).toContain('전송되지 않았어요')
     expect(announced(wrapper)).toContain('다시 시도')
   })
+
+  it('실패 사유가 있어도 실패 사실을 먼저 알리고 사유를 덧붙인다 (S15P11A704-558)', async () => {
+    const { live, wrapper } = await mounted()
+    live.chat = [{ ...msg('a'), failed: true, failReason: '채팅 내용을 확인해 주세요.' }]
+    await flushPromises()
+
+    // BE publicMessage는 실패 사실을 말하지 않는 것이 있다(ChatSendErrorCode) — 사유로 대체하면 안 된다.
+    expect(announced(wrapper)).toContain('전송되지 않았어요')
+    expect(announced(wrapper)).toContain('채팅 내용을 확인해 주세요.')
+    expect(announced(wrapper)).toContain('다시 시도')
+  })
 })
 
 // 목 모드 시연·검증 트리거 (S15P11A704-453).
@@ -918,7 +946,8 @@ describe('ChatPanel — 목 시연 트리거 (S15P11A704-453)', () => {
     await flushPromises()
 
     expect(live.chat.some((m) => m.failed === true)).toBe(true)
-    expect(wrapper.text()).toContain('전송 실패')
+    // 첫 클릭은 사유 있는 서버 거절 케이스다(558) — 목 모드로 사유 표시까지 브라우저에서 확인할 수 있어야 한다.
+    expect(live.chat.some((m) => m.failReason !== undefined)).toBe(true)
     expect(btn(wrapper, '다시 시도')).toBeTruthy()
   })
 

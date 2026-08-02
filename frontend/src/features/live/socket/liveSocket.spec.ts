@@ -84,9 +84,10 @@ vi.mock('./handlers', () => ({
   handleViewerCount: vi.fn(),
 }))
 
-import { connectLiveSocket, disconnectLiveSocket } from './liveSocket'
+import { connectLiveSocket, disconnectLiveSocket, setChatDroppedHandler } from './liveSocket'
 import { fetchRealtimeState } from './realtimeState'
 import * as handlers from './handlers'
+import * as httpApi from '@/shared/api/http'
 
 const mockFetch = vi.mocked(fetchRealtimeState)
 const mockApply = vi.mocked(handlers.applySnapshot)
@@ -284,6 +285,108 @@ describe('questions 구독 — 판매자 경로만 (S15P11A704-541)', () => {
     client.onConnect?.() // 재연결 — stompjs는 재접속마다 onConnect를 다시 부른다
     // opts가 클로저에 남아 있어 재구독된다(연결 1회차 + 재연결 1회차 = 2건)
     expect(client.subs.filter((s) => s.dest === `${MAIN}/questions`)).toHaveLength(2)
+  })
+})
+
+// 개인 에러 큐(WS-04) 라우팅 (S15P11A704-558). 채팅 SEND 거절은 correlationId(=clientMessageId)로 낙관 행에
+// 연결돼 즉시 사유와 함께 실패 표시되고, 그 외 에러(구독 거부 등)는 채팅 행을 건드리면 안 된다 — 조용히 깨지는
+// 종류라(오표시는 확정 메시지를 「전송 실패」로 만든다) 양쪽 분기를 다 못 박는다.
+describe('개인 에러 큐 — 채팅 거절만 실패 통지 (S15P11A704-558)', () => {
+  const ERRORS = '/user/queue/errors'
+  const CHAT_DEST = '/app/auctions/42/chat'
+  const MUTED_MESSAGE = '일시적으로 채팅이 제한되었습니다.'
+
+  // 에러 프레임을 흘리고 실패 통지 스파이를 돌려준다.
+  const emitError = (data: Record<string, unknown>) => {
+    const onFailed = vi.fn()
+    setChatDroppedHandler(onFailed)
+    connectLiveSocket(fakeStore(), 42)
+    clients[0].emit(ERRORS, { type: 'ERROR', data })
+    return onFailed
+  }
+
+  afterEach(() => setChatDroppedHandler(null))
+
+  it('채팅 SEND 거절이면 correlationId 행을 서버 문구(publicMessage)와 함께 실패로 통지한다', () => {
+    const onFailed = emitError({
+      code: 'CHAT_MUTED',
+      message: MUTED_MESSAGE,
+      refDestination: CHAT_DEST,
+      correlationId: 'req-1',
+    })
+
+    expect(onFailed).toHaveBeenCalledWith('req-1', MUTED_MESSAGE)
+  })
+
+  it('채팅이 아닌 에러(구독 거부)는 통지하지 않는다 — 남의 실패로 내 메시지를 실패 표시하지 않는다', () => {
+    const onFailed = emitError({
+      code: 'SUBSCRIPTION_DENIED',
+      message: '권한이 없어요.',
+      refDestination: '/topic/auctions/42/questions',
+      correlationId: null,
+    })
+
+    expect(onFailed).not.toHaveBeenCalled()
+  })
+
+  // BE는 SEND destination에만 `/app` 프리픽스를 쓴다. 접미사(`/chat`)만 보면 채팅 토픽 SUBSCRIBE 거부의
+  // receipt가 correlationId를 달고 왔을 때 남의 실패로 내 낙관 행이 실패 표시된다.
+  it('`/app` SEND가 아닌 `/topic/.../chat` 거부는 통지하지 않는다 — 구독 receipt 오탐 방지', () => {
+    const onFailed = emitError({
+      code: 'SUBSCRIPTION_DENIED',
+      message: '권한이 없어요.',
+      refDestination: '/topic/auctions/42/chat',
+      correlationId: 'req-1',
+    })
+
+    expect(onFailed).not.toHaveBeenCalled()
+  })
+
+  // 채팅 실패로 라우팅되는 경로도 콘솔 흔적을 남긴다 — 조용히 삼키면 서버 거절을 추적할 수 없다.
+  it('채팅 거절로 라우팅해도 콘솔 경고는 남긴다', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const onFailed = emitError({
+      code: 'CHAT_MUTED',
+      message: MUTED_MESSAGE,
+      refDestination: CHAT_DEST,
+      correlationId: 'req-1',
+    })
+
+    expect(onFailed).toHaveBeenCalledWith('req-1', MUTED_MESSAGE)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('WS 에러'), 'CHAT_MUTED')
+    warn.mockRestore()
+  })
+
+  // AUTH_EXPIRED는 재인증 경로지만, 만료 토큰으로 거절된 SEND를 서버가 재전송해 주지는 않는다
+  // (reauth는 /app/auth/renew만 쏜다). 재인증 분기가 먼저 return하면 이 경로만 사유 없는 「전송 실패」로
+  // 남으므로, 통지와 재인증이 **둘 다** 일어나야 한다(MR !295 리뷰).
+  it('AUTH_EXPIRED로 거절된 채팅도 사유와 함께 통지하고 재인증도 함께 돈다', async () => {
+    const refresh = vi.spyOn(httpApi, 'refreshAccessToken').mockResolvedValue('new-token')
+    const onFailed = emitError({
+      code: 'AUTH_EXPIRED',
+      message: '인증이 만료되었어요. 다시 시도해 주세요.',
+      refDestination: CHAT_DEST,
+      correlationId: 'req-1',
+    })
+    await flush()
+
+    expect(onFailed).toHaveBeenCalledWith('req-1', '인증이 만료되었어요. 다시 시도해 주세요.')
+    expect(refresh).toHaveBeenCalled()
+    expect(clients[0].published).toContainEqual(
+      expect.objectContaining({ destination: '/app/auth/renew' }),
+    )
+    refresh.mockRestore()
+  })
+
+  it('correlationId가 없으면 어느 행인지 모르므로 통지하지 않는다', () => {
+    const onFailed = emitError({
+      code: 'CHAT_SEND_FAILED',
+      message: MUTED_MESSAGE,
+      refDestination: CHAT_DEST,
+      correlationId: null,
+    })
+
+    expect(onFailed).not.toHaveBeenCalled()
   })
 })
 
