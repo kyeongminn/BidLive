@@ -1,0 +1,215 @@
+package com.ssafy.bidlive.common.application;
+
+import static com.ssafy.bidlive.common.application.RealtimeAuctionStateQueryException.Reason.AUCTION_NOT_FOUND;
+import static com.ssafy.bidlive.common.application.RealtimeAuctionStateQueryException.Reason.AUCTION_STATE_UNAVAILABLE;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Objects;
+import java.util.Optional;
+
+import com.ssafy.bidlive.auction.application.AuctionResultQueryPersistence;
+import com.ssafy.bidlive.auction.application.AuctionRoomDetailPersistence;
+import com.ssafy.bidlive.auction.application.MyBidRow;
+import com.ssafy.bidlive.chat.application.ChatMuteReader;
+import com.ssafy.bidlive.chat.application.PinnedNoticeQueryService;
+import com.ssafy.bidlive.common.application.RealtimeAuctionStateResult.ParticipationType;
+import com.ssafy.bidlive.common.application.RealtimeAuctionStateResult.PinnedNotice;
+import com.ssafy.bidlive.media.application.ViewerCountQueryService;
+import com.ssafy.bidlive.prediction.application.PredictionParticipationPersistence;
+import com.ssafy.bidlive.prediction.application.PredictionParticipationPersistence.StoredPrediction;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/** Redis 공개 상태와 도메인별 공개 조회 계약을 재접속 응답 하나로 조합합니다. */
+@Service
+public class RealtimeAuctionStateQueryService {
+
+	private final RealtimeAuctionStateReader stateReader;
+	private final AuctionRoomDetailPersistence auctionPersistence;
+	private final AuctionResultQueryPersistence bidQueryPersistence;
+	private final PredictionParticipationPersistence predictionPersistence;
+	private final ViewerCountQueryService viewerCountQueryService;
+	private final PinnedNoticeQueryService pinnedNoticeQueryService;
+	private final ChatMuteReader chatMuteReader;
+	private final Clock clock;
+
+	@Autowired
+	public RealtimeAuctionStateQueryService(
+		RealtimeAuctionStateReader stateReader,
+		AuctionRoomDetailPersistence auctionPersistence,
+		AuctionResultQueryPersistence bidQueryPersistence,
+		PredictionParticipationPersistence predictionPersistence,
+		ViewerCountQueryService viewerCountQueryService,
+		PinnedNoticeQueryService pinnedNoticeQueryService,
+		ChatMuteReader chatMuteReader
+	) {
+		this(
+			stateReader,
+			auctionPersistence,
+			bidQueryPersistence,
+			predictionPersistence,
+			viewerCountQueryService,
+			pinnedNoticeQueryService,
+			chatMuteReader,
+			Clock.systemUTC()
+		);
+	}
+
+	RealtimeAuctionStateQueryService(
+		RealtimeAuctionStateReader stateReader,
+		AuctionRoomDetailPersistence auctionPersistence,
+		AuctionResultQueryPersistence bidQueryPersistence,
+		PredictionParticipationPersistence predictionPersistence,
+		ViewerCountQueryService viewerCountQueryService,
+		PinnedNoticeQueryService pinnedNoticeQueryService,
+		ChatMuteReader chatMuteReader,
+		Clock clock
+	) {
+		this.stateReader = Objects.requireNonNull(stateReader, "stateReader");
+		this.auctionPersistence = Objects.requireNonNull(
+			auctionPersistence,
+			"auctionPersistence"
+		);
+		this.bidQueryPersistence = Objects.requireNonNull(
+			bidQueryPersistence,
+			"bidQueryPersistence"
+		);
+		this.predictionPersistence = Objects.requireNonNull(
+			predictionPersistence,
+			"predictionPersistence"
+		);
+		this.viewerCountQueryService = Objects.requireNonNull(
+			viewerCountQueryService,
+			"viewerCountQueryService"
+		);
+		this.pinnedNoticeQueryService = Objects.requireNonNull(
+			pinnedNoticeQueryService,
+			"pinnedNoticeQueryService"
+		);
+		this.chatMuteReader = Objects.requireNonNull(chatMuteReader, "chatMuteReader");
+		this.clock = Objects.requireNonNull(clock, "clock");
+	}
+
+	public RealtimeAuctionStateResult getState(long auctionId, Long memberId) {
+		if (auctionId <= 0) {
+			throw new RealtimeAuctionStateQueryException(AUCTION_NOT_FOUND);
+		}
+
+		try {
+			var auction = auctionPersistence.findByAuctionId(auctionId)
+				.filter(row -> row.deletedAt() == null)
+				.orElseThrow(() -> new RealtimeAuctionStateQueryException(
+					AUCTION_NOT_FOUND
+				));
+			if (auction.auctionId() != auctionId) {
+				throw new RealtimeAuctionStateQueryException(AUCTION_NOT_FOUND);
+			}
+
+			RealtimeAuctionStateSnapshot state = stateReader.read(auctionId);
+			long viewerCount = viewerCountQueryService.activeViewerCount(auctionId);
+			PinnedNotice pinnedNotice = pinnedNoticeQueryService.findPinned(auctionId)
+				.map(notice -> new PinnedNotice(notice.messageId(), notice.content()))
+				.orElse(null);
+			PersonalState personalState = readPersonalState(auctionId, memberId);
+			OffsetDateTime endAt = OffsetDateTime.ofInstant(
+				state.endAt(),
+				ZoneOffset.UTC
+			);
+			long remainingSeconds = Math.max(
+				0L,
+				Duration.between(clock.instant(), state.endAt()).toSeconds()
+			);
+
+			return new RealtimeAuctionStateResult(
+				state.stateVersion(),
+				state.status(),
+				endAt,
+				remainingSeconds,
+				state.extendCount(),
+				state.bidCount(),
+				state.bidParticipantCount(),
+				viewerCount,
+				personalState.myBidAmount(),
+				personalState.myPredictedPrice(),
+				personalState.myStakeAmount(),
+				personalState.participationType(),
+				pinnedNotice,
+				personalState.amIMuted()
+			);
+		} catch (RealtimeAuctionStateQueryException exception) {
+			throw exception;
+		} catch (RuntimeException exception) {
+			throw new RealtimeAuctionStateQueryException(
+				AUCTION_STATE_UNAVAILABLE,
+				exception
+			);
+		}
+	}
+
+	private PersonalState readPersonalState(long auctionId, Long memberId) {
+		if (memberId == null) {
+			return PersonalState.anonymous();
+		}
+		if (memberId <= 0) {
+			throw new RealtimeAuctionStateQueryException(AUCTION_STATE_UNAVAILABLE);
+		}
+
+		Optional<MyBidRow> bid = bidQueryPersistence.findMyBid(auctionId, memberId);
+		Optional<StoredPrediction> prediction = predictionPersistence
+			.findByAuctionIdAndMemberId(auctionId, memberId);
+		if (bid.isPresent() && prediction.isPresent()) {
+			throw new RealtimeAuctionStateQueryException(AUCTION_STATE_UNAVAILABLE);
+		}
+
+		boolean amIMuted = chatMuteReader.findMutedUntil(auctionId, memberId)
+			.filter(until -> until.isAfter(clock.instant()))
+			.isPresent();
+		if (bid.isPresent()) {
+			return new PersonalState(
+				bid.get().amount(),
+				null,
+				null,
+				ParticipationType.BID,
+				amIMuted
+			);
+		}
+		if (prediction.isPresent()) {
+			StoredPrediction stored = prediction.get();
+			return new PersonalState(
+				null,
+				stored.predictedPrice(),
+				stored.stakeAmount(),
+				ParticipationType.PREDICTION,
+				amIMuted
+			);
+		}
+		return new PersonalState(
+			null,
+			null,
+			null,
+			ParticipationType.NONE,
+			amIMuted
+		);
+	}
+
+	private record PersonalState(
+		Long myBidAmount,
+		Long myPredictedPrice,
+		Long myStakeAmount,
+		ParticipationType participationType,
+		boolean amIMuted
+	) {
+		private static PersonalState anonymous() {
+			return new PersonalState(
+				null,
+				null,
+				null,
+				ParticipationType.NONE,
+				false
+			);
+		}
+	}
+}
