@@ -184,6 +184,7 @@ scope에 명시하거나, 팀 합의로 패키지 소유 경계를 먼저 결정
 | `common` | 김경민 | 공통 WebSocket 연결·인증·오류와 횡단 관심사 | [`common.scope.md`](./scopes/common.scope.md) |
 | `openapi-infrastructure` | 인프라 담당자 | OpenAPI 문서 생성, Swagger UI와 공통 API 메타데이터 | [`openapi-infrastructure.scope.md`](./scopes/openapi-infrastructure.scope.md) |
 | `redis-infrastructure` | 인프라 담당자 | Redis 실행 환경, 연결, 공통 직렬화 및 개발 문서 | [`redis-infrastructure.scope.md`](./scopes/redis-infrastructure.scope.md) |
+| `observability` | 김경민 | 실시간 요청 추적, 구조화 로그와 Actuator·Micrometer 운영 지표 | [`observability.scope.md`](./scopes/observability.scope.md) |
 | `oauth-auto-signup` | 신희원 | OAuth 신규 회원·소셜 계정·기본 지갑 자동 생성 | [`oauth-auto-signup.scope.md`](./scopes/oauth-auto-signup.scope.md) |
 | `deal` | 신희원 | 거래 확정, 구매·판매 내역과 배송 정보 | [`deal.scope.md`](./scopes/deal.scope.md) |
 | `media` | 이연주, 김경민 | 이미지 업로드와 OpenVidu 방송 세션·토큰 | [`media.scope.md`](./scopes/media.scope.md) |

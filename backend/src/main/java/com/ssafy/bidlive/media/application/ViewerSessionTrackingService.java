@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.ssafy.bidlive.media.application.port.out.ViewerSessionStore;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics.RedisOperation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,7 @@ public class ViewerSessionTrackingService {
 
 	private final ViewerSessionStore sessionStore;
 	private final ViewerCountService viewerCountService;
+	private final RealtimeObservationMetrics metrics;
 	private final Clock clock;
 	private final ConcurrentMap<String, SessionSubscriptions> sessions =
 		new ConcurrentHashMap<>();
@@ -36,9 +39,22 @@ public class ViewerSessionTrackingService {
 	@Autowired
 	public ViewerSessionTrackingService(
 		ViewerSessionStore sessionStore,
-		@Lazy ViewerCountService viewerCountService
+		@Lazy ViewerCountService viewerCountService,
+		RealtimeObservationMetrics metrics
 	) {
-		this(sessionStore, viewerCountService, Clock.systemUTC());
+		this(
+			sessionStore,
+			viewerCountService,
+			metrics,
+			Clock.systemUTC()
+		);
+	}
+
+	public ViewerSessionTrackingService(
+		ViewerSessionStore sessionStore,
+		ViewerCountService viewerCountService
+	) {
+		this(sessionStore, viewerCountService, null, Clock.systemUTC());
 	}
 
 	ViewerSessionTrackingService(
@@ -46,11 +62,21 @@ public class ViewerSessionTrackingService {
 		ViewerCountService viewerCountService,
 		Clock clock
 	) {
+		this(sessionStore, viewerCountService, null, clock);
+	}
+
+	ViewerSessionTrackingService(
+		ViewerSessionStore sessionStore,
+		ViewerCountService viewerCountService,
+		RealtimeObservationMetrics metrics,
+		Clock clock
+	) {
 		this.sessionStore = Objects.requireNonNull(sessionStore, "sessionStore");
 		this.viewerCountService = Objects.requireNonNull(
 			viewerCountService,
 			"viewerCountService"
 		);
+		this.metrics = metrics;
 		this.clock = Objects.requireNonNull(clock, "clock");
 	}
 
@@ -172,6 +198,7 @@ public class ViewerSessionTrackingService {
 			sessionStore.record(auctionId, stompSessionId, lastSeenAt);
 			return true;
 		} catch (RuntimeException exception) {
+			recordRedisError(RedisOperation.VIEWER_RECORD);
 			log.warn(
 				"Viewer session Redis operation failed: operation=record, failureType={}",
 				exception.getClass().getSimpleName()
@@ -185,11 +212,18 @@ public class ViewerSessionTrackingService {
 			sessionStore.remove(auctionId, stompSessionId);
 			return true;
 		} catch (RuntimeException exception) {
+			recordRedisError(RedisOperation.VIEWER_REMOVE);
 			log.warn(
 				"Viewer session Redis operation failed: operation=remove, failureType={}",
 				exception.getClass().getSimpleName()
 			);
 			return false;
+		}
+	}
+
+	private void recordRedisError(RedisOperation operation) {
+		if (metrics != null) {
+			metrics.recordRedisError(operation);
 		}
 	}
 

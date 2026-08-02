@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.bidlive.auction.application.AuctionOwnershipReader;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -24,6 +25,7 @@ import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfigurat
 import org.springframework.boot.autoconfigure.security.oauth2.client.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.ManagementWebSecurityAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationListener;
@@ -72,6 +74,9 @@ class UserWebSocketErrorIntegrationTest {
 
 	@MockitoBean
 	private AuctionOwnershipReader auctionOwnershipReader;
+
+	@MockitoBean
+	private RealtimeObservationMetrics metrics;
 
 	@Test
 	void sendsErrorOnlyToOriginatingSessionAndKeepsConnectionOpen() throws Exception {
@@ -172,6 +177,7 @@ class UserWebSocketErrorIntegrationTest {
 		HibernateJpaAutoConfiguration.class,
 		FlywayAutoConfiguration.class,
 		SecurityAutoConfiguration.class,
+		ManagementWebSecurityAutoConfiguration.class,
 		UserDetailsServiceAutoConfiguration.class,
 		OAuth2ClientWebSecurityAutoConfiguration.class
 	})

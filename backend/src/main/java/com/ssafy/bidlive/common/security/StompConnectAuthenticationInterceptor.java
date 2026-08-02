@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
 
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics.ConnectFailure;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -19,23 +21,32 @@ public class StompConnectAuthenticationInterceptor implements ChannelInterceptor
 
 	private final StompBearerTokenResolver bearerTokenResolver;
 	private final StompConnectAuthenticationService authenticationService;
+	private final RealtimeObservationMetrics metrics;
 	private final Clock clock;
 
 	@Autowired
 	public StompConnectAuthenticationInterceptor(
 		StompBearerTokenResolver bearerTokenResolver,
-		StompConnectAuthenticationService authenticationService
+		StompConnectAuthenticationService authenticationService,
+		RealtimeObservationMetrics metrics
 	) {
-		this(bearerTokenResolver, authenticationService, Clock.systemUTC());
+		this(
+			bearerTokenResolver,
+			authenticationService,
+			metrics,
+			Clock.systemUTC()
+		);
 	}
 
 	StompConnectAuthenticationInterceptor(
 		StompBearerTokenResolver bearerTokenResolver,
 		StompConnectAuthenticationService authenticationService,
+		RealtimeObservationMetrics metrics,
 		Clock clock
 	) {
 		this.bearerTokenResolver = bearerTokenResolver;
 		this.authenticationService = authenticationService;
+		this.metrics = metrics;
 		this.clock = clock;
 	}
 
@@ -49,20 +60,35 @@ public class StompConnectAuthenticationInterceptor implements ChannelInterceptor
 			return message;
 		}
 
-		String token = bearerTokenResolver.resolve(accessor);
-		StompAuthenticationResult authentication = authenticationService.authenticate(token);
-		Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
-		if (sessionAttributes == null) {
-			throw new StompAuthenticationException(StompAuthenticationErrorCode.AUTH_INVALID);
-		}
+		try {
+			String token = bearerTokenResolver.resolve(accessor);
+			StompAuthenticationResult authentication =
+				authenticationService.authenticate(token);
+			Map<String, Object> sessionAttributes = accessor.getSessionAttributes();
+			if (sessionAttributes == null) {
+				throw new StompAuthenticationException(
+					StompAuthenticationErrorCode.AUTH_INVALID
+				);
+			}
 
-		Instant connectedAt = clock.instant();
-		accessor.setUser(authentication.principal());
-		sessionAttributes.put(
-			WebSocketSessionAttributes.TOKEN_EXPIRES_AT,
-			authentication.tokenExpiresAt()
-		);
-		sessionAttributes.put(WebSocketSessionAttributes.CONNECTED_AT, connectedAt);
-		return message;
+			Instant connectedAt = clock.instant();
+			accessor.setUser(authentication.principal());
+			sessionAttributes.put(
+				WebSocketSessionAttributes.TOKEN_EXPIRES_AT,
+				authentication.tokenExpiresAt()
+			);
+			sessionAttributes.put(
+				WebSocketSessionAttributes.CONNECTED_AT,
+				connectedAt
+			);
+			return message;
+		} catch (StompAuthenticationException exception) {
+			metrics.recordConnectFailed(
+				exception.errorCode() == StompAuthenticationErrorCode.AUTH_EXPIRED
+					? ConnectFailure.EXPIRED
+					: ConnectFailure.INVALID
+			);
+			throw exception;
+		}
 	}
 }

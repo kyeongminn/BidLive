@@ -19,6 +19,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestLoggingFilter extends OncePerRequestFilter {
+	private static final String REQUEST_ID_HEADER = "X-Request-ID";
+	private static final String CORRELATION_ID_MDC_KEY = "correlationId";
 
 	@Override
 	protected void doFilterInternal(
@@ -26,12 +28,13 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
 		HttpServletResponse response,
 		FilterChain filterChain
 	) throws ServletException, IOException {
-		String requestId = UUID.randomUUID().toString();
+		String requestId = resolveRequestId(request.getHeader(REQUEST_ID_HEADER));
 		long startedAt = System.nanoTime();
 		Throwable failure = null;
 
 		MDC.put("requestId", requestId);
-		response.setHeader("X-Request-ID", requestId);
+		MDC.put(CORRELATION_ID_MDC_KEY, requestId);
+		response.setHeader(REQUEST_ID_HEADER, requestId);
 
 		try {
 			filterChain.doFilter(request, response);
@@ -44,19 +47,35 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
 				LoggingEventBuilder event = selectLogEvent(response.getStatus(), failure);
 
 				event.addKeyValue("httpMethod", request.getMethod())
+					.addKeyValue("correlationId", requestId)
 					.addKeyValue("requestUri", request.getRequestURI())
 					.addKeyValue("httpStatus", response.getStatus())
 					.addKeyValue("durationMs", durationMs)
 					.log("HTTP request completed");
 			} finally {
 				MDC.remove("requestId");
+				MDC.remove(CORRELATION_ID_MDC_KEY);
 			}
 		}
 	}
 
+	private String resolveRequestId(String candidate) {
+		if (candidate != null) {
+			try {
+				return UUID.fromString(candidate).toString();
+			} catch (IllegalArgumentException ignored) {
+				// 유효하지 않은 외부 헤더를 로그 식별자로 사용하지 않는다.
+			}
+		}
+		return UUID.randomUUID().toString();
+	}
+
 	private LoggingEventBuilder selectLogEvent(int status, Throwable failure) {
 		if (failure != null) {
-			return log.atError().setCause(failure);
+			return log.atError().addKeyValue(
+				"failureType",
+				failure.getClass().getSimpleName()
+			);
 		}
 
 		if (status >= 500) {

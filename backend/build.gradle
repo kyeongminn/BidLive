@@ -54,6 +54,10 @@ dependencies {
 	// STOMP WebSocket
 	implementation 'org.springframework.boot:spring-boot-starter-websocket'
 
+	// Observability / Actuator / Prometheus
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+
 	// Lombok
 	compileOnly 'org.projectlombok:lombok'
 	annotationProcessor 'org.projectlombok:lombok'

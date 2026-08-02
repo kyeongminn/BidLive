@@ -16,6 +16,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import com.ssafy.bidlive.media.application.port.out.ViewerSessionStore;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics.RedisOperation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,15 +28,18 @@ class ViewerSessionTrackingServiceTest {
 
 	private ViewerSessionStore sessionStore;
 	private ViewerCountService viewerCountService;
+	private RealtimeObservationMetrics metrics;
 	private ViewerSessionTrackingService service;
 
 	@BeforeEach
 	void setUp() {
 		sessionStore = mock(ViewerSessionStore.class);
 		viewerCountService = mock(ViewerCountService.class);
+		metrics = mock(RealtimeObservationMetrics.class);
 		service = new ViewerSessionTrackingService(
 			sessionStore,
 			viewerCountService,
+			metrics,
 			Clock.fixed(NOW, ZoneOffset.UTC)
 		);
 	}
@@ -124,6 +129,7 @@ class ViewerSessionTrackingServiceTest {
 
 		verify(sessionStore, times(2)).record(42L, "session-1", NOW);
 		verify(viewerCountService).refresh(42L);
+		verify(metrics).recordRedisError(RedisOperation.VIEWER_RECORD);
 	}
 
 	@Test
@@ -137,6 +143,7 @@ class ViewerSessionTrackingServiceTest {
 		assertThatCode(() -> service.disconnect("session-1"))
 			.doesNotThrowAnyException();
 		verify(viewerCountService, never()).refresh(42L);
+		verify(metrics).recordRedisError(RedisOperation.VIEWER_REMOVE);
 	}
 
 	@Test

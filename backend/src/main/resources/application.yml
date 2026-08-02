@@ -63,6 +63,22 @@ springdoc:
 server:
   forward-headers-strategy: framework
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "health,metrics,prometheus"
+  endpoint:
+    health:
+      show-details: never
+  metrics:
+    tags:
+      application: "${spring.application.name}"
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
 openvidu:
   url: "${OPENVIDU_URL}"
   secret: "${OPENVIDU_SECRET}"

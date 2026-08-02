@@ -1,6 +1,7 @@
 package com.ssafy.bidlive.common.websocket.subscription;
 
 import com.ssafy.bidlive.common.security.SecurityPrincipal;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
 import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
 import com.ssafy.bidlive.common.websocket.UserWebSocketErrorPublisher;
 import org.springframework.context.annotation.Lazy;
@@ -18,15 +19,18 @@ public class StompSubscriptionAuthorizationInterceptor
 	implements ChannelInterceptor {
 
 	private final StompSubscriptionAuthorizationService authorizationService;
+	private final RealtimeObservationMetrics metrics;
 	private final StompErrorContextResolver errorContextResolver;
 	private final UserWebSocketErrorPublisher errorPublisher;
 
 	public StompSubscriptionAuthorizationInterceptor(
 		StompSubscriptionAuthorizationService authorizationService,
+		RealtimeObservationMetrics metrics,
 		StompErrorContextResolver errorContextResolver,
 		@Lazy UserWebSocketErrorPublisher errorPublisher
 	) {
 		this.authorizationService = authorizationService;
+		this.metrics = metrics;
 		this.errorContextResolver = errorContextResolver;
 		this.errorPublisher = errorPublisher;
 	}
@@ -49,6 +53,7 @@ public class StompSubscriptionAuthorizationInterceptor
 			return message;
 		}
 
+		metrics.recordSubscriptionDenied();
 		publishDenialIfPossible(message, accessor);
 		return null;
 	}

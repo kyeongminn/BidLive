@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 import com.ssafy.bidlive.chat.domain.ChatMessageId;
+import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +26,7 @@ class ChatModerationWorkerTest {
 	private ChatModerationJobQueue queue;
 	private ChatLlmModerationGateway gateway;
 	private ChatModerationOutcomeHandler outcomeHandler;
+	private RealtimeObservationMetrics metrics;
 	private ChatModerationWorker worker;
 
 	@BeforeEach
@@ -32,10 +34,12 @@ class ChatModerationWorkerTest {
 		queue = mock(ChatModerationJobQueue.class);
 		gateway = mock(ChatLlmModerationGateway.class);
 		outcomeHandler = mock(ChatModerationOutcomeHandler.class);
+		metrics = mock(RealtimeObservationMetrics.class);
 		worker = new ChatModerationWorker(
 			queue,
 			gateway,
 			outcomeHandler,
+			metrics,
 			Clock.fixed(NOW, ZoneOffset.UTC),
 			3,
 			Duration.ofSeconds(2),
@@ -82,6 +86,7 @@ class ChatModerationWorkerTest {
 			NOW
 		);
 		verify(queue, never()).deadLetter(any(Long.class), any(), any());
+		verify(metrics).recordLlmRetry();
 	}
 
 	@Test
@@ -102,6 +107,7 @@ class ChatModerationWorkerTest {
 			ChatLlmFailureCode.LLM_RESPONSE_INVALID,
 			NOW
 		);
+		verify(metrics).recordLlmDeadLetter();
 
 		ClaimedChatModerationJob exhausted = claimed(3);
 		reset(gateway);
