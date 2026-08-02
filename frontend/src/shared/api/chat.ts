@@ -16,10 +16,10 @@
 //    갱신 경로 자체가 비어 있다 — 목으로 눌러 보고 "고장 났다"고 읽지 말 것. 실 서버에서만 에코가 온다.
 //
 // `messageId`는 **ULID 문자열**을 보낸다. 문서 계약도, 소켓 `NOTICE_PINNED`도, WS-03 스냅샷도,
-//    FE 스토어(`ChatMessage.id`)도 전부 문자열이다. 한때 실서버 `PinnedNoticeController`가 이 값을
-//    `Long.parseLong`으로 검증해 400 `INVALID_MESSAGE_ID`가 났지만 **S15P11A704-613에서 고쳐졌다** —
-//    이제 `ChatMessageId`가 26자 정규 ULID를 검증하고, 반대로 숫자 문자열이 400이 된다.
-//    문서 계약대로 보내면 된다(숫자로 바꾸지 말 것).
+// FE 스토어(`ChatMessage.id`)도 전부 문자열이다. 한때 실서버 `PinnedNoticeController`가 이 값을
+// `Long.parseLong`으로 검증해 400 `INVALID_MESSAGE_ID`가 났지만 **S15P11A704-613에서 고쳐졌다** —
+// 이제 `ChatMessageId`가 26자 정규 ULID를 검증하고, 반대로 기존 숫자 id는 26자 미만이라 400이 된다.
+// 문서 계약대로 보내면 된다(숫자로 바꾸지 말 것).
 
 import { http } from '@/shared/api/http'
 import type { Id } from '@/shared/api/types'

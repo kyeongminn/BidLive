@@ -83,10 +83,10 @@
 
 | | ✅ | 🟡 | ❌ | 🚫 | — |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **구현** | 75 | 7 | 13 | 3 | |
-| **연동** | 63 | 7 | 12 | | 16 |
+| **구현** | 79 | 4 | 12 | 3 | |
+| **연동** | 65 | 7 | 10 | | 16 |
 
-연동 `—` 16건(INTERNAL 13 + 폐기 3)을 빼면 **프론트가 붙여야 할 82행 중 63행이 붙었다.**
+연동 `—` 16건(INTERNAL 13 + 폐기 3)을 빼면 **프론트가 붙여야 할 82행 중 65행이 붙었다.**
 
 **세는 단위는 「행」이지 「기능」이 아니다.** 한 기능이 여러 행을 갖는다 — `CHAT-02`는 등록·해제
 2행, `CHAT-01`은 송신·수신 2행이다. 기능 단위로 세면 같은 표에서 다른 숫자가 나온다.
@@ -101,8 +101,8 @@
 | --- | --- | --- | --- | --- | --- |
 | ❌ | ❌ | `AI-03` | `GET` | [/api/v1/auction-rooms/{auctionId}/catch-up-summary](./auction/ai-03-get-auction-rooms-by-auctionid-catch-up-summary-2ae776eb.md) | 매핑 없음 (`75`) / 프론트는 `catchUpSummaryAvailable: false`로 카드를 감춘다 |
 | ✅ | ✅ | `BID-03` | `POST` | [/api/v1/auctions/{auctionId}/extensions](./auction/bid-03-post-auctions-by-auctionid-extensions-408776eb.md) | `AuctionExtensionController`의 `@PostMapping("/{auctionId}/extensions")` → `AuctionExtensionService`·`RedisAuctionExtensionProcessor`·`extend-auction.lua`·JPA 어댑터·WS 발행(`115`) / `bids.ts:119` `extendAuction` ← `ConsoleView.vue:167`, 목 분기 없음 (`548`) |
-| ✅ | ✅ | `BID-05` | `WS` | [/topic/auctions/{auctionId}](./auction/bid-05-ws-topic-auctions-by-auctionid-4ef776eb.md) | `TIME_SYNC` 발생 조건 세 갈래가 모두 실재한다 — 구독 직후 `AuctionTimeSyncSubscriptionListener`, 30초 주기 `AuctionTimeSyncScheduler`(구독자 있는 LIVE 경매만), 연장 직후 `StompAuctionExtendedEventPublisher` / `handlers.ts` 수신 구현 |
-| ✅ | — | `BID-07` | `INTERNAL` | [내부 처리 (비크리 엔진)](./auction/bid-07-internal-internal-c29776eb.md) | 명세의 최종가·순위 규칙을 `VickreySettlementPolicy`가 그대로 구현하고(회원별 최종 입찰, 2등가, `priceDecisionType` 3종), `JpaAuctionSettlementAdapter:128`이 `second_highest_bid_amount`까지 `auction_result`에 적재한다. 명세가 말하는 「경매 마감 스케줄러」 진입점도 실재한다 — `AuctionSettlementDeadlineScheduler:120` (`89`). 남은 건 `BID-10` 집계 진행 이벤트(`145`)뿐이다 |
+| ✅ | ✅ | `BID-05` | `WS` | [/topic/auctions/{auctionId}](./auction/bid-05-ws-topic-auctions-by-auctionid-4ef776eb.md) | `TIME_SYNC` 발생 조건 네 갈래가 모두 실재한다 — 구독 직후 `AuctionTimeSyncSubscriptionListener`, 30초 주기 `AuctionTimeSyncScheduler`(구독자 있는 LIVE 경매만), 연장 직후 `StompAuctionExtendedEventPublisher`, 시작 직후 `StompAuctionStartedEventPublisher:68` / `handlers.ts:55` 수신 구현 |
+| ✅ | — | `BID-07` | `INTERNAL` | [내부 처리 (비크리 엔진)](./auction/bid-07-internal-internal-c29776eb.md) | 명세의 최종가·순위 규칙을 `VickreySettlementPolicy`가 그대로 구현하고(회원별 최종 입찰, 2등가, `priceDecisionType` 3종), 결과는 `JpaAuctionSettlementAdapter:128`이 `second_highest_bid_amount`까지 `auction_result`에 적재한다(강제 종료 경로는 `JpaAuctionForceEndAdapter:54`). 명세가 말하는 「경매 마감 스케줄러」 진입점도 `feat/vickrey_engine_call`로 실재하게 됐다 — `AuctionSettlementDeadlineScheduler:120` (`89`). 남은 건 `BID-10` 집계 진행 이벤트(`145`)뿐이다 |
 | ✅ | 🟡 | `DEAL-06, DEAL-08` | `GET` | [/api/v1/auction-rooms/{auctionId}/result](./auction/deal-06-deal-08-get-auction-rooms-by-auctionid-result-800776eb.md) | `AuctionResultController` / `resultSource.ts:20` 목 — **의도된 데모 경로다**(`results.ts`에 폴백이 없어 지우면 목 모드가 실 서버를 때린다) |
 | ✅ | ✅ | `DEAL-09` | `POST` | [/api/v1/admin/auctions/{auctionId}/force-end](./auction/deal-09-post-admin-auctions-by-auctionid-force-end-0c1776eb.md) | `AdminAuctionForceEndController` / `useAdminForceEnd.ts:112`. ⚠️ `ADMIN` 계정이 아직 없다 |
 | ✅ | ✅ | `ROOM-01` | `POST` | [/api/v1/auction-rooms](./auction/room-01-post-auction-rooms-177776eb.md) | `AuctionRoomCreationController` / `stores/room.ts:336` |
@@ -116,14 +116,14 @@
 | ✅ | ✅ | `ROOM-07` | `POST` | [/api/v1/auction-rooms/{auctionId}/join](./auction/room-07-post-auction-rooms-by-auctionid-join-9e0776eb.md) | `AuctionRoomJoinController` / `WaitingRoomView.vue:222` |
 | ✅ | ✅ | `ROOM-08` | `GET` | [/api/v1/auction-rooms/upcoming](./auction/room-08-get-auction-rooms-upcoming-d7d776eb.md) | `UpcomingAuctionController` / `stores/room.ts:326` `loadUpcoming` ← `RoomListView.vue:209` (`542`) |
 | ✅ | ✅ | `AUCTION_CANCELED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-canceled.md) | `StompAuctionCanceledEventPublisher:41` / `handlers.ts:123` |
-| ✅ | ✅ | `AUCTION_ENDED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-ended.md) | 발행 코드 실재 — `StompAuctionSettlementNotificationPublisher:27` ← `AuctionSettlementService:78`. **트리거도 실재한다**(`89`) — `AuctionRoomStartService:86`·`AuctionExtensionService:78`가 낸 시작·연장 이벤트를 `AuctionSettlementDeadlineEventListener:27`·`:33`이 커밋 후 받아 마감 시각을 예약하고, `AuctionSettlementDeadlineScheduler:120`이 그 시각에 `settle()`을 부른다(재기동 복구 `AuctionSettlementDeadlineRecovery:31`) / `handlers.ts:117` |
-| ✅ | ✅ | `AUCTION_EXTENDED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-extended.md) | `StompAuctionExtendedEventPublisher:57`이 발행하고(`115`), 트리거 `AuctionExtensionService`도 `AuctionExtensionController`로 도달 가능해졌다 — 위 BID-03과 한 몸이다 / `handlers.ts:113` |
-| ✅ | ✅ | `AUCTION_NO_SALE` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-no-sale.md) | 발행 코드 실재 — 같은 퍼블리셔 `:55` ← `AuctionSettlementService:145`. 트리거는 위 `AUCTION_ENDED`와 같은 마감 스케줄러다 / `handlers.ts:121` |
+| ✅ | ✅ | `AUCTION_ENDED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-ended.md) | 발행 코드 실재 — `StompAuctionSettlementNotificationPublisher:27` ← `AuctionSettlementService:78`. **트리거도 실재한다**(`89`) — `AuctionRoomStartService:86`·`AuctionExtensionService:78`가 낸 시작·연장 이벤트를 `AuctionSettlementDeadlineEventListener:27`·`:33`이 커밋 후 받아 마감 시각을 예약하고, `AuctionSettlementDeadlineScheduler:120`이 그 시각에 `settle()`을 부른다(재기동 복구 `AuctionSettlementDeadlineRecovery:31`) / `handlers.ts:85` |
+| ✅ | ✅ | `AUCTION_EXTENDED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-extended.md) | `StompAuctionExtendedEventPublisher:57`이 발행하고(`115`), 트리거 `AuctionExtensionService`도 `AuctionExtensionController`로 도달 가능해졌다 — 위 BID-03과 한 몸이다 / `handlers.ts:68` |
+| ✅ | ✅ | `AUCTION_NO_SALE` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-no-sale.md) | 발행 코드 실재 — 같은 퍼블리셔 `:55` ← `AuctionSettlementService:145`. 트리거는 위 `AUCTION_ENDED`와 같은 마감 스케줄러다 / `handlers.ts:95` |
 | 🚫 | — | `AUCTION_PAUSED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-paused.md) | 폐기 (2026-08-01) — 공개 일시정지 상태를 사용하지 않는다 |
 | 🚫 | — | `AUCTION_RESUMED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-resumed.md) | 폐기 (2026-08-01) — 재개 이벤트 없이 기존 `endAt`을 유지한다 |
-| ✅ | ✅ | `AUCTION_SETTLED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-settled.md) | 발행 코드 실재 — 같은 퍼블리셔 `:38` ← `AuctionSettlementService:141`. 트리거는 위 `AUCTION_ENDED`와 같은 마감 스케줄러다 / `handlers.ts:119` |
+| ✅ | ✅ | `AUCTION_SETTLED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-settled.md) | 발행 코드 실재 — 같은 퍼블리셔 `:38` ← `AuctionSettlementService:141`. 트리거는 위 `AUCTION_ENDED`와 같은 마감 스케줄러다 / `handlers.ts:90` |
 | ✅ | ✅ | `AUCTION_STARTED` | `WS` | [/topic/auctions/{auctionId}](./auction/events/auction-started.md) | `StompAuctionStartedEventPublisher:52` / `handlers.ts:111` |
-| ✅ | ✅ | `TIME_SYNC` | `WS` | [/topic/auctions/{auctionId}](./auction/events/time-sync.md) | 위 `BID-05`와 같은 행이다 — 구독 직후(`AuctionTimeSyncSubscriptionListener`)·30초 주기(`AuctionTimeSyncScheduler`)·연장 직후 셋 다 발행한다. 재연결도 재구독이라 구독 직후 경로를 탄다 / `handlers.ts` |
+| ✅ | ✅ | `TIME_SYNC` | `WS` | [/topic/auctions/{auctionId}](./auction/events/time-sync.md) | 위 `BID-05`와 같은 행이다 — 구독 직후(`AuctionTimeSyncSubscriptionListener`)·30초 주기(`AuctionTimeSyncScheduler`)·연장 직후·시작 직후(`StompAuctionStartedEventPublisher:68`) 넷 다 발행한다. 재연결도 재구독이라 구독 직후 경로를 탄다 / `handlers.ts:55` |
 
 ### `bid` — 8건
 
@@ -144,7 +144,7 @@
 
 [도메인 명세 목록](./chat/README.md)
 
-> **CHAT-01 전송 핸들러가 들어왔다** (2026-08-02 확인, `539`). `StompChatSendController:39`의
+> **CHAT-01 전송 핸들러가 들어왔다** (2026-08-02 확인, `539`). `StompChatSendController:37`의
 > `@MessageMapping("/auctions/{auctionId}/chat")` → `ChatSendService`(`ChatSendConfiguration`이
 > `@Bean` 등록 — `@Service`는 없다) → `ChatMessageCreatedEvent` → `StompChatMessageEventPublisher`
 > `AFTER_COMMIT` 송출까지 이어진다. 그 뒤에 매달려 있던 룰 필터·슬로우 모드도 이제 실행 경로가 있다.
@@ -156,15 +156,15 @@
 | --- | --- | --- | --- | --- | --- |
 | ❌ | — | `AI-05` | `INTERNAL` | [내부 처리 (LLM 문맥 판정)](./chat/ai-05-internal-internal-d3b776eb.md) | `chat`에 LLM 호출·큐·백오프·DLQ 코드 없음 (`250`) (`product/infrastructure/gms`는 상품 검열이라 별건) |
 | ❌ | ✅ | `AI-05` | `WS` | [/user/queue/moderation](./chat/ai-05-ws-user-queue-moderation-5bb776eb.md) | `MODERATION_WARNING`·`CHAT_MUTED` 발행 없음 — ⚠️ `245`가 완료인데 `dev`에 코드가 없다 / `liveSocket.ts:200` 구독 + `handlers.ts:265` |
-| ✅ | ✅ | `CHAT-01` | `WS` | [/app/auctions/{auctionId}/chat](./chat/chat-01-ws-app-auctions-by-auctionid-chat-1eb776eb.md) | `StompChatSendController:39` `@MessageMapping` → `ChatSendService`(`ChatSendConfiguration:21`이 `@Bean` 등록) (`539`) / `liveSocket.ts:314`이 SEND |
+| ✅ | ✅ | `CHAT-01` | `WS` | [/app/auctions/{auctionId}/chat](./chat/chat-01-ws-app-auctions-by-auctionid-chat-1eb776eb.md) | `StompChatSendController:37` `@MessageMapping` → `ChatSendService`(`ChatSendConfiguration:21`이 `@Bean` 등록) (`539`) / `liveSocket.ts:351`이 SEND |
 | ✅ | ✅ | `CHAT-01` | `WS` | [/topic/auctions/{auctionId}/chat](./chat/chat-01-ws-topic-auctions-by-auctionid-chat-533776eb.md) | `StompChatMessageEventPublisher`가 `ChatMessageCreatedEvent`를 `AFTER_COMMIT`으로 받아 `CHAT_MESSAGE`를 송출한다 — 위 SEND 진입점이 생겨 트리거까지 이어진다 / `handlers.ts:182` |
 | ✅ | ✅ | `CHAT-02` | `DELETE` | [/api/v1/auctions/{auctionId}/chat/pin](./chat/chat-02-delete-auctions-by-auctionid-chat-pin-b6b776eb.md) | `PinnedNoticeController`의 `@DeleteMapping` / `shared/api/chat.ts:39` `unpinNotice` ← `ChatPanel.vue:468` (`559`) |
 | ✅ | ✅ | `CHAT-02` | `POST` | [/api/v1/auctions/{auctionId}/chat/pin](./chat/chat-02-post-auctions-by-auctionid-chat-pin-516776eb.md) | `PinnedNoticeController`의 `@PostMapping` — `messageId`는 26자 정규 ULID만 통과한다(`ChatMessageId`, `613`) / `shared/api/chat.ts:34` `pinNotice` ← `ChatPanel.vue:456` (`559`) |
-| ✅ | — | `CHAT-03` | `INTERNAL` | [내부 처리 (룰 기반 필터)](./chat/chat-03-internal-internal-127776eb.md) | `RuleBasedChatContentFilter`의 유일 소비자 `ChatSendService`에 SEND 진입점이 생겨 실행 경로가 열렸다(위 CHAT-01). 결과값 `maskedFields`는 `ChatPanel.vue:241`이 표시만 한다 |
-| ✅ | — | `CHAT-04` | `INTERNAL` | [내부 처리 (슬로우 모드)](./chat/chat-04-internal-internal-b00776eb.md) | `RedisChatSlowModeChecker` ← `ChatSendService`(`ChatSendPolicy:70`이 결과 판정). CHAT-01과 같은 이유로 도달 가능해졌다 |
+| ✅ | — | `CHAT-03` | `INTERNAL` | [내부 처리 (룰 기반 필터)](./chat/chat-03-internal-internal-127776eb.md) | `RuleBasedChatContentFilter`의 유일 소비자 `ChatSendService`에 SEND 진입점이 생겨 실행 경로가 열렸다(위 CHAT-01). 결과값 `maskedFields`는 `ChatPanel.vue:259`(`isMasked`)가 표시 판정에만 쓴다 |
+| ✅ | — | `CHAT-04` | `INTERNAL` | [내부 처리 (슬로우 모드)](./chat/chat-04-internal-internal-b00776eb.md) | `RedisChatSlowModeChecker` ← `ChatSendService`(`ChatSendPolicy:71`이 결과 판정). CHAT-01과 같은 이유로 도달 가능해졌다 |
 | ❌ | 🟡 | `CHAT-06` | `DELETE` | [/api/v1/auctions/{auctionId}/questions/{questionId}](./chat/chat-06-delete-auctions-by-auctionid-questions-by-questionid-12a776eb.md) | `questions` REST 컨트롤러 자체가 없다 / `questions.ts:84` + `ConsoleView.vue:274`, 목 분기 `questions.ts:85` |
 | ❌ | 🟡 | `CHAT-06` | `GET` | [/api/v1/auctions/{auctionId}/questions](./chat/chat-06-get-auctions-by-auctionid-questions-e0c776eb.md) | 위와 동일 / `useQuestionQueue.ts:100,145`, 목 분기 `questions.ts:70` |
-| 🟡 | ✅ | `CHAT-06` | `WS` | [/app/auctions/{auctionId}/chat](./chat/chat-06-ws-app-auctions-by-auctionid-chat-781776eb.md) | CHAT-01과 같은 목적지라 `@MessageMapping`은 생겼고 `isQuestion`도 `chat_message.type='QUESTION'`까지 저장된다. **다만 질문 큐 쪽 발행(`QUESTION_ADDED`)이 0건이라 계약이 끝까지 닫히지 않는다** / `liveSocket.ts:314` |
+| 🟡 | ✅ | `CHAT-06` | `WS` | [/app/auctions/{auctionId}/chat](./chat/chat-06-ws-app-auctions-by-auctionid-chat-781776eb.md) | CHAT-01과 같은 목적지라 `@MessageMapping`은 생겼고 `isQuestion`도 `chat_message.type='QUESTION'`까지 저장된다. **다만 질문 큐 쪽 발행(`QUESTION_ADDED`)이 0건이라 계약이 끝까지 닫히지 않는다** / `liveSocket.ts:351` |
 | 🟡 | ✅ | `CHAT-06` | `WS` | [/topic/auctions/{auctionId}/questions](./chat/chat-06-ws-topic-auctions-by-auctionid-questions-5ec776eb.md) | 구독 권한 검증만 구현(`StompSubscriptionDestinationResolver:17` 호스트 전용). `QUESTION_ADDED/REMOVED` 발행 없음 / `liveSocket.ts:196` |
 
 ### `common` — 6건
@@ -234,7 +234,7 @@
 | ✅ | ✅ | `PRED-01` | `POST` | [/api/v1/auctions/{auctionId}/predictions](./prediction/pred-01-post-auctions-by-auctionid-predictions-a9e776eb.md) | `PredictionController` / `stores/prediction.ts:88` ← `PredictionDock.vue:104` |
 | ✅ | 🟡 | `PRED-02` | `GET` | [/api/v1/auctions/{auctionId}/prediction-results](./prediction/pred-02-get-auctions-by-auctionid-prediction-results-60d776eb.md) | `PredictionResultController` / `resultSource.ts:28` 목 — DEAL-06/08과 같은 의도된 데모 경로다 |
 | ✅ | — | `PRED-03` | `INTERNAL` | [내부 처리 (고정 배당 정산)](./prediction/pred-03-internal-internal-49b776eb.md) | `PredictionSettlementService` + `PredictionSettlementPolicy` |
-| ✅ | ✅ | `PRED-04` | `GET` | [/api/v1/members/me/prediction-achievements](./prediction/pred-04-get-members-me-prediction-achievements-a61776eb.md) | `PredictionAchievementController` (`103` 완료) / `LeaderboardPanel.vue:81` `getMyPredictionAchievements` — MR **!300**이 `dev`에 머지되면서 연동이 닫혔다 (`561`) |
+| ✅ | ✅ | `PRED-04` | `GET` | [/api/v1/members/me/prediction-achievements](./prediction/pred-04-get-members-me-prediction-achievements-a61776eb.md) | `PredictionAchievementController` (`103` 완료) / `LeaderboardPanel.vue:81` `getMyPredictionAchievements` — MR **!300**(`561`)이 `dev`에 머지되면서 연동이 닫혔다 |
 | ✅ | ✅ | `PRED-05` | `GET` | [/api/v1/predictions/leaderboards/daily](./prediction/pred-05-get-predictions-leaderboards-daily-0fc776eb.md) | `PredictionLeaderboardController`의 `@GetMapping("/daily")` → `PredictionLeaderboardQueryService`·JPA 어댑터·Redis Top10 캐시 (`104`) / `predictions.ts:166` `getDailyLeaderboard` ← `LeaderboardPanel.vue:36`·`HomeTicker.vue:51`, 목 분기 없음 (`547`) |
 
 ### `product` — 3건
@@ -294,7 +294,7 @@
 
 **① 서버에 붙었는데 화면이 안 쓴다 — 2행** (구현 ✅ · 연동 ❌).
 `DEAL-01` · `LIVE-06`. **프론트 작업만 남았다.**
-`PRED-04`(!300)와 `AI-04`(!297)는 그 사이 `dev`에 머지돼 이 묶음에서 빠졌다.
+`PRED-04`(!300, `561`)와 `AI-04`(!297)는 그 사이 `dev`에 머지돼 이 묶음에서 빠졌다.
 
 ⚠️ **`LIVE_ENDED`는 여기 없다.** 예전에는 이 묶음이었지만 프론트 작업만으로 못 끝낸다 —
 구독 인가가 `/topic/rooms/**`를 모르는 destination으로 떨궈서 FE가 구독해도 프레임이 폐기된다.
@@ -327,6 +327,8 @@
 재기동 복구는 `AuctionSettlementDeadlineRecovery:31`). **경매가 스스로 끝난다.**
 그래서 `BID-07`과 WS 3행이 이번에 같이 열렸다(`89`).
 `BID-10` 집계 진행 이벤트(`SETTLEMENT_PROGRESS`)는 아직 발행부가 없어 ④에 남는다 (`86` · 연동 `145`).
+`auction_result` INSERT도 `JpaAuctionSettlementAdapter:128`·`JpaAuctionForceEndAdapter:54`
+두 곳에 실재하고 `JpaAuctionResultQueryAdapter:21` 주석도 같은 사실을 적고 있다.
 
 ## 공통 WebSocket 형식
 

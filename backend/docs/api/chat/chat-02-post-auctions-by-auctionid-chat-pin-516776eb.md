@@ -71,14 +71,21 @@ POST /api/v1/auctions/{auctionId}/chat/pin
 
 - **`messageId`는 26자 정규 ULID만 통과한다.** `PinnedNoticeController.parseMessageId`가
   `ChatMessageId`로 감싸고, 그 record가 `[0-7][0-9A-HJKMNP-TV-Z]{25}`(총 26자, Crockford Base32)로
-  검증한다. 어긋나면 400 `INVALID_MESSAGE_ID`다 — **숫자 문자열도 여기서 막힌다.** 이전 구현은
-  `Long.parseLong`이라 반대로 ULID가 막혔다(`613`에서 뒤집었다).
+  검증한다. 어긋나면 400 `INVALID_MESSAGE_ID`다 — **현실의 숫자 id는 여기서 막힌다.** 패턴 자체는
+  숫자를 배제하지 않아 `0`~`7`로 시작하는 26자리 숫자열은 통과하지만, 이전 구현이 쓰던 `Long` id는
+  전부 26자 미만이라 길이에서 걸린다. 그 이전 구현은 `Long.parseLong`이라 반대로 ULID가
+  막혔다(`613`에서 뒤집었다).
 - ⚠️ **위 「입력」·「결과」 블록의 `01J8W3P2N9KQ4T`는 14자라 그대로 보내면 400이다.** 명세를 쓸 때
   줄인 생략 표기이지 계약값이 아니다 — 실제 값은 서버가 발급한 26자 ULID
   (`01ARZ3NDEKTSV4RRFFQ69G5FAV` 꼴)다.
-- 고정 공지 조회 정렬은 `ORDER BY created_at DESC, message_id DESC`다. `613`에서 tie-breaker
-  **컬럼명**이 존재하지 않던 `chat_message_id`에서 실제 컬럼 `message_id`로 바뀌었다. ULID는
-  사전순이 생성 순서와 일치하므로 tie-breaker로서의 의미는 그대로다.
+- 고정 공지 조회 정렬은 `ORDER BY created_at DESC, message_id DESC`다. `613`이 바꾼 것은
+  tie-breaker를 **내부 숫자 PK에서 외부 식별자로 옮긴 것**이다 — `chat_message_id`는 V1부터
+  실재하는 BIGINT PK(`V1__init.sql:374`)이고, `message_id`는 V19가 새로 추가한 ULID 외부 키
+  (`VARCHAR(26)`, `V19__add_chat_message_external_ids.sql`)다. ULID는 사전순이 생성 순서와
+  일치하므로 tie-breaker로서의 의미는 그대로다.
+- 대신 새 정렬은 V1이 만든 인덱스 `(auction_room_id, created_at DESC, chat_message_id DESC)`
+  (`V1__init.sql:410`)의 정렬을 더 이상 타지 못한다 — tie-breaker 컬럼이 다르다. 다만 고정 공지
+  조회는 `LIMIT 1`이고 `is_pinned` 행이 방당 최대 한 건이라 실비용은 무시할 수 있다.
 - 「경매별 advisory lock」은 `pg_advisory_xact_lock(hashtextextended('bidlive:chat:{auctionId}:pinned-notice', 0))`으로
   구현돼 있다. 멱등 경로(같은 메시지 재등록)는 lock 획득 후 `findPinned` 비교로 판정하고
   `NOTICE_PINNED`를 다시 쏘지 않는다.
