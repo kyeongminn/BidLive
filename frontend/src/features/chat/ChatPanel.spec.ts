@@ -49,6 +49,12 @@ vi.mock('@/shared/api/chat', () => ({
   unpinNotice: unpinNoticeMock,
 }))
 
+// 빈 채팅창 마운트는 이력 첫 페이지를 시드한다(S15P11A704-679) — 여기선 배선 밖이라 무해한 빈 응답으로 막는다
+// (안 막으면 스펙마다 실 http 호출이 나간다). 시드 조건 자체는 stores/live.spec.ts가 잠근다.
+vi.mock('@/features/chat/history', () => ({
+  fetchChatHistory: vi.fn().mockResolvedValue({ messages: [], hasMore: true }),
+}))
+
 function member(): MemberProfile {
   return { id: 25, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null }
 }

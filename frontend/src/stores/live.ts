@@ -9,6 +9,7 @@ import type {
 import type { LiveSocketOptions } from '@/features/live/socket/liveSocket'
 import { useAuthStore } from '@/stores/auth'
 import { useRoomStore } from '@/stores/room'
+import { toApiError } from '@/shared/api/errors'
 import { newRequestId } from '@/shared/api/idempotency'
 import { isMockApi } from '@/shared/api/mock'
 
@@ -635,19 +636,20 @@ export const useLiveStore = defineStore('live', {
      * 중복 요청(loadingOlder)·끝(!hasMore)이면 무동작. 커서는 오래된 **확정** 메시지의 서버 id(ULID 문자열).
      * 확정 판별은 `!id.startsWith('opt-')` — 서버 id(ULID)를 받은 행(라이브·older)만 커서 후보다. 낙관 임시키(`opt-N`)는 건너뛴다(S15P11A704-416).
      * (pending 대신 id로 보는 이유: 목 모드는 낙관 행이 pending:false라 pending 기준이면 임시키가 커서로 새어든다.)
-     * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어). 실패는 조용히 두고 재스크롤 시 재시도한다(hasMore 유지).
-     * ⚠️ 실 엔드포인트는 가정 계약(S15P11A704-401 BE 확정 대기) — history.ts fetchChatHistory가 목/가정실 분기를 흡수한다.
+     * 커서 후보가 없으면(빈 채팅창·낙관 행뿐) **커서 없이** 부른다 — 서버가 첫 페이지(최신 30개)를 준다(S15P11A704-679).
+     * dedup: 이미 있는 id는 제외한다(재접속·경계 겹침 방어).
+     * 실패 처리는 상태로 갈린다: 5xx·네트워크는 조용히 두고 재스크롤 시 재시도(hasMore 유지),
+     * 4xx(INVALID_CURSOR·ROOM_ACCESS_DENIED·404·401 등)는 다시 물어도 같은 답이라 hasMore를 내려 영구 재요청을 끊는다.
      */
     async loadOlderChat(): Promise<void> {
       if (this.chatLoadingOlder || !this.chatHasMore) return
       // 보관 중인 older가 상한이면 더 안 불러온다 — 무한 누적 방어(S15P11A704-406). 화면 안내와 같은 getter를 읽는다.
       if (this.atOlderChatCap) return
       const oldest = this.chat.find((m) => !m.id.startsWith('opt-'))
-      if (!oldest) return // 확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없다
       this.chatLoadingOlder = true
       try {
         const { fetchChatHistory } = await import('@/features/chat/history')
-        const page = await fetchChatHistory(this.roomId ?? 0, oldest.id)
+        const page = await fetchChatHistory(this.roomId ?? 0, oldest?.id)
         const existing = new Set(this.chat.map((m) => m.id))
         // older 표시 — capChat이 상한 트림에서 보호한다(라이브 한 건에 방금 불러온 과거가 잘려나가지 않게, 리뷰 1).
         const fresh = page.messages
@@ -655,8 +657,10 @@ export const useLiveStore = defineStore('live', {
           .map((m) => ({ ...m, older: true }))
         this.chat = [...fresh, ...this.chat]
         this.chatHasMore = page.hasMore
-      } catch {
-        // 조용히 — 재스크롤 시 재시도(hasMore 유지)
+      } catch (error) {
+        // 코드가 아니라 상태로 가른다 — 4xx는 요청이 틀렸다는 뜻이라 같은 요청을 반복할 이유가 없다.
+        const { status } = toApiError(error)
+        if (status !== null && status >= 400 && status < 500) this.chatHasMore = false
       } finally {
         this.chatLoadingOlder = false
       }

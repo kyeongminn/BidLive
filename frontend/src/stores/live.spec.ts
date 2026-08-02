@@ -9,6 +9,7 @@ import {
   type ChatMessage,
 } from './live'
 import { useRoomStore } from './room'
+import { ApiError } from '@/shared/api/errors'
 
 // 과거 조회(S15P11A704-379) — loadOlderChat이 동적 import하는 fetch를 대역으로 통제한다.
 const { fetchMock } = vi.hoisted(() => ({ fetchMock: vi.fn() }))
@@ -268,14 +269,16 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('확정 메시지가 없으면(낙관 행뿐) 조회 기준이 없어 무동작', async () => {
+  it('확정 메시지가 없으면(빈 채팅창·낙관 행뿐) 커서 없이 첫 페이지를 시드한다 (S15P11A704-679)', async () => {
     const store = useLiveStore()
     store.joinRoom(1)
     store.chat = [pendingRow('x')] // 임시키 opt-N(pending) — 확정 커서 후보 아님
+    fetchMock.mockResolvedValue({ messages: [serverRow(98), serverRow(99)], hasMore: true })
 
     await store.loadOlderChat()
 
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledWith(1, undefined) // before 생략 → 서버가 최신 한 페이지를 준다
+    expect(store.chat.map((m) => m.id)).toEqual(['98', '99', 'opt-t']) // 낙관 행(chatRow 기본 id) 앞에 시드
   })
 
   it('조회 실패는 조용히 삼키고 로딩 플래그를 되돌린다(재시도 가능)', async () => {
@@ -288,6 +291,22 @@ describe('useLiveStore.loadOlderChat (S15P11A704-379)', () => {
 
     expect(store.chatLoadingOlder).toBe(false)
     expect(store.chatHasMore).toBe(true) // 유지 → 재스크롤 시 재시도
+  })
+
+  it('4xx(INVALID_CURSOR 등)면 hasMore를 내려 재요청을 끊는다 (S15P11A704-679)', async () => {
+    const store = useLiveStore()
+    store.joinRoom(1)
+    store.chat = [serverRow(100)]
+    fetchMock.mockRejectedValue(
+      new ApiError('커서가 올바르지 않아요', { status: 400, code: 'INVALID_CURSOR' }),
+    )
+
+    await store.loadOlderChat()
+
+    expect(store.chatHasMore).toBe(false)
+
+    await store.loadOlderChat() // 다시 스크롤해도 같은 답이라 안 부른다
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('older 보관 상한(CHAT_OLDER_MAX)에 도달하면 더 안 불러온다(406 — 무한 누적 방어)', async () => {

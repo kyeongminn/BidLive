@@ -3,7 +3,7 @@
 //
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, CHAT_MAX_LENGTH, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
@@ -408,6 +408,13 @@ function onScroll() {
     void live.loadOlderChat()
   }
 }
+
+// 방 입장 직후 채팅창이 비어 있으면 첫 페이지를 시드한다 (S15P11A704-679). 빈 목록은 넘칠 게 없어 스크롤
+// 이벤트가 아예 안 나므로 onScroll이 못 도는 유일한 구간이다 — 여기만 채워 주면 이후는 기존 상단 스크롤이 잇는다.
+// 중복·끝·상한·실패 판정은 전부 store가 한다(loadOlderChat 가드).
+onMounted(() => {
+  if (messages.value.length === 0) void live.loadOlderChat()
+})
 
 // "새 메시지" pill 클릭 — 최신으로 이동하고 미읽음 해제.
 function jumpToLatest() {
