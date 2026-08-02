@@ -169,3 +169,54 @@ export async function getDailyLeaderboard(
   const { data } = await http.get<DailyLeaderboardResponse>(LEADERBOARD_PATH, { params: query })
   return data
 }
+
+// ── PRED-04 예측 업적(등급·뱃지) ──
+//
+// 명세 「내 예측 성과 조회」: 인증 필수, 쿼리·페이지네이션 없음.
+// 집계 대상은 **정산이 끝난** 예측뿐이라 진행 중 베팅은 어디에도 안 잡힌다.
+
+export const PREDICTION_ACHIEVEMENTS_PATH = '/members/me/prediction-achievements'
+
+export interface PredictionGrade {
+  /**
+   * `ORACLE_1`~`ORACLE_5`. **화면은 이 값을 쓰지 않는다** — 표시는 항상 `name`이다.
+   * 코드→라벨 맵을 프론트에 두면 등급 이름이 서버와 두 벌이 되고, 서버가 문구를 고쳐도 화면은 옛말을 한다.
+   */
+  code: string
+  /** 서버가 내려주는 표시명(「시세 예언자 I」 등) */
+  name: string
+  /** 등급 산정 점수. 이력이 없으면 `ORACLE_1` / 0이다 */
+  score: number
+}
+
+export interface PredictionBadge {
+  badgeCode: string
+  /** 표시명도 서버 값이다 — 등급과 같은 이유로 프론트에 맵을 두지 않는다 */
+  name: string
+  earnedAt: IsoDateTime
+}
+
+export interface PredictionAchievementsResponse {
+  memberId: Id
+  /** 정산된 예측 건수 */
+  predictionCount: number
+  hitCount: number
+  /** 적중률(%) — 이미 100을 곱한 값이다. 소수 첫째 자리, 정산 이력이 없으면 0.0 */
+  hitRate: number
+  totalStakedPoints: number
+  totalRewardPoints: number
+  grade: PredictionGrade
+  /** 아직 못 받았으면 빈 배열이다 (null이 아니다) */
+  badges: PredictionBadge[]
+}
+
+/**
+ * PRED-04 내 예측 업적 — 등급·뱃지·누적 통계 모두 서버가 끝낸 값이다.
+ *
+ * 오류는 401 `UNAUTHORIZED`, 404 `MEMBER_NOT_FOUND` 둘뿐이라 별도 문장 맵이 필요 없다
+ * (`shared/api/errors.ts`가 이미 둘 다 갖고 있다).
+ */
+export async function getMyPredictionAchievements(): Promise<PredictionAchievementsResponse> {
+  const { data } = await http.get<PredictionAchievementsResponse>(PREDICTION_ACHIEVEMENTS_PATH)
+  return data
+}
