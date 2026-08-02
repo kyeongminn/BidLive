@@ -20,10 +20,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
-/** 경매별 최신 마감 시각에 비크리 정산을 한 번 실행하도록 예약한다. */
+/** 경매별 최신 마감 시각에 비크리 정산을 실행하고 실패하면 지연 재시도한다. */
 @Component
 public class AuctionSettlementDeadlineScheduler {
 
+	private static final long[] RETRY_DELAYS_MILLIS = {
+		5_000L,
+		10_000L,
+		20_000L,
+		40_000L,
+		60_000L
+	};
 	private static final Logger log = LoggerFactory.getLogger(
 		AuctionSettlementDeadlineScheduler.class
 	);
@@ -62,10 +69,22 @@ public class AuctionSettlementDeadlineScheduler {
 		}
 		Objects.requireNonNull(endAt, "endAt");
 
-		ScheduledDeadline replacement = new ScheduledDeadline(endAt);
+		return schedule(
+			auctionId,
+			new ScheduledDeadline(endAt, 0),
+			delayUntil(endAt)
+		);
+	}
+
+	private boolean schedule(
+		long auctionId,
+		ScheduledDeadline replacement,
+		long delayMillis
+	) {
 		AtomicBoolean accepted = new AtomicBoolean(false);
 		deadlines.compute(auctionId, (id, current) -> {
-			if (current != null && !endAt.isAfter(current.endAt())) {
+			if (current != null
+				&& !replacement.endAt().isAfter(current.endAt())) {
 				return current;
 			}
 			if (current != null) {
@@ -79,10 +98,6 @@ public class AuctionSettlementDeadlineScheduler {
 		}
 
 		try {
-			long delayMillis = Math.max(
-				0L,
-				Duration.between(clock.instant(), endAt).toMillis()
-			);
 			ScheduledFuture<?> future = executor.schedule(
 				() -> execute(auctionId, replacement),
 				delayMillis,
@@ -104,28 +119,67 @@ public class AuctionSettlementDeadlineScheduler {
 		try {
 			settlementService.settle(auctionId);
 		} catch (RuntimeException exception) {
-			log.error(
-				"Scheduled auction settlement failed: auctionId={}, failureType={}",
+			log.warn(
+				"Scheduled auction settlement failed; retrying: auctionId={}, retryAttempt={}, failureType={}",
 				auctionId,
+				deadline.retryAttempt() + 1,
 				exception.getClass().getSimpleName(),
 				exception
 			);
-			throw exception;
+			try {
+				schedule(
+					auctionId,
+					new ScheduledDeadline(
+						deadline.endAt(),
+						deadline.retryAttempt() + 1
+					),
+					retryDelayMillis(deadline.retryAttempt())
+				);
+			} catch (RuntimeException retryFailure) {
+				retryFailure.addSuppressed(exception);
+				log.error(
+					"Failed to register auction settlement retry: auctionId={}, failureType={}",
+					auctionId,
+					retryFailure.getClass().getSimpleName(),
+					retryFailure
+				);
+				throw retryFailure;
+			}
 		}
+	}
+
+	private long delayUntil(Instant endAt) {
+		return Math.max(
+			0L,
+			Duration.between(clock.instant(), endAt).toMillis()
+		);
+	}
+
+	private static long retryDelayMillis(int retryAttempt) {
+		return RETRY_DELAYS_MILLIS[Math.min(
+			retryAttempt,
+			RETRY_DELAYS_MILLIS.length - 1
+		)];
 	}
 
 	private static final class ScheduledDeadline {
 
 		private final Instant endAt;
+		private final int retryAttempt;
 		private ScheduledFuture<?> future;
 		private boolean cancelled;
 
-		private ScheduledDeadline(Instant endAt) {
+		private ScheduledDeadline(Instant endAt, int retryAttempt) {
 			this.endAt = endAt;
+			this.retryAttempt = retryAttempt;
 		}
 
 		private Instant endAt() {
 			return endAt;
+		}
+
+		private int retryAttempt() {
+			return retryAttempt;
 		}
 
 		private synchronized void attach(ScheduledFuture<?> scheduledFuture) {

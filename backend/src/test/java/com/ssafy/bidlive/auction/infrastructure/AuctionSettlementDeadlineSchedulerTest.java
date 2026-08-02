@@ -29,7 +29,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-/** 마감 예약의 정확한 실행 시각과 연장 시 작업 교체·경쟁 처리를 검증한다. */
+/** 마감 예약의 실행 시각과 연장 교체·정산 실패 재시도를 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class AuctionSettlementDeadlineSchedulerTest {
 
@@ -147,6 +147,75 @@ class AuctionSettlementDeadlineSchedulerTest {
 		assertThat(scheduler.schedule(AUCTION_ID, pastEndAt)).isTrue();
 
 		verify(settlementService, times(2)).settle(AUCTION_ID);
+	}
+
+	@Test
+	void retriesSettlementFiveSecondsAfterAnExecutionFailure() {
+		doReturn(firstFuture).when(executor)
+			.schedule(any(Runnable.class), eq(10_000L), eq(MILLISECONDS));
+		doReturn(secondFuture).when(executor)
+			.schedule(any(Runnable.class), eq(5_000L), eq(MILLISECONDS));
+		when(settlementService.settle(AUCTION_ID))
+			.thenThrow(new IllegalStateException("database unavailable"))
+			.thenReturn(null);
+
+		assertThat(scheduler.schedule(AUCTION_ID, END_AT)).isTrue();
+		ArgumentCaptor<Runnable> initialTask = ArgumentCaptor.forClass(
+			Runnable.class
+		);
+		verify(executor).schedule(
+			initialTask.capture(),
+			eq(10_000L),
+			eq(MILLISECONDS)
+		);
+
+		initialTask.getValue().run();
+		ArgumentCaptor<Runnable> retryTask = ArgumentCaptor.forClass(
+			Runnable.class
+		);
+		verify(executor).schedule(
+			retryTask.capture(),
+			eq(5_000L),
+			eq(MILLISECONDS)
+		);
+		retryTask.getValue().run();
+
+		verify(settlementService, times(2)).settle(AUCTION_ID);
+	}
+
+	@Test
+	void keepsALaterExtensionInsteadOfRegisteringAnOlderRetry() {
+		Instant extendedEndAt = END_AT.plusSeconds(30);
+		doReturn(firstFuture).when(executor)
+			.schedule(any(Runnable.class), eq(10_000L), eq(MILLISECONDS));
+		doReturn(secondFuture).when(executor)
+			.schedule(any(Runnable.class), eq(40_000L), eq(MILLISECONDS));
+		when(settlementService.settle(AUCTION_ID)).thenAnswer(invocation -> {
+			scheduler.schedule(AUCTION_ID, extendedEndAt);
+			throw new IllegalStateException("database unavailable");
+		});
+
+		assertThat(scheduler.schedule(AUCTION_ID, END_AT)).isTrue();
+		ArgumentCaptor<Runnable> initialTask = ArgumentCaptor.forClass(
+			Runnable.class
+		);
+		verify(executor).schedule(
+			initialTask.capture(),
+			eq(10_000L),
+			eq(MILLISECONDS)
+		);
+		initialTask.getValue().run();
+
+		verify(executor).schedule(
+			any(Runnable.class),
+			eq(40_000L),
+			eq(MILLISECONDS)
+		);
+		verify(executor, never()).schedule(
+			any(Runnable.class),
+			eq(5_000L),
+			eq(MILLISECONDS)
+		);
 	}
 
 	@Test
