@@ -3,7 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useLiveStore } from '@/stores/live'
 import { usePredictionStore } from '@/stores/prediction'
-import { dispatchAuctionTopic } from './socket/handlers'
+import { applySnapshot, dispatchAuctionTopic } from './socket/handlers'
+import type { RealtimeState } from './socket/realtimeState'
 import LiveView from './LiveView.vue'
 
 // 라이브를 떠날 때 예측 스토어가 실제로 비워지는지 (S15P11A704-546 리뷰).
@@ -166,6 +167,26 @@ describe('LiveView 마감 캐치업 (S15P11A704-674)', () => {
     },
   }
 
+  // 재접속 스냅샷(WS-03)을 실제 복원 함수로 태운다 — 상태를 직접 대입하면 "복원이 auctionStatus를
+  // 정말 세우는가"까지는 못 잠근다. 스냅샷엔 낙찰/유찰 payload가 없어 이 경로에 endEvent는 안 생긴다.
+  const endedSnapshot: RealtimeState = {
+    stateVersion: 12,
+    auctionStatus: 'ENDED',
+    endAt: '2026-01-01T00:10:00.000Z',
+    remainingSeconds: 0,
+    extendCount: 0,
+    bidCount: 3,
+    bidParticipantCount: 2,
+    viewerCount: 10,
+    myBidAmount: null,
+    myPredictedPrice: null,
+    myStakeAmount: null,
+    myParticipationType: 'NONE',
+    pinnedNotice: null,
+    amIMuted: false,
+    mutedUntil: null,
+  }
+
   it('이벤트 없이 스냅샷이 ENDED만 복원해도 결과 화면으로 보낸다', async () => {
     const live = useLiveStore()
     vi.spyOn(live, 'connect').mockResolvedValue()
@@ -174,10 +195,10 @@ describe('LiveView 마감 캐치업 (S15P11A704-674)', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    // applySnapshot이 하는 일 — 이 경로엔 endEvent가 없다(스냅샷엔 낙찰/유찰 payload가 안 실린다)
-    live.auctionStatus = 'ENDED'
+    applySnapshot(live, endedSnapshot)
     await flushPromises()
 
+    expect(live.endEvent).toBeNull()
     expect(replaceMock).toHaveBeenCalledWith({ name: 'result', params: { id: '7' } })
     wrapper.unmount()
   })
@@ -200,17 +221,20 @@ describe('LiveView 마감 캐치업 (S15P11A704-674)', () => {
     wrapper.unmount()
   })
 
-  it('진행 중 상태(WAITING·LIVE)에서는 아무 데도 가지 않는다', async () => {
+  // 이전 방의 잔재를 집지 않는지 — 위 endEvent 쪽 잔재 스펙(!303 리뷰 1)과 대칭이다.
+  //
+  // 퇴장 정리의 `live.$reset()`이 `disconnect()` 뒤로 미뤄져 있어, 정산된 방 A에서 곧장 방 B로 들어가면
+  // B의 setup 시점에 `auctionStatus`가 아직 A의 'ENDED'다. 이 watch에 `immediate`를 붙이면 그걸 그대로
+  // 집어 **B에 들어가자마자 A의 결과 화면으로 튕긴다** — 붙이면 실제로 깨지는 자리라 여기서 잠근다.
+  it('마운트 시점에 남아 있던 이전 방 ENDED는 집지 않는다', async () => {
     const live = useLiveStore()
     vi.spyOn(live, 'connect').mockResolvedValue()
     vi.spyOn(live, 'disconnect').mockResolvedValue()
 
-    const wrapper = mountView()
-    await flushPromises()
+    // 이전 방(A)이 정산된 채로 남긴 잔재 — 아직 $reset()이 도착하지 않은 상태
+    live.auctionStatus = 'ENDED'
 
-    live.auctionStatus = 'LIVE'
-    await flushPromises()
-    live.auctionStatus = 'WAITING'
+    const wrapper = mountView()
     await flushPromises()
 
     expect(replaceMock).not.toHaveBeenCalled()

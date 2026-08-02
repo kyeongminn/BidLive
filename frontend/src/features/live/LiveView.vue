@@ -170,13 +170,21 @@ watch(
  * 이 watch가 플러시될 때는 이미 채워져 있다.
  * `immediate`도 붙이지 않는다 — 위 watch와 같은 이유로 이전 방의 상태를 집는다. 이 방의 스냅샷은
  * `onMounted`의 `connect()`(→ `joinRoom()`이 'WAITING'으로 초기화) 이후에 오므로 변화로 관측된다.
+ *
+ * 종료 판정은 **`'ENDED'` 하나뿐**이다. 이 경로로 오는 상태값은 스냅샷이 싣는 것뿐이고, 그 값 집합은
+ * BE `RealtimeAuctionStatus`(=Redis Hash를 읽는 `RealtimeAuctionStateSnapshot.Status`)의
+ * `WAITING`|`LIVE`|`ENDED` 3값이 전부다. 그리고 그 `ENDED`가 관측되는 시점은 안전하다 —
+ * `AuctionSettlementService`가 **DB 정산 트랜잭션을 커밋한 뒤에** Redis completion으로 `ENDED`를
+ * 세우므로, 스냅샷에서 `ENDED`를 본 시점엔 결과 API가 이미 열려 있다.
+ *
+ * 정산 세부 상태(`'SETTLING'` 등)는 **일부러 넣지 않는다.** 소켓으로 오는 값은 위 `endEvent` 가드가
+ * 늘 먼저 막아 여기까지 오지 않고, 반대로 BE가 나중에 enum을 넓혀 `SETTLING`을 내보내기 시작하면
+ * 정산 **중**인 재접속자를 「자동 갱신 없는 결과 화면」으로 쫓아내는 잘못된 전환이 된다.
  */
-// 종료를 뜻하는 상태 문자열. 목록 API는 'ENDED' 3값이지만 스냅샷·소켓엔 정산 세부 상태가 더 온다(stores/live.ts).
-const ENDED_STATUSES = ['ENDED', 'SETTLING', 'SETTLED', 'NO_SALE', 'CANCELED']
 watch(
   () => live.auctionStatus,
   (status) => {
-    if (live.endEvent !== null || !ENDED_STATUSES.includes(status)) return
+    if (live.endEvent !== null || status !== 'ENDED') return
     void router.replace({ name: 'result', params: { id: String(auctionId.value) } })
   },
 )
