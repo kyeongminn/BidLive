@@ -107,8 +107,40 @@ describe('LiveView 마감 공개 배선', () => {
     await flushPromises()
 
     expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(true)
-    // 마감 후 제출 경로 차단 — 키보드 우회까지 막는 `inert`가 실제로 걸렸는지
-    expect(wrapper.find('[inert]').exists()).toBe(true)
+    // 마감 후 제출 차단 — `inert` 유무로 보지 않는다. Vue가 `false`를 `inert="false"`로 렌더해
+    // `[inert]` 셀렉터는 잠기지 않아도 걸린다. 사용자에게 보이는 잠금 안내로 판정한다.
+    expect(wrapper.text()).toContain('경매가 마감돼')
+
+    wrapper.unmount()
+  })
+
+  // 이전 방의 잔재를 집지 않는지 (!303 리뷰 1).
+  //
+  // 퇴장 정리의 `live.$reset()`은 `disconnect()` 뒤로 미뤄져 있어, 방 A가 정산된 직후 방 B를 열면
+  // B의 setup 시점에 `endEvent`가 아직 A의 것이다. watch에 `immediate`를 붙이면 그걸 그대로 집어
+  // **B 화면에 A의 낙찰 오버레이**가 뜨고, `ended`가 true로 남아 B의 입찰·예측까지 잠긴다.
+  it('마운트 시점에 남아 있던 이전 방 종료 이벤트는 집지 않는다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    // 이전 방(A)이 정산된 채로 남긴 잔재 — 아직 $reset()이 도착하지 않은 상태
+    live.endEvent = {
+      type: 'AUCTION_SETTLED',
+      data: {
+        winner: '●●3',
+        highestBidAmount: 82_000,
+        secondHighestBidAmount: 74_000,
+        finalPrice: 74_000,
+        resultType: 'SECOND_PRICE',
+      },
+    }
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'RevealOverlay' }).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('경매가 마감돼') // 새 방에서 입찰이 잠기면 안 된다
 
     wrapper.unmount()
   })

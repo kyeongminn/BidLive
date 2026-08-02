@@ -134,13 +134,21 @@ watch(auctionEnded, (ended) => {
  * 목 데모 피드(`?reveal=` 딥링크) 하나뿐이라, 실서버에서는 마감돼도 phase가 `hidden`에서 나올 방법이
  * 없었다 — 낙찰 공개가 통째로 안 뜨고 `auctionEnded`도 false로 남아 입찰창이 계속 열려 있었다.
  * 목 데모 피드는 스토어를 거치지 않고 `apply`를 직접 부르므로 이 watch와 겹치지 않는다.
+ *
+ * ⚠️ **`immediate`를 붙이지 않는다** (!303 리뷰 1). 붙이면 setup 시점에 스토어에 남아 있는
+ * **이전 방의** 종료 이벤트를 집는다 — 아래 `onUnmounted`가 `live.$reset()`을 `disconnect()`
+ * 뒤로 미루기 때문에, 방 A가 정산된 직후 방 B로 들어가면 B의 setup에서 `endEvent`가 아직 A의 것이다.
+ * 그러면 B 화면에 A의 낙찰 오버레이가 뜨고, 더 나쁜 건 `ended`가 true로 남아 **B의 입찰·예측이
+ * 잠긴다**는 것이다(`dismiss()`는 `phase`만 되돌리고 `ended`는 그대로 둔다).
+ * 잃는 것도 없다 — 이 방의 종료 이벤트는 `onMounted`의 `connect()` 이후에나 오므로 setup 시점에
+ * 미리 와 있을 수가 없다. `immediate`가 잡을 수 있는 건 사실상 이전 방의 잔재뿐이다.
+ * (같은 파일의 `prediction.$reset()`이 가드 밖에 있는 이유와 같은 사고다 — S15P11A704-546.)
  */
 watch(
   () => live.endEvent,
   (event) => {
     if (event !== null) reveal.apply(event)
   },
-  { immediate: true }, // 재접속·늦은 마운트에서 이벤트가 먼저 와 있을 수 있다
 )
 
 onMounted(() => {
