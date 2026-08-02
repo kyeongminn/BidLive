@@ -7,6 +7,8 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, CHAT_MAX_LENGTH, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
+import { pinNotice, unpinNotice } from '@/shared/api/chat'
+import { toApiError } from '@/shared/api/errors'
 import { useMockDemoFlag } from '@/shared/lib/useMockDemoFlag'
 import { dispatchChatTopic } from '@/features/live/socket/handlers'
 import { appendedRowCount, prependedRowCount, removedRowIndices } from './chatScroll'
@@ -14,7 +16,7 @@ import LockNote from '@/shared/ui/LockNote.vue'
 
 const props = withDefaults(
   defineProps<{
-    /** 방 id (계약상 필수). 현재 live 스토어는 단일 방이라 읽기엔 미사용이나 방 스코프를 명시한다 */
+    /** 방 id (계약상 필수) = auctionId. 고정 공지 API(CHAT-02)의 경로 스코프로 쓴다 */
     roomId: number
     /** CHAT-06 질문 강조 — 켜면 질문 메시지에 슬레이트 틴트 배경을 준다(라이브에서 켬) */
     highlightQuestions?: boolean
@@ -26,6 +28,11 @@ const props = withDefaults(
     hint?: string
     /** disabled일 때 잠금 문구 — 사유가 문맥마다 달라 컨테이너가 지정한다(기본: 종료 후) */
     disabledText?: string
+    /**
+     * CHAT-02 고정 공지 액션 노출 — 판매자만 켠다. 서버도 `NOT_AUCTION_HOST`로 막지만
+     * 안 보이는 게 먼저다. 판정은 컨테이너가 한다(라이브는 `currentRoom.isSeller`).
+     */
+    canPin?: boolean
   }>(),
   {
     highlightQuestions: false,
@@ -33,6 +40,7 @@ const props = withDefaults(
     title: '실시간 채팅',
     hint: undefined,
     disabledText: undefined,
+    canPin: false,
   },
 )
 
@@ -417,6 +425,65 @@ function dismissFailed(m: ChatMessage) {
   live.dismissChatFailed(m.clientMessageId)
 }
 
+/**
+ * CHAT-02 고정 공지 등록·해제 (S15P11A704-559) — 판매자만(`canPin`).
+ *
+ * **성공해도 화면을 직접 갱신하지 않는다.** 서버가 커밋 후 채팅 토픽으로 `NOTICE_PINNED`/`NOTICE_UNPINNED`를
+ * 되쏘고 handlers.handleNotice가 스토어를 갱신한다 — 응답으로도 덮으면 같은 상태를 두 경로가 쓴다.
+ * 그래서 **실패만 화면에 남긴다.** 조용히 무시하면 판매자는 눌렀는데 공지가 안 바뀐 이유를 알 수 없고,
+ * 지금은 BE의 messageId 검증 결함(shared/api/chat.ts 머리말)으로 실서버에서 400이 나는 상태라 더 그렇다.
+ */
+const pinError = ref<string | null>(null)
+
+/**
+ * 호출 중 잠금 (리뷰 반영). 성공해도 화면은 소켓 에코를 기다리므로 누른 직후 **아무 일도 일어나지 않은 것처럼
+ * 보인다** — 그 사이 버튼을 잠가 요청이 나갔다는 것을 알리고, 연타로 같은 요청이 겹치는 것도 막는다.
+ * 요청별로 쪼개지 않는다 — 한 번에 하나만 누를 수 있으면 충분하고, 행마다 상태를 들면 목록이 흐르는 동안
+ * 그 상태를 어느 키에 매달지부터 문제가 된다.
+ */
+const pinBusy = ref(false)
+
+// NOTICE_* 에코가 오면(= pinnedNotice 변화) 실패 스트립을 지운다 — 다시 눌러 성공한 뒤에도 옛 실패 문구가
+// 남아 있으면 화면이 스스로 모순된다. 별도 닫기 버튼은 두지 않는다(성공이 곧 해소다).
+watch(pinned, () => {
+  pinError.value = null
+})
+
+async function pin(m: ChatMessage) {
+  pinError.value = null
+  pinBusy.value = true
+  try {
+    await pinNotice(props.roomId, m.id)
+  } catch (caught) {
+    pinError.value = `공지로 고정하지 못했어요 — ${toApiError(caught).message}`
+  } finally {
+    pinBusy.value = false
+  }
+}
+
+async function unpin() {
+  pinError.value = null
+  pinBusy.value = true
+  try {
+    await unpinNotice(props.roomId)
+  } catch (caught) {
+    pinError.value = `공지를 해제하지 못했어요 — ${toApiError(caught).message}`
+  } finally {
+    pinBusy.value = false
+  }
+}
+
+/**
+ * 고정 버튼의 접근 이름 — 「고정」만으로는 어느 행인지 특정할 수 없어 발신자와 본문을 함께 읽는다.
+ * 본문은 CHAT-01 상한이 250자라 그대로 실으면 라벨이 문단이 된다 — 행을 고르는 데 필요한 만큼만 자른다.
+ * 탈퇴 회원 표기는 행 렌더와 같은 문자열을 쓴다(리뷰) — 화면과 낭독이 다른 이름을 부르면 안 된다.
+ */
+const PIN_LABEL_MAX = 40
+function pinLabel(m: ChatMessage): string {
+  const body = m.text.length > PIN_LABEL_MAX ? `${m.text.slice(0, PIN_LABEL_MAX)}…` : m.text
+  return `${m.nickname ?? '(탈퇴한 사용자)'}의 메시지를 공지로 고정: ${body}`
+}
+
 function send() {
   // 비로그인은 스토어를 부르기 **전에** 막는다(S15P11A704-461) — sendChat이 닉네임 null로 낙관 행을 올려
   // 목에선 유령 메시지가 쌓이고 실 서버는 거절한다(430이 막았던 실제 버그).
@@ -596,8 +663,31 @@ function demoDuplicateMessage() {
         <path d="M3 11l14-6v14L3 13Z" />
         <path d="M17 8.5a3 3 0 0 1 0 7" />
       </svg>
-      <span>{{ pinned.content }}</span>
+      <span class="min-w-0 flex-1">{{ pinned.content }}</span>
+      <!-- CHAT-02 해제 (S15P11A704-559) — 판매자만. 배너 안이라 색은 그 틴트의 전경 토큰을 그대로 쓰고,
+           밑줄로만 링크성을 준다(레드 배경 위에 또 다른 색을 얹지 않는다, 규칙 1). -->
+      <button
+        v-if="canPin"
+        type="button"
+        class="text-terra-tint-text flex-none rounded px-1 text-[11px] font-medium underline underline-offset-2 hover:no-underline disabled:no-underline disabled:opacity-60"
+        aria-label="고정 공지 해제"
+        :disabled="pinBusy"
+        @click="unpin"
+      >
+        {{ pinBusy ? '해제 중…' : '해제' }}
+      </button>
     </div>
+
+    <!-- 고정 공지 조작 실패 (S15P11A704-559) — 조용한 무시 금지. 성공은 소켓 에코가 배너로 보여주므로
+         여기 남는 것은 실패뿐이다. 레드는 라이브·입찰 기능색이라 중립 톤(규칙 1).
+         role="alert"은 삽입 시 낭독이 규격에 포함돼 v-if로 나타나도 통지가 유실되지 않는다(422 주석 참조). -->
+    <p
+      v-if="pinError"
+      class="border-line bg-line/40 text-dim flex-none border-b px-4 py-2 text-[12px] leading-relaxed"
+      role="alert"
+    >
+      {{ pinError }}
+    </p>
 
     <!-- 메시지 목록 -->
     <div class="relative flex min-h-0 flex-1 flex-col">
@@ -645,7 +735,7 @@ function demoDuplicateMessage() {
           v-for="m in messages"
           :key="m.clientMessageId ?? m.id"
           data-chat-row
-          class="text-[13px] leading-relaxed"
+          class="group/row text-[13px] leading-relaxed"
           :class="[
             highlightQuestions && m.isQuestion ? 'bg-slate-tint rounded-[8px] px-2 py-1' : '',
             m.pending ? 'opacity-60' : '',
@@ -721,6 +811,33 @@ function demoDuplicateMessage() {
           <span v-else-if="m.pending" class="text-faint ml-1.5 text-[10px]" title="전송 중"
             >전송 중…</span
           >
+          <!-- CHAT-02 고정 (S15P11A704-559) — 판매자만. 와이어프레임에 이 액션의 UI 근거가 없어
+               같은 행에 이미 있는 텍스트 버튼(재시도·닫기)과 같은 톤으로 둔다. 레드는 기능색이라 안 쓴다(규칙 1).
+               **상시 노출하지 않는다** — 라이브 채팅은 행이 계속 흐르는데 매 행에 버튼이 붙으면 읽기가 방해된다.
+               opacity만 바꾸므로 행 높이가 흔들리지 않는다(스크롤 보정 392·379의 측정과 무관).
+
+               ⚠️ **숨김 자체를 `(hover: hover)`로 가둔다** — LiveStage.vue의 시청 컨트롤과 같은 해법이다.
+               Tailwind v4는 `group-hover`를 `@media (hover:hover)`로 감싸 내보내므로, 조건 없는 `opacity-0`은
+               터치 기기에서 **영구 투명인데 클릭은 살아 있는** 유령 버튼이 된다 — 판매자가 모르는 사이 공지가
+               바뀐다. hover를 못 만드는 환경에서는 처음부터 상시 노출이고, 그게 의도다.
+               `pointer-events-none`을 함께 걸어 hover 환경에서도 투명한 동안엔 눌리지 않게 한다.
+               focus 쪽은 미디어 조건 없이 둔다 — 키보드는 hover를 못 만드는 유일한 비-터치 경로다.
+               hover 소스는 행의 `group/row`다(이름 있는 그룹 규약, LiveLayout.vue:52-57) — 이름 없는 `group`을
+               쓰면 행 안에 다른 `group`이 생기는 순간 조용히 그쪽에 붙는다.
+               서버 확정 ULID(m.id)를 보내야 하므로 아직 id가 임시(`opt-`)인 행은 제외한다 — 판별은 id
+               프리픽스로 한다(isMyOptimistic·loadOlderChat 커서와 같은 이디엄). pending·failed 플래그로
+               가리면 목 모드처럼 플래그 없이 낙관 행만 남는 경로에서 버튼이 새고, 누르면 임시 id가 그대로
+               서버로 나간다(!296 리뷰). -->
+          <button
+            v-if="canPin && !m.id.startsWith('opt-')"
+            type="button"
+            class="text-faint hover:text-dim ml-1.5 text-[11px] font-medium underline underline-offset-2 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 focus:pointer-events-auto focus:opacity-100 disabled:no-underline motion-reduce:transition-none [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0"
+            :aria-label="pinLabel(m)"
+            :disabled="pinBusy"
+            @click="pin(m)"
+          >
+            {{ pinBusy ? '고정 중…' : '고정' }}
+          </button>
         </div>
       </div>
 

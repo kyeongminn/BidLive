@@ -292,7 +292,13 @@ function onBack() {
     <!-- FE2 — 실시간 채팅 (features/chat/ChatPanel.vue). 데이터는 live 스토어(핸들러 갱신), 전송은 sendChat.
          라이브라 질문 강조(highlightQuestions) 켬. 공지(pinnedNotice)·검열(BLOCKED/FLAGGED)·뮤트는 ChatPanel이 처리. -->
     <template #chat>
-      <ChatPanel :room-id="auctionId" highlight-questions />
+      <!-- CHAT-02 고정 공지 액션은 판매자만(S15P11A704-559). 상세를 아직 못 받았으면 false다 —
+           신고 버튼(canReport)과 같은 이유로, isSeller를 모르는 채로 켜면 서버가 403으로 되돌린다. -->
+      <ChatPanel
+        :room-id="auctionId"
+        highlight-questions
+        :can-pin="currentRoom?.isSeller ?? false"
+      />
     </template>
   </LiveLayout>
 

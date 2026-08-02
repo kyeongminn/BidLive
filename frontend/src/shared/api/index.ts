@@ -13,6 +13,7 @@
 //   auth/members/rooms/bids/predictions/results/wallets  도메인별 모듈  (S15P11A704-59)
 //   terms          약관 조회·동의                                      (S15P11A704-316)
 //   questions      질문 큐 조회·항목 제거                              (S15P11A704-70)
+//   chat           CHAT-02 고정 공지 등록·해제                         (S15P11A704-559)
 //   myAuctions     내 경매 목록 3종(낙찰·개최·참여)                    (S15P11A704-335)
 //   deals          거래 할 일 (마이페이지 「지금 할 일」)               (S15P11A704-336)
 //   uploads        상품 이미지 업로드 (POST /product-images)      (S15P11A704-324)
@@ -31,6 +32,7 @@ export * from '@/shared/api/deals'
 export * from '@/shared/api/terms'
 export * from '@/shared/api/rooms'
 export * from '@/shared/api/questions'
+export * from '@/shared/api/chat'
 export * from '@/shared/api/bids'
 export * from '@/shared/api/predictions'
 export * from '@/shared/api/results'

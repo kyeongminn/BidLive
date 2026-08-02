@@ -1,0 +1,41 @@
+// CHAT-02 고정 공지 등록·해제 API (S15P11A704-559)
+//
+// 명세 근거
+// - 등록·교체: POST   /api/v1/auctions/{auctionId}/chat/pin  body `{ messageId }` → 200 `{ messageId, content }`
+// - 해제:      DELETE /api/v1/auctions/{auctionId}/chat/pin                        → 204 (공지가 없어도 204, 멱등)
+//
+// 판매자(호스트) 전용이다 — 아니면 403 `NOT_AUCTION_HOST`.
+// 목 분기는 없다(mock.ts 머리말) — 서버에 `PinnedNoticeController`가 있어 목 모드에서도 실 호출로 나간다.
+//
+// 성공 응답으로 화면을 갱신하지 않는다. 서버가 커밋 후 채팅 토픽으로 `NOTICE_PINNED`/`NOTICE_UNPINNED`를
+// 되쏘고, 그걸 `features/live/socket/handlers.ts`의 handleNotice가 받아 스토어를 갱신한다 —
+// 응답으로도 갱신하면 같은 상태를 두 경로가 쓰게 된다. 그래서 등록도 응답 본문을 돌려주지 않는다
+// (계약상 200 본문은 `{ messageId, content }`이지만 소비자가 없다 — 필요해지면 그때 타입을 세운다).
+//
+// ⚠️ **목 모드에서는 성공해도 배너가 안 바뀐다.** 목 소켓 드라이버가 `NOTICE_*`를 발행하지 않아
+//    갱신 경로 자체가 비어 있다 — 목으로 눌러 보고 "고장 났다"고 읽지 말 것. 실 서버에서만 에코가 온다.
+//
+// ⚠️ `messageId`는 **ULID 문자열**을 보낸다. 문서 계약도, 소켓 `NOTICE_PINNED`도, WS-03 스냅샷도,
+//    FE 스토어(`ChatMessage.id`)도 전부 문자열이다. 그런데 실서버 `PinnedNoticeController`가 이 값을
+//    `Long.parseLong`으로 검증해 지금은 400 `INVALID_MESSAGE_ID`가 난다 — **BE 실물 결함이고 수정 대기 중**이다.
+//    문서 계약이 기준이므로 FE는 숫자로 바꾸지 않는다(바꾸면 BE가 고쳐질 때 조용히 반대로 깨진다).
+
+import { http } from '@/shared/api/http'
+import type { Id } from '@/shared/api/types'
+
+export const chatPinPath = (auctionId: Id) => `/auctions/${auctionId}/chat/pin`
+
+/**
+ * CHAT-02 고정 공지 등록·교체 — 이미 같은 메시지가 고정돼 있어도 성공한다(멱등).
+ *
+ * 응답 본문(200 `{ messageId: ULID 문자열, content }`)은 버린다 — 화면은 소켓 에코로만 갱신하므로(머리말)
+ * 읽을 곳이 없다. 성공·실패만 알면 되는 자리라 반환을 void로 좁힌다.
+ */
+export async function pinNotice(auctionId: Id, messageId: string): Promise<void> {
+  await http.post(chatPinPath(auctionId), { messageId })
+}
+
+/** CHAT-02 고정 공지 해제 — 고정된 공지가 없어도 204로 성공하므로 중복 클릭을 따로 막지 않는다. */
+export async function unpinNotice(auctionId: Id): Promise<void> {
+  await http.delete<void>(chatPinPath(auctionId))
+}

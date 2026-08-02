@@ -101,8 +101,8 @@ export const API_ERROR_CODE = {
   EXTENSION_LIMIT_EXCEEDED: 'EXTENSION_LIMIT_EXCEEDED',
   EXTENSION_TOO_LATE: 'EXTENSION_TOO_LATE',
 
-  // ── 채팅·질문 큐 (CHAT-06) ──
-  /** 해당 경매의 호스트(판매자)가 아니다 — 질문 큐 조회·처리 전용 코드 */
+  // ── 채팅·질문 큐 (CHAT-02·CHAT-06) ──
+  /** 해당 경매의 호스트(판매자)가 아니다 — 질문 큐 조회·처리, 고정 공지 등록·해제 공통 */
   NOT_AUCTION_HOST: 'NOT_AUCTION_HOST',
   QUESTION_NOT_FOUND: 'QUESTION_NOT_FOUND',
   INVALID_PAGE_SIZE: 'INVALID_PAGE_SIZE',

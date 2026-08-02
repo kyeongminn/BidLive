@@ -37,6 +37,18 @@ vi.mock('@/shared/api/mock', async () => {
   return { ...actual, isMockApi: () => mockApiFlag.value }
 })
 
+// CHAT-02 고정 공지 API(559)는 실 호출이다 — 스펙에선 모듈째 갈아 끼운다.
+// vi.hoisted로 만들어 각 테스트가 직접 reset·해석을 지정한다(전역 afterEach의 restoreAllMocks는
+// spyOn만 되돌리므로 여기 vi.fn에는 기대지 않는다).
+const { pinNoticeMock, unpinNoticeMock } = vi.hoisted(() => ({
+  pinNoticeMock: vi.fn(),
+  unpinNoticeMock: vi.fn(),
+}))
+vi.mock('@/shared/api/chat', () => ({
+  pinNotice: pinNoticeMock,
+  unpinNotice: unpinNoticeMock,
+}))
+
 function member(): MemberProfile {
   return { id: 25, nickname: '준호', role: 'USER', status: 'ACTIVE', withdrawnAt: null }
 }
@@ -1052,6 +1064,118 @@ describe('ChatPanel — 로그인 안내와 입력창 연결 (S15P11A704-461)', 
     await wrapper.get('textarea').trigger('focus')
 
     expect(wrapper.get('textarea').attributes('aria-describedby')).toBeUndefined()
+  })
+})
+
+// CHAT-02 고정 공지 등록·해제 (S15P11A704-559).
+// 판매자 전용 액션이라 노출 분기가 이 describe의 핵심이다 — 서버도 NOT_AUCTION_HOST로 막지만
+// 구매자에게 버튼이 보이는 것 자체가 결함이고, 반대로 안 보이면 기능이 없는 것과 같다.
+describe('ChatPanel — 고정 공지 액션 (S15P11A704-559)', () => {
+  // 서버 확정 행 — id가 ULID다. msg()는 낙관 행(`opt-`)이라 고정 대상이 아니다.
+  const confirmed = (key: string): ChatMessage => ({
+    ...msg(key),
+    id: `01J8W3P2N9KQ4${key}`,
+    clientMessageId: null,
+  })
+
+  const pinButtons = (wrapper: VueWrapper) =>
+    wrapper.findAll('button').filter((b) => b.text() === '고정')
+
+  const mounted = async (
+    props: Record<string, unknown>,
+    chat: ChatMessage[] = [confirmed('T')],
+  ) => {
+    setAnchorSupport(false)
+    const live = useLiveStore()
+    live.chat = chat
+    const wrapper = mount(ChatPanel, { props: { roomId: 7, ...props } })
+    await flushPromises()
+    return { live, wrapper }
+  }
+
+  beforeEach(() => {
+    pinNoticeMock.mockReset()
+    pinNoticeMock.mockResolvedValue(undefined)
+    unpinNoticeMock.mockReset()
+    unpinNoticeMock.mockResolvedValue(undefined)
+  })
+
+  it('판매자면 확정된 메시지 행에 고정 액션이 붙는다', async () => {
+    const { wrapper } = await mounted({ canPin: true })
+    expect(pinButtons(wrapper)).toHaveLength(1)
+  })
+
+  // 판별 기준은 pending·failed 플래그가 아니라 임시 id(`opt-`)다 — 목 모드 낙관 행은 두 플래그가 모두
+  // 없는 채로 `opt-` id만 갖고 남는다(!296 리뷰). 플래그로 가리면 그 행에 버튼이 새고 임시 id가 서버로 나간다.
+  it('아직 서버 id가 없는 행은 제외한다 — 플래그가 아니라 임시 id로 가린다', async () => {
+    const { wrapper } = await mounted({ canPin: true }, [
+      { ...msg('p'), pending: true },
+      { ...msg('f'), failed: true },
+      msg('o'), // 플래그 없는 낙관 행 — 목 모드에서 실제로 이 모양으로 남는다
+      confirmed('T'),
+    ])
+    expect(pinButtons(wrapper)).toHaveLength(1)
+  })
+
+  it('고정을 누르면 그 행의 ULID로 API를 부른다 — 화면은 소켓 에코가 갱신한다', async () => {
+    const { live, wrapper } = await mounted({ canPin: true })
+
+    await pinButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(pinNoticeMock).toHaveBeenCalledWith(7, '01J8W3P2N9KQ4T')
+    expect(live.pinnedNotice).toBeNull() // 응답으로 스토어를 덮지 않는다(NOTICE_PINNED가 주인)
+  })
+
+  it('어느 메시지를 고정하는지 aria-label로 알린다 — 「고정」만으로는 행을 특정할 수 없다', async () => {
+    const { wrapper } = await mounted({ canPin: true })
+    expect(pinButtons(wrapper)[0].attributes('aria-label')).toBe('나의 메시지를 공지로 고정: T')
+  })
+
+  it('고정 공지 배너의 해제 버튼도 판매자에게만 보이고, 누르면 해제 API를 부른다', async () => {
+    const { live, wrapper } = await mounted({ canPin: true })
+    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4T', content: '택배비 포함가입니다' }
+    await flushPromises()
+
+    await wrapper.get('[aria-label="고정 공지 해제"]').trigger('click')
+    await flushPromises()
+
+    expect(unpinNoticeMock).toHaveBeenCalledWith(7)
+  })
+
+  // canPin 미지정(구매자·대기방)에서 두 액션이 **모두** 없어야 한다는 것을 한 번에 본다 — 배너 자체는 보인다.
+  it('구매자에게는 배너만 보이고 고정·해제 액션이 없다 — 대기방 등 다른 화면도 무변경이다', async () => {
+    const { live, wrapper } = await mounted({})
+    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4T', content: '택배비 포함가입니다' }
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('택배비 포함가입니다')
+    expect(pinButtons(wrapper)).toHaveLength(0)
+    expect(wrapper.find('[aria-label="고정 공지 해제"]').exists()).toBe(false)
+  })
+
+  it('고정이 실패하면 사유를 화면에 남긴다 — 조용한 무시는 「눌렀는데 안 바뀐다」가 된다', async () => {
+    pinNoticeMock.mockRejectedValue(new Error('호스트가 아닙니다'))
+    const { wrapper } = await mounted({ canPin: true })
+
+    await pinButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('공지로 고정하지 못했어요')
+    expect(alert.text()).toContain('호스트가 아닙니다')
+  })
+
+  it('해제가 실패해도 마찬가지다', async () => {
+    unpinNoticeMock.mockRejectedValue(new Error('호스트가 아닙니다'))
+    const { live, wrapper } = await mounted({ canPin: true })
+    live.pinnedNotice = { messageId: '01J8W3P2N9KQ4T', content: '공지' }
+    await flushPromises()
+
+    await wrapper.get('[aria-label="고정 공지 해제"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('공지를 해제하지 못했어요')
   })
 })
 
