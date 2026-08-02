@@ -3,6 +3,7 @@
 // 스키마 근거는 docs/04-백엔드-스키마-메모.md §3.4. 검증은 DB CHECK 제약을 그대로 옮긴 것이다.
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { findProductRejection } from '@/shared/api/ai'
 import { useCategoryStore } from '@/stores/category'
 import {
   useRoomStore,
@@ -37,7 +38,10 @@ const TITLE_MAX = 100
 const step = ref<1 | 2>(1)
 const step1Attempted = ref(false)
 const step2Attempted = ref(false)
+/** 버튼 바로 위 한 줄. 개설 실패와 AI-04 검열 차단이 같은 자리를 쓴다 — 둘 다 "여기서 막혔다"이고 동시에 나지 않는다 */
 const submitError = ref('')
+/** AI-04 사전 검열 대기 — 「다음」을 잠근다 */
+const inspecting = ref(false)
 
 // ── 1단계: 상품 정보 (product · product_image) ──
 const title = ref('')
@@ -132,9 +136,33 @@ const canSubmit = computed(() => step1Valid.value && step2Valid.value && !roomSt
 const shownStep1Errors = computed(() => (step1Attempted.value ? step1Errors.value : {}))
 const shownStep2Errors = computed(() => (step2Attempted.value ? step2Errors.value : {}))
 
-function goStep2() {
+/**
+ * AI-04 사전 검열을 통과해야 2단계로 넘어간다.
+ *
+ * 검열은 **여기서만** 한다 — 1단계 검증(`step1Valid`)이 `hasPendingImage`까지 보므로 이 시점의
+ * `images`는 전부 서버 URL이고, GMS가 읽을 수 있는 값이다(`blob:`이면 못 읽는다).
+ * 차단은 `REJECTED`뿐이고 보류·호출 실패는 조용히 통과한다 — 근거는 `shared/api/ai.ts`.
+ */
+async function goStep2() {
   step1Attempted.value = true
-  if (!step1Valid.value) return
+  if (!step1Valid.value || inspecting.value) return
+
+  submitError.value = ''
+  inspecting.value = true
+  try {
+    const rejection = await findProductRejection({
+      title: title.value.trim(),
+      description: description.value.trim(),
+      imageUrls: images.value.map((img) => img.imageUrl),
+    })
+    if (rejection !== null) {
+      submitError.value = rejection
+      return
+    }
+  } finally {
+    inspecting.value = false
+  }
+
   // push — 뒤로가기가 "← 이전"이 되어야 한다
   void router.push({ query: { ...route.query, step: '2' } })
 }
@@ -286,7 +314,7 @@ async function submit() {
         :errors="shownStep2Errors"
       />
 
-      <p v-if="submitError" class="text-red mt-4 text-[13px]">{{ submitError }}</p>
+      <p v-if="submitError" class="text-red mt-4 text-[13px]" role="alert">{{ submitError }}</p>
 
       <!-- 단계 이동 · 제출 -->
       <div class="mt-6 flex items-center gap-2.5">
@@ -303,10 +331,10 @@ async function submit() {
           <button
             type="button"
             class="bg-terra text-on-dark hover:bg-terra-d rounded-full px-6.5 py-3 text-[14px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-            :disabled="step1Attempted && !step1Valid"
+            :disabled="(step1Attempted && !step1Valid) || inspecting"
             @click="goStep2"
           >
-            다음 · 경매 조건 →
+            {{ inspecting ? '상품 확인 중…' : '다음 · 경매 조건 →' }}
           </button>
         </template>
         <template v-else>
