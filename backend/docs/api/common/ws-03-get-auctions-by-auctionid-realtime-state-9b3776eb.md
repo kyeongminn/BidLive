@@ -59,6 +59,7 @@ GET /api/v1/auctions/{auctionId}/realtime-state
   "endAt": "2026-07-20T21:15:00+09:00",
   "remainingSeconds": 431,
   "extendCount": 1,
+  "remainingExtensions": 2,
   "bidCount": 7,
   "bidParticipantCount": 5,
   "viewerCount": 23,
@@ -67,9 +68,18 @@ GET /api/v1/auctions/{auctionId}/realtime-state
   "myStakeAmount": null,
   "myParticipationType": "BID",
   "pinnedNotice": { "messageId": "01J8...", "content": "택배비 포함가입니다" },
-  "amIMuted": false
+  "amIMuted": false,
+  "mutedUntil": null
 }
 ```
+
+## 재접속 연장·뮤트 복원 계약
+
+- `remainingExtensions`는 경매 연장 정책의 최대 횟수와 현재 `extendCount`를 기준으로 서버가 계산한 0 이상의 값이다.
+- `mutedUntil`은 현재 회원의 채팅 제한 만료 시각이며 ISO 8601 형식으로 반환한다.
+- `amIMuted=false`이면 `mutedUntil=null`이다.
+- `amIMuted=true`이면 Redis mute TTL로 복원한 `mutedUntil`을 반드시 반환한다.
+- 클라이언트는 두 값을 추정하지 않고 스냅샷 응답을 그대로 사용한다.
 
 ## 재접속 순서
 

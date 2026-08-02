@@ -9,8 +9,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 
+import com.ssafy.bidlive.chat.application.ChatModerationPenaltyPort;
 import com.ssafy.bidlive.chat.application.ChatSlowModeChecker;
 import com.ssafy.bidlive.chat.application.ChatSlowModeResult;
+import com.ssafy.bidlive.chat.infrastructure.ChatAsyncModerationProperties;
 import com.ssafy.bidlive.common.security.JwtProperties;
 import com.ssafy.bidlive.common.support.redis.RealtimeAuctionRedisKey;
 import com.ssafy.bidlive.media.application.ViewerCountQueryService;
@@ -51,6 +53,12 @@ class RealtimeStateConsistencyIntegrationTest
 
 	@Autowired
 	private ChatSlowModeChecker chatSlowModeChecker;
+
+	@Autowired
+	private ChatModerationPenaltyPort chatModerationPenaltyPort;
+
+	@Autowired
+	private ChatAsyncModerationProperties moderationProperties;
 
 	@Autowired
 	private JwtProperties jwtProperties;
@@ -168,6 +176,46 @@ class RealtimeStateConsistencyIntegrationTest
 		assertSnapshot(82L);
 	}
 
+	@Test
+	void restoresRemainingExtensionsAndMuteExpirationAfterReconnect()
+		throws Exception {
+		fixture.seedRealtimeState(auction, 91L);
+		Instant violationTime = Instant.now();
+		for (
+			int count = 0;
+			count < moderationProperties.getViolationThreshold();
+			count++
+		) {
+			chatModerationPenaltyPort.recordViolation(
+				auction.auctionId(),
+				auction.viewerId(),
+				violationTime
+			);
+		}
+
+		mockMvc.perform(get(
+				"/api/v1/auctions/{auctionId}/realtime-state",
+				auction.auctionId()
+			)
+				.header(HttpHeaders.AUTHORIZATION, bearer(auction.viewerId())))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.remainingExtensions").value(2))
+			.andExpect(jsonPath("$.amIMuted").value(true))
+			.andExpect(jsonPath("$.mutedUntil").isNotEmpty());
+
+		redisTemplate.delete(redisTemplate.keys("bidlive:chat:*:mute:*"));
+
+		mockMvc.perform(get(
+				"/api/v1/auctions/{auctionId}/realtime-state",
+				auction.auctionId()
+			)
+				.header(HttpHeaders.AUTHORIZATION, bearer(auction.viewerId())))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.remainingExtensions").value(2))
+			.andExpect(jsonPath("$.amIMuted").value(false))
+			.andExpect(jsonPath("$.mutedUntil").doesNotExist());
+	}
+
 	private void assertSnapshot(long expectedStateVersion) throws Exception {
 		mockMvc.perform(get(
 				"/api/v1/auctions/{auctionId}/realtime-state",
@@ -177,9 +225,12 @@ class RealtimeStateConsistencyIntegrationTest
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.stateVersion").value(expectedStateVersion))
 			.andExpect(jsonPath("$.auctionStatus").value("LIVE"))
+			.andExpect(jsonPath("$.remainingExtensions").value(2))
 			.andExpect(jsonPath("$.bidCount").value(7L))
 			.andExpect(jsonPath("$.bidParticipantCount").value(1L))
 			.andExpect(jsonPath("$.viewerCount").value(1L))
+			.andExpect(jsonPath("$.amIMuted").value(false))
+			.andExpect(jsonPath("$.mutedUntil").doesNotExist())
 			.andExpect(jsonPath("$.pinnedNotice.messageId")
 				.value(RealtimeTestFixture.CHAT_MESSAGE_ID));
 	}

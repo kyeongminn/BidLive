@@ -190,4 +190,33 @@ class RealtimeAuctionStateResponseTest {
 		)).isInstanceOf(IllegalArgumentException.class)
 			.hasMessageContaining("amIMuted");
 	}
+
+	@Test
+	void serializesMuteExpirationAsIso8601() {
+		OffsetDateTime mutedUntil =
+			OffsetDateTime.parse("2026-07-20T21:16:00+09:00");
+		RealtimeAuctionStateResponse response = new RealtimeAuctionStateResponse(
+			184L,
+			RealtimeAuctionStatus.LIVE,
+			OffsetDateTime.parse("2026-07-20T21:15:00+09:00"),
+			431L,
+			1,
+			2,
+			7L,
+			5L,
+			23L,
+			null,
+			null,
+			null,
+			RealtimeParticipationType.NONE,
+			null,
+			true,
+			mutedUntil
+		);
+
+		JsonNode json = objectMapper.valueToTree(response);
+
+		assertThat(json.get("mutedUntil").asText())
+			.isEqualTo("2026-07-20T21:16:00+09:00");
+	}
 }
