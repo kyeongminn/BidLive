@@ -257,9 +257,14 @@ export type ChatMutedEvent = SocketEvent<'CHAT_MUTED', ChatMutedData>
 /** WS 에러 큐 — SEND·SUBSCRIBE 처리 실패 회신(WS-04). AUTH_EXPIRED는 재인증, AUTH_INVALID는 재시도 무의미 */
 export interface WsErrorData {
   code: string
+  /** 서버가 만든 **사용자 표시용** 문구(`WebSocketErrorCode.publicMessage()`) — 화면에 그대로 노출한다 */
   message: string | null
+  /** 실패한 원 프레임의 destination(예: `/app/auctions/1/chat`). 어느 요청이 거절됐는지 구분용 */
+  refDestination: string | null
+  /** 요청이 실어 보낸 상관키 — 채팅 SEND면 clientMessageId다. 낙관 행을 찾아 실패 표시하는 열쇠(S15P11A704-558) */
+  correlationId: string | null
 }
-// ⚠️ 타입명 'ERROR'도 명세에 없는 FE 가정이다(필드뿐 아니라 이름까지) — BE 확정 시 교체.
+// 타입명 'ERROR'·필드 모두 BE 확정분이다(`common/websocket/UserWebSocketErrorMessage`·`UserWebSocketErrorData`).
 export type WsErrorEvent = SocketEvent<'ERROR', WsErrorData>
 
 // ─────────────────────────────────────────────────────────────

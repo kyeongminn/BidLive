@@ -15,7 +15,7 @@ import { getAccessToken } from '@/shared/api/authToken'
 import { fetchRealtimeState } from './realtimeState'
 import { planReplay } from './snapshotReplay'
 import type { useLiveStore } from '@/stores/live'
-import type { ChatSendPayload, ViewerCountData } from './types'
+import type { ChatSendPayload, ViewerCountData, WsErrorData } from './types'
 import {
   applySnapshot,
   dispatchAuctionTopic,
@@ -47,14 +47,17 @@ let chatQueue: ChatSendPayload[] = []
 const MAX_CHAT_QUEUE = 50
 
 /**
- * 큐 폐기 통지 콜백 (S15P11A704-383). 상한 초과로 payload가 확정 폐기될 때 그 clientMessageId를 스토어로 돌려준다
- * (chatPublish 주입의 역방향). 스토어가 해당 낙관 행을 '전송 실패'로 표시해, 「전송 중…」이 무한히 남는 걸 막는다.
+ * 채팅 실패 통지 콜백 (S15P11A704-383). 상한 초과로 payload가 확정 폐기되거나 서버가 SEND를 거절할 때(558)
+ * 그 clientMessageId를 스토어로 돌려준다(chatPublish 주입의 역방향). 스토어가 해당 낙관 행을 '전송 실패'로
+ * 표시해, 「전송 중…」이 무한히 남는 걸 막는다. reason은 서버가 준 표시용 문구 — 큐 폐기엔 없다.
  * connect가 주입하고 disconnect가 비운다.
  */
-let onChatDropped: ((clientMessageId: string) => void) | null = null
+let onChatDropped: ((clientMessageId: string, reason?: string) => void) | null = null
 
-/** 스토어가 폐기 통지 콜백을 등록/해제한다(연결 시 주입, 해제 시 null) */
-export function setChatDroppedHandler(fn: ((clientMessageId: string) => void) | null): void {
+/** 스토어가 실패 통지 콜백을 등록/해제한다(연결 시 주입, 해제 시 null) */
+export function setChatDroppedHandler(
+  fn: ((clientMessageId: string, reason?: string) => void) | null,
+): void {
   onChatDropped = fn
 }
 
@@ -113,9 +116,17 @@ function parse(message: IMessage): RawEvent | null {
 
 /** WS-04 에러 큐. AUTH_EXPIRED면 토큰 재발급 후 /app/auth/renew (수신 유지·발신 재개, WS-01) */
 function handleWsError(event: RawEvent): void {
-  const code = (event.data as { code?: string })?.code ?? event.type
+  const data = event.data as Partial<WsErrorData> | undefined
+  const code = data?.code ?? event.type
   if (code === 'AUTH_EXPIRED') {
     void reauth()
+    return
+  }
+  // 채팅 SEND 거절(뮤트·슬로우 모드·상태 위반 등, S15P11A704-558). BE가 correlationId에 요청의 clientMessageId를,
+  // refDestination에 원 SEND destination을 실어 주므로 낙관 행을 바로 찾아 **사유와 함께** 실패로 표시한다
+  // — 없으면 10초 타임아웃(424) 뒤에야 사유 없는 「전송 실패」가 뜬다.
+  if (data?.correlationId && data.refDestination?.endsWith('/chat')) {
+    onChatDropped?.(data.correlationId, data.message ?? undefined)
     return
   }
   console.warn('[live/socket] WS 에러:', code)

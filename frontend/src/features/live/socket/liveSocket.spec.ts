@@ -84,7 +84,7 @@ vi.mock('./handlers', () => ({
   handleViewerCount: vi.fn(),
 }))
 
-import { connectLiveSocket, disconnectLiveSocket } from './liveSocket'
+import { connectLiveSocket, disconnectLiveSocket, setChatDroppedHandler } from './liveSocket'
 import { fetchRealtimeState } from './realtimeState'
 import * as handlers from './handlers'
 
@@ -284,6 +284,59 @@ describe('questions 구독 — 판매자 경로만 (S15P11A704-541)', () => {
     client.onConnect?.() // 재연결 — stompjs는 재접속마다 onConnect를 다시 부른다
     // opts가 클로저에 남아 있어 재구독된다(연결 1회차 + 재연결 1회차 = 2건)
     expect(client.subs.filter((s) => s.dest === `${MAIN}/questions`)).toHaveLength(2)
+  })
+})
+
+// 개인 에러 큐(WS-04) 라우팅 (S15P11A704-558). 채팅 SEND 거절은 correlationId(=clientMessageId)로 낙관 행에
+// 연결돼 즉시 사유와 함께 실패 표시되고, 그 외 에러(구독 거부 등)는 채팅 행을 건드리면 안 된다 — 조용히 깨지는
+// 종류라(오표시는 확정 메시지를 「전송 실패」로 만든다) 양쪽 분기를 다 못 박는다.
+describe('개인 에러 큐 — 채팅 거절만 실패 통지 (S15P11A704-558)', () => {
+  const ERRORS = '/user/queue/errors'
+  const CHAT_DEST = '/app/auctions/42/chat'
+  const MUTED_MESSAGE = '채팅이 제한되어 메시지를 보낼 수 없어요.'
+
+  // 에러 프레임을 흘리고 실패 통지 스파이를 돌려준다.
+  const emitError = (data: Record<string, unknown>) => {
+    const onFailed = vi.fn()
+    setChatDroppedHandler(onFailed)
+    connectLiveSocket(fakeStore(), 42)
+    clients[0].emit(ERRORS, { type: 'ERROR', data })
+    return onFailed
+  }
+
+  afterEach(() => setChatDroppedHandler(null))
+
+  it('채팅 SEND 거절이면 correlationId 행을 서버 문구(publicMessage)와 함께 실패로 통지한다', () => {
+    const onFailed = emitError({
+      code: 'CHAT_MUTED',
+      message: MUTED_MESSAGE,
+      refDestination: CHAT_DEST,
+      correlationId: 'req-1',
+    })
+
+    expect(onFailed).toHaveBeenCalledWith('req-1', MUTED_MESSAGE)
+  })
+
+  it('채팅이 아닌 에러(구독 거부)는 통지하지 않는다 — 남의 실패로 내 메시지를 실패 표시하지 않는다', () => {
+    const onFailed = emitError({
+      code: 'SUBSCRIPTION_DENIED',
+      message: '권한이 없어요.',
+      refDestination: '/topic/auctions/42/questions',
+      correlationId: null,
+    })
+
+    expect(onFailed).not.toHaveBeenCalled()
+  })
+
+  it('correlationId가 없으면 어느 행인지 모르므로 통지하지 않는다', () => {
+    const onFailed = emitError({
+      code: 'CHAT_SEND_FAILED',
+      message: MUTED_MESSAGE,
+      refDestination: CHAT_DEST,
+      correlationId: null,
+    })
+
+    expect(onFailed).not.toHaveBeenCalled()
   })
 })
 
