@@ -2,10 +2,13 @@ package com.ssafy.bidlive.chat.infrastructure.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.Instant;
 
 import com.ssafy.bidlive.chat.application.ChatModerationJob;
 import com.ssafy.bidlive.chat.application.ChatModerationJobQueue;
+import com.ssafy.bidlive.chat.application.ChatLlmFailureCode;
+import com.ssafy.bidlive.chat.application.ClaimedChatModerationJob;
 import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,15 +72,7 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 
 	@Test
 	void enqueuesSameMessageExactlyOnce() {
-		Instant createdAt = Instant.parse("2026-08-02T01:00:00Z");
-		ChatModerationJob job = new ChatModerationJob(
-			AUCTION_ID,
-			new ChatMessageId(MESSAGE_ID),
-			MEMBER_ID,
-			"마스킹된 본문",
-			false,
-			createdAt
-		);
+		ChatModerationJob job = job();
 
 		assertThat(queue.enqueue(job)).isTrue();
 		assertThat(queue.enqueue(job)).isFalse();
@@ -89,5 +84,67 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 			.containsEntry("filtered_content", "마스킹된 본문")
 			.containsEntry("status", "PENDING")
 			.containsEntry("attempt_count", 0);
+	}
+
+	@Test
+	void claimsRetriesRecoversLeaseAndCompletes() {
+		Instant now = Instant.parse("2026-08-02T01:00:00Z");
+		queue.enqueue(job());
+
+		ClaimedChatModerationJob first = queue.claimDue(
+			now,
+			Duration.ofMinutes(1),
+			3
+		).orElseThrow();
+		assertThat(first.attemptCount()).isEqualTo(1);
+		assertThat(queue.claimDue(
+			now.plusSeconds(30),
+			Duration.ofMinutes(1),
+			3
+		)).isEmpty();
+
+		ClaimedChatModerationJob recovered = queue.claimDue(
+			now.plusSeconds(61),
+			Duration.ofMinutes(1),
+			3
+		).orElseThrow();
+		assertThat(recovered.attemptCount()).isEqualTo(2);
+		queue.retry(
+			recovered.jobId(),
+			now.plusSeconds(70),
+			ChatLlmFailureCode.LLM_TIMEOUT,
+			now.plusSeconds(61)
+		);
+		assertThat(queue.claimDue(
+			now.plusSeconds(69),
+			Duration.ofMinutes(1),
+			3
+		)).isEmpty();
+
+		ClaimedChatModerationJob finalAttempt = queue.claimDue(
+			now.plusSeconds(70),
+			Duration.ofMinutes(1),
+			3
+		).orElseThrow();
+		assertThat(finalAttempt.attemptCount()).isEqualTo(3);
+		queue.succeed(finalAttempt.jobId(), now.plusSeconds(70));
+		assertThat(jdbcTemplate.queryForMap("""
+			SELECT status, attempt_count, last_error_code
+			FROM chat_moderation_job WHERE message_id = ?
+			""", MESSAGE_ID))
+			.containsEntry("status", "SUCCEEDED")
+			.containsEntry("attempt_count", 3)
+			.containsEntry("last_error_code", null);
+	}
+
+	private ChatModerationJob job() {
+		return new ChatModerationJob(
+			AUCTION_ID,
+			new ChatMessageId(MESSAGE_ID),
+			MEMBER_ID,
+			"마스킹된 본문",
+			false,
+			Instant.parse("2026-08-02T01:00:00Z")
+		);
 	}
 }
