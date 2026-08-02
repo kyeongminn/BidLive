@@ -8,7 +8,7 @@
 //   → 각각 AUCTION_EXTENDED · BID_ACCEPTED · VIEWER_COUNT · AUCTION_ENDED/SETTLED/NO_SALE로 대체됐다(§6-7).
 //
 // "확정"과 "가정"을 구분해 적었다. 메인 토픽 경매 이벤트는 명세에 필드까지 확정돼 있고,
-// 채팅·질문·검열·에러 큐 이벤트는 명세 CSV에 data 필드가 비어 있어(§6-3, docs/04 §6.1)
+// 검열·에러 큐 이벤트는 명세 CSV에 data 필드가 비어 있어(§6-3, docs/04 §6.1)
 // DB 스키마(docs/04 §3.7)에서 끌어낸 **FE 가정**이다 — BE 확정 시 이 파일만 고친다.
 
 import type { Id, IsoDateTime } from '@/shared/api/types'
@@ -212,10 +212,18 @@ export type NoticeEvent = SocketEvent<`NOTICE_${string}`, NoticeData>
 // 질문 큐 토픽  /topic/auctions/{auctionId}/questions   (CHAT-06)
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * QUESTION_ADDED — 신규 질문이 커밋된 뒤 판매자 질문 토픽으로 발행된다.
+ * 필드는 확정이다: 명세(`chat/chat-06-ws-topic-...-questions`)의 예시와
+ * BE `StompQuestionAddedEventPublisher.QuestionAddedData`가 일치한다.
+ */
 export interface QuestionAddedData {
-  questionId: Id
-  messageId: Id
-  senderNickname: string | null
+  /** chat_message PK — ULID 문자열. CHAT_MESSAGE.messageId와 같은 공간이라 별도 messageId 필드는 없다 */
+  questionId: string
+  /** 작성자 — 발행 시점 값이라 null이 아니다(`ChatMessage.memberId`는 양수 검증) */
+  memberId: Id
+  /** 작성자 닉네임 — `ChatMessage`가 non-null·non-blank로 검증하므로 null이 오지 않는다 */
+  nickname: string
   content: string
   createdAt: IsoDateTime
 }

@@ -217,14 +217,14 @@ export function handleViewerCount(store: LiveStore, data: ViewerCountData): void
 // 질문 큐 토픽  /topic/auctions/{auctionId}/questions  (CHAT-06)
 // ─────────────────────────────────────────────────────────────
 
-/** 질문 추가 — 콘솔 큐에 실시간 반영. questionId는 소켓이 Id(number)로 주므로 String()으로 정규화(REST ULID와 매칭). */
+/** 질문 추가 — 콘솔 큐에 실시간 반영. questionId는 REST와 같은 ULID 문자열이라 그대로 쓴다(계약 확정). */
 function handleQuestionAdded(store: LiveStore, data: QuestionAddedData): void {
-  const questionId = String(data.questionId)
+  const questionId = data.questionId
   // 재접속·에코로 같은 질문이 다시 와도 중복 추가하지 않는다(REST 시드와도 겹칠 수 있음).
   if (store.questions.some((q) => q.questionId === questionId)) return
   store.questions = [
     ...store.questions,
-    { questionId, nickname: data.senderNickname ?? '(알 수 없음)', content: data.content },
+    { questionId, nickname: data.nickname, content: data.content },
   ]
 }
 

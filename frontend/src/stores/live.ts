@@ -91,10 +91,10 @@ export interface ChatMessage {
 
 /**
  * 질문 큐 항목 (CHAT-06). QuestionQueue.vue(FE1 콘솔)가 쓰는 필드만 담는다 —
- * REST(QuestionQueueItem: memberId·createdAt 포함)와 소켓(QUESTION_ADDED: senderNickname)의 공통 부분집합.
+ * REST(QuestionQueueItem)와 소켓(QUESTION_ADDED)이 함께 주는 필드의 부분집합 — 둘 다 memberId·createdAt도 준다.
  */
 export interface QuestionItem {
-  /** ULID 문자열. 소켓 이벤트는 questionId가 Id(number)로 와서 핸들러가 String()으로 정규화한다(형 불일치 방어). */
+  /** ULID 문자열. REST·소켓(QUESTION_ADDED) 모두 같은 ULID를 주므로 변환 없이 담는다. */
   questionId: string
   nickname: string
   content: string
