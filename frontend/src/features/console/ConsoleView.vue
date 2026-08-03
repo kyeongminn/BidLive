@@ -494,9 +494,13 @@ onUnmounted(() => {
                상세를 아직 못 받았으면 false다 — 모르는 채로 켜면 서버가 403으로 되돌린다.
                운영자(ADMIN)는 넓히지 않는다: 콘솔은 판매자 화면이고 운영자가 지울 자리는 라이브다. -->
           <div class="h-[400px]">
+            <!-- `can-ask-question`을 끈다 — 질문 큐를 받는 쪽이 판매자라 자기 메시지를 자기 큐에
+                 넣는 동작에 뜻이 없다. 반대로 `highlight-questions`는 켠다: 어느 채팅이 질문으로
+                 올라갔는지는 같은 화면의 질문 큐와 대조하며 봐야 한다. -->
             <ChatPanel
               :room-id="auctionId"
               highlight-questions
+              :can-ask-question="false"
               :can-pin="room?.isSeller ?? false"
               :can-delete="room?.isSeller ?? false"
             />
