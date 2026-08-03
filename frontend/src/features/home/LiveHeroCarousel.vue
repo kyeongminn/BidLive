@@ -48,38 +48,10 @@ function stopAuto() {
 // `immediate`로 최초 1회도 겸한다 — 이미 차 있으면 그 자리에서 시작한다.
 watch(() => props.slides.length, startAuto, { immediate: true })
 
-// ── 입찰 틱 (3.2초) ──
-// 현재 슬라이드의 입찰 건수만 올린다. 목 연출이고, 공개하는 값은 **건수뿐**이라
-// 비크리 비공개(규칙 6)에 걸리지 않는다 — 금액·순위는 다루지 않는다.
-const bidBump = ref<Record<number, number>>({})
-const flashing = ref(false)
+// 입찰 건수는 서버가 내려준 목록 응답을 단일 기준으로 사용한다.
+// Bid counts are read from the room list response and are never generated locally.
 
-/** 플래시 해제 타이머 — 인터벌과 함께 회수해야 언마운트 뒤에 남지 않는다 */
-let flashId: number | undefined
-
-const tickId = window.setInterval(() => {
-  const current = props.slides[index.value]
-  if (current === undefined) return
-  bidBump.value = {
-    ...bidBump.value,
-    [current.room.auctionId]: (bidBump.value[current.room.auctionId] ?? 0) + 1,
-  }
-  if (reducedMotion) return
-  flashing.value = true
-  // 틱 간격(3.2s)이 플래시(0.6s)보다 길어 겹칠 일은 없지만, 겹쳐도 앞 타이머가 살아남지 않게 지운다
-  clearTimeout(flashId)
-  flashId = window.setTimeout(() => (flashing.value = false), 600)
-}, 3200)
-
-onBeforeUnmount(() => {
-  stopAuto()
-  clearInterval(tickId)
-  clearTimeout(flashId)
-})
-
-function bidCountOf(slide: HeroSlide): number {
-  return slide.room.bidCount + (bidBump.value[slide.room.auctionId] ?? 0)
-}
+onBeforeUnmount(stopAuto)
 
 function enter(slide: HeroSlide) {
   void router.push({ name: 'live', params: { id: String(slide.room.auctionId) } })
@@ -133,8 +105,8 @@ function enter(slide: HeroSlide) {
           </h3>
           <p class="mt-2 text-[13px] text-white/80 tabular-nums">
             입찰
-            <b class="font-bold text-white" :class="flashing && 'bid-flash'">
-              {{ bidCountOf(slide) }}건 </b
+            <b class="font-bold text-white">
+              {{ slide.room.bidCount }}건 </b
             >&nbsp;· 예측 {{ slide.room.predictionParticipantCount }}명 · 하한가
             {{ formatPoint(slide.room.reservePrice) }} · 판매자 {{ slide.room.sellerNickname }}
           </p>
@@ -232,27 +204,9 @@ function enter(slide: HeroSlide) {
   transform: translateY(-50%) scale(0.9);
 }
 
-/*
-  입찰 틱 강조. 원본은 흰 글자를 `#FF9B9B`로 잠깐 물들이는데 그 색은 `@theme`에 없다.
-  가장 가까운 `--color-terra-tint`(#fdecec)는 흰 글자 위에서 사실상 안 보여서,
-  **색 대신 크기로** 강조한다 — 새 색을 만들지 않으면서(규칙 1) 틱은 오히려 더 잘 읽힌다.
-*/
-.bid-flash {
-  display: inline-block;
-  animation: bidflash 0.6s ease-out;
-}
-@keyframes bidflash {
-  40% {
-    transform: scale(1.18);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .heroTrack {
     transition: none;
-  }
-  .bid-flash {
-    animation: none;
   }
 }
 </style>
