@@ -92,10 +92,16 @@ function goResultDetail() {
   router.push({ name: reveal.detailRouteName.value, params: { id: String(auctionId.value) } })
 }
 
-/** 강제 종료 — 방송이 사라졌으므로 이 방에 남는 선택지 자체가 없다 */
-function goRoomList() {
+/**
+ * 방송이 사라진 종료(운영 강제·판매자 이탈) — 이 방에 남는 선택지 자체가 없다.
+ *
+ * **목적지를 방 목록에서 홈으로 옮겼다** (S15P11A704-688). 끝난 방에서 튕겨 나온 사람에게
+ * 필요한 건 「다른 방 고르기」가 아니라 원래 있던 자리로 돌아가는 것이고, 홈에도 라이브 목록이
+ * 있어 다음 방을 고르는 길이 막히지 않는다. 강제 종료도 같은 상태라 함께 옮겼다.
+ */
+function goHome() {
   reveal.dismiss()
-  router.push({ name: 'room-list' })
+  router.push({ name: 'home' })
 }
 
 // 방 정보 — 하한가(`auction_room.reserve_price`)는 입찰 검증의 1단계 기준값이다.
@@ -396,7 +402,7 @@ function onBack() {
     :reserve-price="reservePrice"
     :my-hold-amount="live.myBid"
     @close="reveal.dismiss()"
-    @leave="goRoomList"
+    @leave="goHome"
     @detail="goResultDetail"
   />
 

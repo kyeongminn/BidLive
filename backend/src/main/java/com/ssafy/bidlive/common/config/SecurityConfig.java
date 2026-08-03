@@ -105,7 +105,9 @@ public class SecurityConfig {
 				.requestMatchers(
 					HttpMethod.POST,
 					"/api/v1/auctions/*/bids",
-					"/api/v1/auctions/*/extensions"
+					"/api/v1/auctions/*/extensions",
+					// ROOM-09 판매자 종료 (S15P11A704-687)
+					"/api/v1/auctions/*/end"
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.POST,
@@ -229,7 +231,10 @@ public class SecurityConfig {
 					"/api/v1/auctions/*/reports",
 					// 운영 강제 종료(DEAL-09). 빠뜨리면 CsrfFilter가 권한 판정 **전에** 403으로
 					// 끊어, ADMIN이 아닌 호출과 CSRF 누락이 구분되지 않는다.
-					"/api/v1/admin/auctions/*/force-end"
+					"/api/v1/admin/auctions/*/force-end",
+					// 판매자 종료(ROOM-09, S15P11A704-687). 위 강제 종료와 같은 이유이고,
+					// 여기서는 403이 명세의 401·403(판매자 아님)을 함께 덮어 구분이 사라진다.
+					"/api/v1/auctions/*/end"
 				)
 			)
 			.exceptionHandling(exception -> exception

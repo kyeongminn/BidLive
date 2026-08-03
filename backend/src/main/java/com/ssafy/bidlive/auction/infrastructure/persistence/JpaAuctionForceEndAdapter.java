@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import com.ssafy.bidlive.auction.application.AuctionForceEndPersistence;
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
+import com.ssafy.bidlive.auction.domain.AuctionTerminationReason;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 
@@ -13,13 +14,19 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JpaAuctionForceEndAdapter implements AuctionForceEndPersistence {
 
+	/**
+	 * 판매자 판정에 쓸 `seller_member_id`는 `product`에 있다 — 방송 시작(ROOM-05) 어댑터와 같은 조인이다.
+	 * 운영 강제 종료는 이 값을 보지 않지만, 두 종료가 같은 대상 조회를 쓰므로 함께 읽는다.
+	 */
 	private static final String FIND_TARGET = """
 		SELECT
-			auction_room_id,
-			status,
-			(deleted_at IS NOT NULL)
-		FROM auction_room
-		WHERE auction_room_id = :auctionId
+			ar.auction_room_id,
+			p.seller_member_id,
+			ar.status,
+			(ar.deleted_at IS NOT NULL)
+		FROM auction_room ar
+		JOIN product p ON p.product_id = ar.product_id
+		WHERE ar.auction_room_id = :auctionId
 		""";
 
 	/**
@@ -60,8 +67,8 @@ public class JpaAuctionForceEndAdapter implements AuctionForceEndPersistence {
 		)
 		VALUES (
 			:auctionId,
-			'CANCELLED',
-			'FORCED',
+			:resultStatus,
+			:terminationReason,
 			:validBidderCount,
 			:totalBidCount
 		)
@@ -127,8 +134,9 @@ public class JpaAuctionForceEndAdapter implements AuctionForceEndPersistence {
 		Object[] row = (Object[]) rows.getFirst();
 		return Optional.of(new ForceEndTarget(
 			((Number) row[0]).longValue(),
-			(String) row[1],
-			(Boolean) row[2]
+			((Number) row[1]).longValue(),
+			(String) row[2],
+			(Boolean) row[3]
 		));
 	}
 
@@ -144,9 +152,15 @@ public class JpaAuctionForceEndAdapter implements AuctionForceEndPersistence {
 	}
 
 	@Override
-	public long createResultIfAbsent(long auctionId, ResultCounts counts) {
+	public long createResultIfAbsent(
+		long auctionId,
+		ResultCounts counts,
+		AuctionTerminationReason reason
+	) {
 		List<?> inserted = entityManager.createNativeQuery(INSERT_RESULT)
 			.setParameter("auctionId", auctionId)
+			.setParameter("resultStatus", reason.resultStatus())
+			.setParameter("terminationReason", reason.terminationReason())
 			.setParameter("validBidderCount", counts.validBidderCount())
 			.setParameter("totalBidCount", counts.totalBidCount())
 			.getResultList();

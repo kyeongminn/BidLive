@@ -12,7 +12,9 @@ import java.util.List;
 import com.ssafy.bidlive.auction.application.AuctionForceEndPersistence.OutstandingBidHold;
 import com.ssafy.bidlive.auction.application.AuctionForceEndPersistence.ResultCounts;
 import com.ssafy.bidlive.auction.domain.AuctionCanceledEvent;
+import com.ssafy.bidlive.auction.domain.AuctionSellerEndErrorCode;
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
+import com.ssafy.bidlive.auction.domain.AuctionTerminationReason;
 import com.ssafy.bidlive.prediction.application.PredictionSettlementCommand;
 import com.ssafy.bidlive.prediction.application.PredictionSettlementResult;
 import com.ssafy.bidlive.prediction.application.PredictionSettlementService;
@@ -54,6 +56,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuctionForceEndService {
 
 	private static final String RELEASE_IDEMPOTENCY_PREFIX = "force-end:bid:";
+
+	/**
+	 * 판매자 종료의 사유 문구. 운영 종료와 달리 사람이 적어 넣는 값이 아니라 고정이다 —
+	 * 「왜 끝냈는가」는 판매자의 사정이고 참여자에게 물어 전할 계약이 없다.
+	 * 결과 화면의 문구는 `termination_reason=HOST_LEFT`를 보고 서버가 따로 만든다.
+	 */
+	private static final String HOST_LEFT_REASON = "판매자가 방송을 종료했어요";
 
 	private final AuctionForceEndPersistence persistence;
 	private final TradePointOperationService tradePointOperationService;
@@ -113,15 +122,81 @@ public class AuctionForceEndService {
 			throw new AuctionForceEndException(AUCTION_NOT_ENDABLE);
 		}
 
+		return endWithoutSale(auctionId, AuctionTerminationReason.FORCED, reason);
+	}
+
+	/**
+	 * ROOM-09 판매자 종료. 판매자가 진행 콘솔에서 방송을 끝낼 때 경매도 함께 닫는다.
+	 *
+	 * <p><b>낙찰이 나지 않는다.</b> 마감 시각까지 간 정상 종료가 아니므로 `HOST_LEFT` 유찰로 닫고
+	 * 입찰 홀드를 전액 해제한다 — 입찰이 있었더라도 그렇다. 그 짝(`NO_SALE`/`HOST_LEFT`)은
+	 * 명세가 이미 정해 둔 것이고(`auction_result.termination_reason`), 결과 조회·유찰 화면이
+	 * 「판매자 이탈로 종료됐어요」로 이미 처리하고 있었다. 낙찰까지 내려면 종료가 아니라
+	 * <b>마감을 당기는</b> 별개 동작이라 이 API가 할 일이 아니다.
+	 *
+	 * <p>판정 순서가 계약이다: 인증(401) → 없음·삭제됨(404) → 판매자 아님(403) → 종료 불가(409).
+	 * 삭제된 방을 404로 감추는 것이 운영 종료와 다르다 — 이쪽은 아무 회원이나 부를 수 있는
+	 * 경로라 남의 방 존재 여부를 알려 줄 이유가 없다.
+	 */
+	@Transactional
+	public AuctionForceEndResult endBySeller(long auctionId, Long memberId) {
+		if (auctionId <= 0) {
+			throw new AuctionSellerEndException(AuctionSellerEndErrorCode.INVALID_AUCTION_ID);
+		}
+		if (memberId == null) {
+			throw new AuctionSellerEndException(AuctionSellerEndErrorCode.UNAUTHORIZED);
+		}
+
+		AuctionForceEndPersistence.ForceEndTarget target = persistence
+			.findTarget(auctionId)
+			.filter(found -> !found.deleted())
+			.orElseThrow(() -> new AuctionSellerEndException(
+				AuctionSellerEndErrorCode.AUCTION_NOT_FOUND
+			));
+		if (!memberId.equals(target.sellerMemberId())) {
+			throw new AuctionSellerEndException(
+				AuctionSellerEndErrorCode.NOT_AUCTION_SELLER
+			);
+		}
+		if (!endable(target.status())) {
+			throw new AuctionSellerEndException(
+				AuctionSellerEndErrorCode.AUCTION_NOT_ENDABLE
+			);
+		}
+
+		return endWithoutSale(
+			auctionId,
+			AuctionTerminationReason.HOST_LEFT,
+			HOST_LEFT_REASON
+		);
+	}
+
+	/**
+	 * 두 종료가 공유하는 마감 절차다. 대상 판정만 진입 메서드가 각자 하고, 여기부터는 같다 —
+	 * 상태 전이·결과 행·홀드 해제·예측 환급·이벤트 발행.
+	 *
+	 * <p>전이가 0행이면 그 사이 다른 요청이 먼저 끝낸 것이라 환급 단계에 도달하지 않는다.
+	 * 예외 타입은 진입 경로마다 달라야 해서 호출부가 넘긴 사유로 갈라 던진다.
+	 */
+	private AuctionForceEndResult endWithoutSale(
+		long auctionId,
+		AuctionTerminationReason terminationReason,
+		String reason
+	) {
 		Instant endedAt = clock.instant();
 		if (persistence.markEnded(auctionId, endedAt) == 0) {
-			throw new AuctionForceEndException(AUCTION_NOT_ENDABLE);
+			throw notEndable(terminationReason);
 		}
 
 		ResultCounts counts = persistence.countBids(auctionId);
-		long auctionResultId = persistence.createResultIfAbsent(auctionId, counts);
+		long auctionResultId = persistence.createResultIfAbsent(
+			auctionId,
+			counts,
+			terminationReason
+		);
 
 		ReleaseSummary released = releaseBidHolds(auctionId);
+		// 예측 환급은 두 종료가 같다 — 낙찰가가 없으면 적중 판정 자체가 성립하지 않아 전액 환급이다.
 		PredictionSettlementResult refunded = predictionSettlementService.settle(
 			new PredictionSettlementCommand(
 				auctionId,
@@ -132,7 +207,7 @@ public class AuctionForceEndService {
 		);
 
 		eventPublisher.publishEvent(
-			new AuctionCanceledEvent(auctionId, reason, endedAt)
+			new AuctionCanceledEvent(auctionId, terminationReason, reason, endedAt)
 		);
 		return new AuctionForceEndResult(
 			auctionId,
@@ -141,6 +216,12 @@ public class AuctionForceEndService {
 			released.amount(),
 			refunded.settledCount()
 		);
+	}
+
+	private RuntimeException notEndable(AuctionTerminationReason terminationReason) {
+		return terminationReason == AuctionTerminationReason.HOST_LEFT
+			? new AuctionSellerEndException(AuctionSellerEndErrorCode.AUCTION_NOT_ENDABLE)
+			: new AuctionForceEndException(AUCTION_NOT_ENDABLE);
 	}
 
 	private ReleaseSummary releaseBidHolds(long auctionId) {

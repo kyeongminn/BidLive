@@ -20,6 +20,8 @@ import com.ssafy.bidlive.auction.application.AuctionForceEndPersistence.Outstand
 import com.ssafy.bidlive.auction.application.AuctionForceEndPersistence.ResultCounts;
 import com.ssafy.bidlive.auction.domain.AuctionCanceledEvent;
 import com.ssafy.bidlive.auction.domain.AuctionForceEndErrorCode;
+import com.ssafy.bidlive.auction.domain.AuctionSellerEndErrorCode;
+import com.ssafy.bidlive.auction.domain.AuctionTerminationReason;
 import com.ssafy.bidlive.prediction.application.PredictionSettlementCommand;
 import com.ssafy.bidlive.prediction.application.PredictionSettlementResult;
 import com.ssafy.bidlive.prediction.application.PredictionSettlementService;
@@ -43,6 +45,7 @@ import org.springframework.context.ApplicationEventPublisher;
 class AuctionForceEndServiceTest {
 
 	private static final long AUCTION_ID = 42L;
+	private static final long SELLER_ID = 7L;
 	private static final long RESULT_ID = 900L;
 	private static final String REASON = "POLICY_VIOLATION";
 	private static final Instant NOW = Instant.parse("2026-07-31T06:00:00Z");
@@ -74,7 +77,7 @@ class AuctionForceEndServiceTest {
 		givenTarget("LIVE");
 		when(persistence.markEnded(AUCTION_ID, NOW)).thenReturn(1);
 		when(persistence.countBids(AUCTION_ID)).thenReturn(new ResultCounts(3, 5));
-		when(persistence.createResultIfAbsent(AUCTION_ID, new ResultCounts(3, 5)))
+		when(persistence.createResultIfAbsent(AUCTION_ID, new ResultCounts(3, 5), AuctionTerminationReason.FORCED))
 			.thenReturn(RESULT_ID);
 		when(persistence.findOutstandingBidHolds(AUCTION_ID)).thenReturn(List.of(
 			new OutstandingBidHold(11L, 100L, 5_000L),
@@ -149,7 +152,7 @@ class AuctionForceEndServiceTest {
 	@Test
 	void rejectsDeletedAuction() {
 		when(persistence.findTarget(AUCTION_ID))
-			.thenReturn(Optional.of(new ForceEndTarget(AUCTION_ID, "WAITING", true)));
+			.thenReturn(Optional.of(new ForceEndTarget(AUCTION_ID, SELLER_ID, "WAITING", true)));
 
 		assertThatThrownBy(() -> service.forceEnd(AUCTION_ID, REASON))
 			.isInstanceOf(AuctionForceEndException.class)
@@ -194,18 +197,124 @@ class AuctionForceEndServiceTest {
 
 	private void givenTarget(String status) {
 		when(persistence.findTarget(AUCTION_ID))
-			.thenReturn(Optional.of(new ForceEndTarget(AUCTION_ID, status, false)));
+			.thenReturn(Optional.of(new ForceEndTarget(AUCTION_ID, SELLER_ID, status, false)));
 	}
 
 	private void givenEndableAuctionWithNoHolds(String status) {
 		givenTarget(status);
 		when(persistence.markEnded(AUCTION_ID, NOW)).thenReturn(1);
 		when(persistence.countBids(AUCTION_ID)).thenReturn(new ResultCounts(0, 0));
-		when(persistence.createResultIfAbsent(anyLong(), any())).thenReturn(RESULT_ID);
+		when(persistence.createResultIfAbsent(anyLong(), any(), any())).thenReturn(RESULT_ID);
 		when(persistence.findOutstandingBidHolds(AUCTION_ID)).thenReturn(List.of());
 		when(predictionSettlementService.settle(any()))
 			.thenReturn(new PredictionSettlementResult(
 				AUCTION_ID, 0, 0, 0, 0L, 0L
 			));
+	}
+
+	// ── ROOM-09 판매자 종료 (S15P11A704-687) ──
+	//
+	// 운영 종료와 마감 절차는 같고 대상 판정만 다르다. 여기서 깨지면 조용히 틀리는 것들:
+	// 소유 판정이 새면 **남이 내 방을 끝낼 수 있고**, 사유가 FORCED로 나가면 참여자 화면이
+	// 「운영팀이 종료했어요」로 거짓말을 한다.
+
+	@Test
+	void sellerEndRejectsAnonymousCaller() {
+		assertThatThrownBy(() -> service.endBySeller(AUCTION_ID, null))
+			.isInstanceOf(AuctionSellerEndException.class)
+			.extracting(e -> ((AuctionSellerEndException) e).getErrorCode())
+			.isEqualTo(AuctionSellerEndErrorCode.UNAUTHORIZED);
+		verifyNoInteractions(persistence);
+	}
+
+	@Test
+	void sellerEndRejectsNonSeller() {
+		givenTarget("LIVE");
+
+		assertThatThrownBy(() -> service.endBySeller(AUCTION_ID, SELLER_ID + 1))
+			.isInstanceOf(AuctionSellerEndException.class)
+			.extracting(e -> ((AuctionSellerEndException) e).getErrorCode())
+			.isEqualTo(AuctionSellerEndErrorCode.NOT_AUCTION_SELLER);
+		verify(persistence, never()).markEnded(anyLong(), any());
+	}
+
+	/** 운영 종료는 삭제된 방을 409로 알려 주지만, 이쪽은 아무나 부를 수 있어 존재를 감춘다. */
+	@Test
+	void sellerEndHidesDeletedAuctionAsNotFound() {
+		when(persistence.findTarget(AUCTION_ID))
+			.thenReturn(Optional.of(new ForceEndTarget(AUCTION_ID, SELLER_ID, "LIVE", true)));
+
+		assertThatThrownBy(() -> service.endBySeller(AUCTION_ID, SELLER_ID))
+			.isInstanceOf(AuctionSellerEndException.class)
+			.extracting(e -> ((AuctionSellerEndException) e).getErrorCode())
+			.isEqualTo(AuctionSellerEndErrorCode.AUCTION_NOT_FOUND);
+	}
+
+	@Test
+	void sellerEndRejectsAlreadyEndedAuction() {
+		givenTarget("ENDED");
+
+		assertThatThrownBy(() -> service.endBySeller(AUCTION_ID, SELLER_ID))
+			.isInstanceOf(AuctionSellerEndException.class)
+			.extracting(e -> ((AuctionSellerEndException) e).getErrorCode())
+			.isEqualTo(AuctionSellerEndErrorCode.AUCTION_NOT_ENDABLE);
+		verify(persistence, never()).markEnded(anyLong(), any());
+	}
+
+	/** 전이가 0행이면 그 사이 다른 요청이 먼저 끝낸 것이다 — 환급 단계에 도달하면 중복 환급이 된다. */
+	@Test
+	void sellerEndStopsWhenTransitionLostRace() {
+		givenTarget("LIVE");
+		when(persistence.markEnded(AUCTION_ID, NOW)).thenReturn(0);
+
+		assertThatThrownBy(() -> service.endBySeller(AUCTION_ID, SELLER_ID))
+			.isInstanceOf(AuctionSellerEndException.class)
+			.extracting(e -> ((AuctionSellerEndException) e).getErrorCode())
+			.isEqualTo(AuctionSellerEndErrorCode.AUCTION_NOT_ENDABLE);
+		verifyNoInteractions(predictionSettlementService);
+	}
+
+	@Test
+	void sellerEndRecordsHostLeftAndPublishesThatReason() {
+		givenEndableAuctionWithNoHolds("LIVE");
+
+		service.endBySeller(AUCTION_ID, SELLER_ID);
+
+		verify(persistence).createResultIfAbsent(
+			AUCTION_ID,
+			new ResultCounts(0, 0),
+			AuctionTerminationReason.HOST_LEFT
+		);
+		ArgumentCaptor<AuctionCanceledEvent> captor =
+			ArgumentCaptor.forClass(AuctionCanceledEvent.class);
+		verify(eventPublisher).publishEvent(captor.capture());
+		assertThat(captor.getValue().terminationReason())
+			.isEqualTo(AuctionTerminationReason.HOST_LEFT);
+	}
+
+	/** 입찰이 있어도 낙찰로 넘어가지 않는다 — 홀드는 전액 해제고 결과는 유찰이다. */
+	@Test
+	void sellerEndReleasesHoldsWithoutAwardingWinner() {
+		givenTarget("LIVE");
+		when(persistence.markEnded(AUCTION_ID, NOW)).thenReturn(1);
+		when(persistence.countBids(AUCTION_ID)).thenReturn(new ResultCounts(2, 3));
+		when(persistence.createResultIfAbsent(anyLong(), any(), any())).thenReturn(RESULT_ID);
+		when(persistence.findOutstandingBidHolds(AUCTION_ID)).thenReturn(List.of(
+			new OutstandingBidHold(11L, 100L, 5_000L),
+			new OutstandingBidHold(12L, 200L, 7_000L)
+		));
+		when(predictionSettlementService.settle(any()))
+			.thenReturn(new PredictionSettlementResult(AUCTION_ID, 0, 0, 0, 0L, 0L));
+
+		AuctionForceEndResult result = service.endBySeller(AUCTION_ID, SELLER_ID);
+
+		assertThat(result.releasedHoldCount()).isEqualTo(2);
+		assertThat(result.releasedHoldAmount()).isEqualTo(12_000L);
+		verify(tradePointOperationService).release(
+			PointLedgerReferenceType.BID, 11L, 100L, 5_000L, "force-end:bid:11"
+		);
+		verify(tradePointOperationService).release(
+			PointLedgerReferenceType.BID, 12L, 200L, 7_000L, "force-end:bid:12"
+		);
 	}
 }

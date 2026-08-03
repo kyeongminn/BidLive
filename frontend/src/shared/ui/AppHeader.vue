@@ -120,13 +120,22 @@ const chipStatusNote = computed(() => {
       <RouterLink v-if="auth.isLoggedIn" to="/rooms/new" class="hover:text-ink">방 개설</RouterLink>
       <!-- 끝나지 않은 내 방이 있을 때만 (S15P11A704-692). 목적지가 방 번호에 매여 있어 상시 노출이
            불가능한 항목이라, 갈 곳이 정해졌을 때만 나타난다. 다른 항목과 달리 점을 붙여 구분한다 —
-           같은 모양으로 두면 없다가 생기는 항목이 nav가 흔들린 것처럼 보인다. -->
+           같은 모양으로 두면 없다가 생기는 항목이 nav가 흔들린 것처럼 보인다.
+
+           **점 색이 방 상태를 따라간다.** 레드는 「지금 벌어지는 일」 전용 기능색이라(규칙 1),
+           대기 중인 방을 가리키면서 라이브 점을 달면 화면이 거짓말을 한다 — 실제로 방송을 끝낸 뒤
+           대기 방 하나가 남았을 때 「종료했는데 왜 안 없어지냐」로 읽혔다. 예정된 일은 슬레이트다. -->
       <RouterLink
         v-if="auth.isLoggedIn && hostedConsole.roomId !== null"
         :to="{ name: 'console', params: { id: hostedConsole.roomId } }"
-        class="text-terra-d hover:text-terra inline-flex items-center gap-1.5 font-semibold"
+        class="hover:text-ink inline-flex items-center gap-1.5 font-semibold"
+        :class="hostedConsole.isLive ? 'text-terra-d hover:text-terra' : 'text-slate-tint-text'"
       >
-        <span class="bg-terra h-1.5 w-1.5 rounded-full" aria-hidden="true" />
+        <span
+          class="h-1.5 w-1.5 rounded-full"
+          :class="hostedConsole.isLive ? 'bg-terra' : 'bg-slate'"
+          aria-hidden="true"
+        />
         진행 콘솔
       </RouterLink>
       <RouterLink v-if="auth.isLoggedIn" to="/me" class="hover:text-ink">마이페이지</RouterLink>
