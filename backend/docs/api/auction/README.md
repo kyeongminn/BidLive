@@ -22,6 +22,7 @@
 | `ROOM-05, LIVE-02` | `POST` | `/api/v1/auction-rooms/{auctionId}/start` | 확정 | [경매 방송 시작](./room-05-live-02-post-auction-rooms-by-auctionid-start-4bf776eb.md) |
 | `ROOM-07` | `POST` | `/api/v1/auction-rooms/{auctionId}/join` | 확정 | [대기방 입장 및 상태 조회](./room-07-post-auction-rooms-by-auctionid-join-9e0776eb.md) |
 | `ROOM-08` | `GET` | `/api/v1/auction-rooms/upcoming` | 확정 | [곧 시작 경매 조회](./room-08-get-auction-rooms-upcoming-d7d776eb.md) |
+| `ROOM-09` | `POST` | `/api/v1/auctions/{auctionId}/end` | 확정 | [판매자 경매 종료](./room-09-post-auctions-by-auctionid-end.md) |
 
 ## WebSocket 이벤트
 

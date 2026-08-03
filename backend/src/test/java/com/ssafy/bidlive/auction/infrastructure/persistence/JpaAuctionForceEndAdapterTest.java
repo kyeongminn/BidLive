@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.List;
 
 import com.ssafy.bidlive.auction.application.AuctionForceEndPersistence.ResultCounts;
+import com.ssafy.bidlive.auction.domain.AuctionTerminationReason;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,11 +39,12 @@ class JpaAuctionForceEndAdapterTest {
 	void mapsForceEndTargetProjection() {
 		// 배열 하나를 `List.of`에 넘기면 varargs로 펼쳐져 원소 3개짜리 리스트가 된다.
 		when(query.getResultList()).thenReturn(Collections.singletonList(
-			new Object[]{42L, "LIVE", Boolean.FALSE}
+			new Object[]{42L, 7L, "LIVE", Boolean.FALSE}
 		));
 
 		assertThat(adapter.findTarget(42L)).hasValueSatisfying(target -> {
 			assertThat(target.auctionId()).isEqualTo(42L);
+			assertThat(target.sellerMemberId()).isEqualTo(7L);
 			assertThat(target.status()).isEqualTo("LIVE");
 			assertThat(target.deleted()).isFalse();
 		});
@@ -59,7 +61,7 @@ class JpaAuctionForceEndAdapterTest {
 	void returnsInsertedResultIdWhenRowWasCreated() {
 		when(query.getResultList()).thenReturn(List.<Object>of(900L));
 
-		assertThat(adapter.createResultIfAbsent(42L, new ResultCounts(3, 5)))
+		assertThat(adapter.createResultIfAbsent(42L, new ResultCounts(3, 5), AuctionTerminationReason.FORCED))
 			.isEqualTo(900L);
 	}
 
@@ -70,7 +72,7 @@ class JpaAuctionForceEndAdapterTest {
 		when(query.getResultList()).thenReturn(List.of());
 		when(query.getSingleResult()).thenReturn(900L);
 
-		assertThat(adapter.createResultIfAbsent(42L, new ResultCounts(0, 0)))
+		assertThat(adapter.createResultIfAbsent(42L, new ResultCounts(0, 0), AuctionTerminationReason.FORCED))
 			.isEqualTo(900L);
 	}
 

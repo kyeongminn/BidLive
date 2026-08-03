@@ -3,6 +3,7 @@ package com.ssafy.bidlive.auction.infrastructure;
 import java.time.Instant;
 
 import com.ssafy.bidlive.auction.domain.AuctionCanceledEvent;
+import com.ssafy.bidlive.auction.domain.AuctionTerminationReason;
 import com.ssafy.bidlive.common.event.WsEvent;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,7 @@ public class StompAuctionCanceledEventPublisher {
 
 	static final String DESTINATION_PATTERN = "/topic/auctions/%d";
 	static final String EVENT_TYPE = "AUCTION_CANCELED";
+	static final String NO_SALE_EVENT_TYPE = "AUCTION_NO_SALE";
 	static final String RESULT_PATH_PATTERN = "/rooms/%d/nosale";
 
 	private final SimpMessagingTemplate messagingTemplate;
@@ -36,18 +38,38 @@ public class StompAuctionCanceledEventPublisher {
 		this.messagingTemplate = messagingTemplate;
 	}
 
+	/**
+	 * 사유에 따라 <b>다른 이벤트 타입</b>으로 나간다 (S15P11A704-687).
+	 *
+	 * <p>내부적으로는 같은 사실(낙찰 없이 닫혔다)이지만 참여자에게는 다른 일이다 —
+	 * `AUCTION_CANCELED`는 프론트에서 「운영팀이 이 방송을 종료했어요」로 그려지므로, 판매자가
+	 * 끝낸 방에 그걸 띄우면 화면이 거짓말을 한다. 판매자 종료는 `AUCTION_NO_SALE`로 나간다 —
+	 * 그 이벤트의 명세 「발생 시점」이 <b>"유효 입찰이 없거나 낙찰 없이 경매가 종료되었을 때"</b>라
+	 * 이 경우를 이미 포함하고, `reason` 필드가 `HOST_LEFT`를 그대로 실어 나른다.
+	 *
+	 * <p>두 이벤트의 data가 다르다 — `AUCTION_CANCELED`만 `resultPath`를 준다. 유찰 이벤트 명세의
+	 * data는 `reason`·`endedAt` 둘뿐이라 거기에 없는 필드를 얹지 않는다.
+	 */
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void onCanceled(AuctionCanceledEvent event) {
 		messagingTemplate.convertAndSend(
 			DESTINATION_PATTERN.formatted(event.auctionId()),
-			new WsEvent<>(
-				EVENT_TYPE,
-				new AuctionCanceledData(
-					event.reason(),
-					event.endedAt(),
-					RESULT_PATH_PATTERN.formatted(event.auctionId())
+			event.terminationReason() == AuctionTerminationReason.HOST_LEFT
+				? new WsEvent<>(
+					NO_SALE_EVENT_TYPE,
+					new AuctionNoSaleData(
+						event.terminationReason().terminationReason(),
+						event.endedAt()
+					)
 				)
-			)
+				: new WsEvent<>(
+					EVENT_TYPE,
+					new AuctionCanceledData(
+						event.reason(),
+						event.endedAt(),
+						RESULT_PATH_PATTERN.formatted(event.auctionId())
+					)
+				)
 		);
 	}
 
@@ -62,6 +84,16 @@ public class StompAuctionCanceledEventPublisher {
 		String reason,
 		Instant endedAt,
 		String resultPath
+	) {
+	}
+
+	/**
+	 * `AUCTION_NO_SALE` 명세의 data 2필드. 정산 엔진이 마감 유찰에 쓰는 것과 같은 모양이라
+	 * 프론트는 두 경로를 구분하지 않고 `reason`으로만 사유를 가른다.
+	 */
+	record AuctionNoSaleData(
+		String reason,
+		Instant endedAt
 	) {
 	}
 }
