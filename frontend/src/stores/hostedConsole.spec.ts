@@ -30,6 +30,7 @@ describe('useHostedConsoleStore', () => {
     await store.load()
 
     expect(store.roomId).toBe(11)
+    expect(store.isLive).toBe(false)
   })
 
   it('방송 중인 방이 예정된 방보다 먼저다 — 판매자가 찾는 건 지금 도는 방이다', async () => {
@@ -44,6 +45,7 @@ describe('useHostedConsoleStore', () => {
     await store.load()
 
     expect(store.roomId).toBe(21)
+    expect(store.isLive).toBe(true)
   })
 
   /**
