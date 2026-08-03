@@ -326,7 +326,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="bg-cream min-h-screen px-6 py-8">
+  <!-- 세로 여백을 조인다 (S15P11A704-691) — 진행 중에 스크롤해서 지표를 확인하게 두지 않는다.
+       이 화면은 방송하는 동안 계속 띄워 두는 곳이라 한 화면에 들어오는 것이 밀도보다 중요하다. -->
+  <main class="bg-cream min-h-screen px-6 py-6">
     <!-- 판매자 아님 — 방 상세의 `isSeller`가 판정한다 (S15P11A704-326) -->
     <div v-if="notSeller" class="mx-auto w-full max-w-[560px] py-20 text-center">
       <p class="text-ink text-lg font-bold">이 방의 판매자만 진행 콘솔을 쓸 수 있어요</p>
@@ -340,7 +342,7 @@ onUnmounted(() => {
     </div>
 
     <div v-else class="mx-auto w-full max-w-[1180px]">
-      <h1 class="text-ink mb-4.5 text-[28px] font-bold tracking-tight">진행 콘솔</h1>
+      <h1 class="text-ink mb-3 text-[22px] font-bold tracking-tight">진행 콘솔</h1>
 
       <p
         v-if="consoleNotice"
@@ -363,41 +365,96 @@ onUnmounted(() => {
       -->
       <div class="grid gap-4 lg:grid-cols-[1fr_400px]">
         <div class="flex min-w-0 flex-col gap-4">
-          <!-- 카메라 — 프리뷰가 `aspect-video w-full`이라 **감싼 폭이 곧 프리뷰 크기**다.
-               왼쪽 열은 lg에서 740px 이상이라 그대로 두면 프리뷰만 740×416이 된다. 자기 구도·조명을
-               점검하는 용도에 그만한 크기는 필요 없고 아래 지표가 화면 밖으로 밀리므로 560px로 잡는다
-               (약 560×315 — 오른쪽에 있던 368×207보다 크다). -->
+          <!-- 카메라 카드. 프리뷰 옆 자리를 **상태·제목·진행 제어가 채운다**(S15P11A704-691) —
+               프리뷰가 16:9라 폭을 카드만큼 주면 높이가 그만큼 따라오고, 좁게 잡으면 오른쪽이 빈다.
+               둘을 나란히 두면 그 여백이 사라지면서 화면 높이도 같이 줄어든다. -->
           <aside class="bg-surface border-line rounded-2xl border p-4">
-            <div class="max-w-[560px]">
-              <BroadcastSlot
-                :state="displayState"
-                :pending="actionPending"
-                :confirming="endConfirming"
-                :delete-confirming="deleteConfirming"
-                :delete-pending="deletePending"
-                @end="endBroadcast"
-                @delete="requestDelete"
-              />
-            </div>
+            <BroadcastSlot
+              :state="displayState"
+              :pending="actionPending"
+              :confirming="endConfirming"
+              @end="endBroadcast"
+            >
+              <template #status>
+                <div class="flex items-center gap-2">
+                  <span
+                    v-if="displayState === 'live'"
+                    class="bg-terra text-on-dark inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                  >
+                    <span class="bg-on-dark h-1.5 w-1.5 rounded-full" aria-hidden="true" />LIVE
+                  </span>
+                  <span
+                    v-else
+                    class="bg-slate-tint text-slate-tint-text rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                  >
+                    대기
+                  </span>
+                  <span class="text-ink truncate text-base font-bold tracking-tight">
+                    {{ roomTitle }}
+                  </span>
+                </div>
+
+                <!-- 라이브 액션 — 연장은 방송 제어라 종료 버튼과 같은 자리에 둔다 -->
+                <div v-if="displayState === 'live'" class="mt-4">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <button
+                      type="button"
+                      class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-4.5 py-2.5 text-[13.5px] font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                      :disabled="!canExtend"
+                      @click="extendFiveMinutes"
+                    >
+                      ＋ 방송 5분 연장
+                    </button>
+                    <span class="text-faint text-[12.5px] tabular-nums">
+                      잔여
+                      <b class="text-ink">
+                        {{ remainingExtensions ?? '—' }} / {{ MAX_EXTENSIONS }}회
+                      </b>
+                    </span>
+                  </div>
+                  <p class="text-faint mt-1.5 text-[11.5px]">
+                    ※ 남은 시간 1분 미만에는 연장할 수 없어요
+                  </p>
+                </div>
+
+                <!-- 대기 액션 — 카메라를 확인하고 그대로 시작하는 흐름이라 프리뷰 옆이 제자리다.
+                     「방 삭제」는 여기 하나뿐이다(S15P11A704-691): BroadcastSlot이 그리던 같은 뜻의
+                     「방 삭제하기」를 없앴다. 되돌릴 수 없는 동작의 진입점이 한 화면에 둘 있으면 안 된다. -->
+                <div v-else class="mt-4 sm:mt-auto">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-4.5 py-2.5 text-[13.5px] font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                      :disabled="actionPending"
+                      @click="startNow"
+                    >
+                      지금 시작하기
+                    </button>
+                    <RouterLink
+                      :to="`/rooms/${auctionId}/edit`"
+                      class="border-line text-dim rounded-xl border px-3.5 py-2.5 text-[13px] font-semibold transition"
+                    >
+                      방 수정
+                    </RouterLink>
+                    <button
+                      type="button"
+                      class="rounded-xl border px-3.5 py-2.5 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
+                      :class="deleteConfirming ? 'border-red text-red' : 'border-line text-dim'"
+                      :disabled="deletePending"
+                      @click="requestDelete"
+                    >
+                      {{ deleteConfirming ? '한 번 더 누르면 삭제' : '방 삭제' }}
+                    </button>
+                  </div>
+                  <p class="text-faint mt-1.5 text-[11.5px]">
+                    ※ 예정 시각 전에도 시작할 수 있어요 · 방 수정·삭제는 시작 전에만 가능해요
+                  </p>
+                </div>
+              </template>
+            </BroadcastSlot>
           </aside>
 
-          <section class="bg-surface border-line rounded-2xl border p-5">
-            <div class="flex items-center gap-2">
-              <span
-                v-if="displayState === 'live'"
-                class="bg-terra text-on-dark inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold"
-              >
-                <span class="bg-on-dark h-1.5 w-1.5 rounded-full" aria-hidden="true" />LIVE
-              </span>
-              <span
-                v-else
-                class="bg-slate-tint text-slate-tint-text rounded-full px-2.5 py-1 text-[11px] font-semibold"
-              >
-                대기
-              </span>
-              <span class="text-ink text-base font-bold tracking-tight">{{ roomTitle }}</span>
-            </div>
-
+          <section class="bg-surface border-line rounded-2xl border p-4">
             <ConsoleMetrics
               :state="displayState"
               :bid-count="live.bidCount"
@@ -408,58 +465,6 @@ onUnmounted(() => {
               :remaining-urgent="remainingUrgent"
               :starts-in-display="startsInDisplay"
             />
-
-            <!-- 라이브 액션 -->
-            <div v-if="displayState === 'live'" class="mt-5">
-              <div class="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
-                  :disabled="!canExtend"
-                  @click="extendFiveMinutes"
-                >
-                  ＋ 방송 5분 연장
-                </button>
-                <span class="text-faint text-[12.5px] tabular-nums">
-                  잔여
-                  <b class="text-ink">{{ remainingExtensions ?? '—' }} / {{ MAX_EXTENSIONS }}회</b>
-                </span>
-              </div>
-              <p class="text-faint mt-2 text-[11.5px]">※ 남은 시간 1분 미만에는 연장할 수 없어요</p>
-            </div>
-
-            <!-- 대기 액션 -->
-            <div v-else class="mt-5">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  class="bg-terra text-on-dark hover:bg-terra-d rounded-xl px-5.5 py-3 text-sm font-semibold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
-                  :disabled="actionPending"
-                  @click="startNow"
-                >
-                  지금 시작하기
-                </button>
-                <RouterLink
-                  :to="`/rooms/${auctionId}/edit`"
-                  class="border-line text-dim rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition"
-                >
-                  방 수정
-                </RouterLink>
-                <button
-                  type="button"
-                  class="rounded-xl border px-4.5 py-3 text-[13.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-                  :class="deleteConfirming ? 'border-red text-red' : 'border-line text-dim'"
-                  :disabled="deletePending"
-                  @click="requestDelete"
-                >
-                  {{ deleteConfirming ? '한 번 더 누르면 삭제' : '방 삭제' }}
-                </button>
-              </div>
-              <p class="text-faint mt-2 text-[11.5px]">
-                ※ 예정 시각 전에도 시작할 수 있어요 · 시작하면 대기 중인 참여자가 자동으로 넘어와요.
-                방 수정·삭제는 시작 전에만 가능해요
-              </p>
-            </div>
 
             <p v-if="actionError" class="text-red mt-3 text-[12px]" role="alert">
               {{ actionError }}
@@ -497,7 +502,10 @@ onUnmounted(() => {
              `can-pin`·`can-delete`는 방 상세의 `isSeller`로 가른다(라이브 화면과 같은 판정).
              상세를 아직 못 받았으면 false다 — 모르는 채로 켜면 서버가 403으로 되돌린다.
              운영자(ADMIN)는 넓히지 않는다: 콘솔은 판매자 화면이고 운영자가 지울 자리는 라이브다. -->
-        <div class="h-[400px] lg:h-auto lg:min-h-[560px]">
+        <!-- 바닥값이 왼쪽 열보다 크면 **이쪽이 페이지 높이를 정해 버린다**(S15P11A704-691에서 실측).
+             691이 왼쪽을 압축한 뒤 560px는 실제로 그렇게 굳어 스크롤을 만들었다. 왼쪽이 대기 상태에서
+             가장 짧을 때(약 470px)보다 낮게 잡아, 높이는 늘 왼쪽이 정하고 이 값은 보험으로만 둔다. -->
+        <div class="h-[400px] lg:h-auto lg:min-h-[420px]">
           <!-- `can-ask-question`을 끈다 — 질문 큐를 받는 쪽이 판매자라 자기 메시지를 자기 큐에
                  넣는 동작에 뜻이 없다. 반대로 `highlight-questions`는 켠다: 어느 채팅이 질문으로
                  올라갔는지는 같은 화면의 질문 큐와 대조하며 봐야 한다. -->
