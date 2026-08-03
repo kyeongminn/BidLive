@@ -78,13 +78,17 @@ class RedisRefreshTokenSessionStoreTest {
 			any(List.class),
 			eq("42"),
 			eq("42"),
-			eq("120000")
+			eq("120000"),
+			eq("replacement-token-value"),
+			eq("10000")
 		)).thenReturn(1L);
 
 		boolean rotated = store.rotate(
 			current,
 			replacement,
-			Duration.ofMinutes(2)
+			"replacement-token-value",
+			Duration.ofMinutes(2),
+			Duration.ofSeconds(10)
 		);
 
 		assertThat(rotated).isTrue();
@@ -94,11 +98,15 @@ class RedisRefreshTokenSessionStoreTest {
 			keysCaptor.capture(),
 			eq("42"),
 			eq("42"),
-			eq("120000")
+			eq("120000"),
+			eq("replacement-token-value"),
+			eq("10000")
 		);
+		// 유예 기록 키가 **같은 회원 Hash Tag 안**이어야 한다 — 벗어나면 클러스터에서 CROSSSLOT이다
 		assertThat(keysCaptor.getValue()).containsExactly(
 			"bidlive:auth:{42}:refresh-token:current-id",
-			"bidlive:auth:{42}:refresh-token:replacement-id"
+			"bidlive:auth:{42}:refresh-token:replacement-id",
+			"bidlive:auth:{42}:refresh-token:current-id:rotated"
 		);
 	}
 
@@ -107,7 +115,9 @@ class RedisRefreshTokenSessionStoreTest {
 		boolean rotated = store.rotate(
 			new VerifiedRefreshToken(42L, "current-id"),
 			new VerifiedRefreshToken(43L, "replacement-id"),
-			Duration.ofMinutes(2)
+			"replacement-token-value",
+			Duration.ofMinutes(2),
+			Duration.ofSeconds(10)
 		);
 
 		assertThat(rotated).isFalse();
@@ -123,5 +133,29 @@ class RedisRefreshTokenSessionStoreTest {
 		verify(redisTemplate).delete(
 			"bidlive:auth:{42}:refresh-token:token-id"
 		);
+	}
+
+	/**
+	 * 유예 기록 조회 (S15P11A704-693). 키를 잘못 만들면 조회가 늘 비어 구제가 통째로 죽는데,
+	 * 증상은 「가끔 로그아웃」 그대로라 눈으로는 고쳐졌는지 알 수 없다.
+	 */
+	@Test
+	void readsRotatedReplacementFromSuffixedKey() {
+		when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+		when(valueOperations.get("bidlive:auth:{42}:refresh-token:current-id:rotated"))
+			.thenReturn("winner-refresh-token");
+
+		assertThat(store.findRotatedReplacement(new VerifiedRefreshToken(42L, "current-id")))
+			.contains("winner-refresh-token");
+	}
+
+	@Test
+	void returnsEmptyWhenRotationGraceExpired() {
+		when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+		when(valueOperations.get("bidlive:auth:{42}:refresh-token:current-id:rotated"))
+			.thenReturn(null);
+
+		assertThat(store.findRotatedReplacement(new VerifiedRefreshToken(42L, "current-id")))
+			.isEmpty();
 	}
 }
