@@ -7,7 +7,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { extendAuction } from '@/shared/api/bids'
-import { getAuctionRoom, startAuctionRoom, type AuctionRoomDetail } from '@/shared/api/rooms'
+import {
+  endAuctionAsSeller,
+  getAuctionRoom,
+  startAuctionRoom,
+  type AuctionRoomDetail,
+} from '@/shared/api/rooms'
 import { isMockApi } from '@/shared/api/mock'
 import { toEpochMs } from '@/shared/api/types'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
@@ -197,13 +202,23 @@ async function endBroadcast() {
   actionPending.value = true
   actionError.value = null
   try {
+    // **두 API를 순서대로 부른다** (S15P11A704-688). 방송 종료(LIVE-02)는 `live_broadcast`와
+    // OpenVidu 세션만 닫아 경매를 건드리지 않는다 — 그것만 부르면 방송은 끊겼는데 타이머가
+    // 계속 돌고 입찰도 계속 접수된다. 경매를 닫는 것은 ROOM-09다.
+    //
+    // 송출부터 끊는 이유: 경매가 먼저 닫히면 그 사이 시청자는 「끝난 경매의 살아 있는 방송」을
+    // 본다. 반대 순서면 잠깐 소리 없는 화면일 뿐이라 덜 나쁘다.
     await endLiveStream(auctionId.value)
-    // ⚠️ **실 모드에서는 이 버튼이 화면 상태를 되돌리지 못한다.** `displayState`는 `live.auctionStatus`
-    // 하나만 보는데 방송 종료(LIVE-02)는 그 값을 건드리지 않는다. 서버가 `LIVE_ENDED`를 쏘긴 하지만
-    // 목적지가 `/topic/rooms/{roomId}/live`라 구독하는 코드가 프론트에 아예 없고, 붙여도 BE 구독
-    // 인가가 이 destination을 몰라 SUBSCRIPTION_DENIED로 폐기된다 — BE 선행이 필요하다(후속 `563`).
-    // 그래서 아래 한 줄이 실제로 도는 건 목 모드뿐이다.
-    if (isMockApi()) demoState.value = 'wait'
+    await endAuctionAsSeller(auctionId.value)
+    if (isMockApi()) {
+      demoState.value = 'wait'
+      return
+    }
+    // 판매자는 홈으로 나간다. 참여자는 서버가 쏘는 `AUCTION_NO_SALE`(reason `HOST_LEFT`)을 받아
+    // 각자 유찰 화면으로 간다 — 이쪽에서 해 줄 일이 없다.
+    //
+    // `replace`다: 뒤로가기로 돌아와도 이미 끝난 방이라 콘솔이 할 수 있는 게 없다.
+    await router.replace({ name: 'home' })
   } catch (error) {
     applyActionError(error)
   } finally {

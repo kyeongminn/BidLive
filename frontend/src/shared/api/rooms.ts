@@ -246,6 +246,20 @@ export interface StartAuctionRoomResponse {
   serverTime: IsoDateTime
 }
 
+// ── 판매자 경매 종료 (ROOM-09) ──
+
+export interface SellerEndAuctionResponse {
+  auctionId: Id
+  status: AuctionStatus
+  /** 항상 `HOST_LEFT` — 판매자 종료는 유찰이다 */
+  resultType: string
+  endedAt: IsoDateTime
+  /** 해제된 입찰 홀드 건수·합계. 판매자에게 「몇 명의 입찰이 풀렸는지」가 종료의 결과다 */
+  releasedBidCount: number
+  releasedBidAmount: number
+  refundedPredictionCount: number
+}
+
 // ── 입장 (ROOM-07) ──
 
 export interface AuctionRoomPermissions {
@@ -382,6 +396,24 @@ export async function startAuctionRoom(auctionId: Id): Promise<StartAuctionRoomR
   const { data } = await http.post<StartAuctionRoomResponse>(
     `${AUCTION_ROOMS_PATH}/${auctionId}/start`,
   )
+  return data
+}
+
+/**
+ * ROOM-09 판매자 경매 종료 (S15P11A704-687).
+ *
+ * **방송 송출 종료(LIVE-02 `endLiveStream`)와 다른 API다.** 그쪽은 `live_broadcast`와 OpenVidu
+ * 세션만 닫아서, 그것만 부르면 방송은 끊겼는데 경매 타이머가 계속 돌고 입찰도 계속 접수된다.
+ * 둘 다 불러야 방송과 경매가 함께 끝난다.
+ *
+ * 낙찰은 나지 않는다 — 마감까지 간 정상 종료가 아니라 `HOST_LEFT` 유찰이고 입찰 홀드는
+ * 전액 해제된다. 참여자에게는 `AUCTION_NO_SALE`(reason `HOST_LEFT`)이 나가고, 그 화면은
+ * 이미 「판매자 이탈로 종료됐어요」로 그려진다(`RevealOverlay`).
+ *
+ * 경로가 `auction-rooms`가 아니라 `auctions`다 — 명세가 그렇다(연장·입찰과 같은 묶음).
+ */
+export async function endAuctionAsSeller(auctionId: Id): Promise<SellerEndAuctionResponse> {
+  const { data } = await http.post<SellerEndAuctionResponse>(`/auctions/${auctionId}/end`)
   return data
 }
 

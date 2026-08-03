@@ -51,8 +51,9 @@ const emit = defineEmits<{
   /** 결과/유찰 화면으로 이동 */
   detail: []
   /**
-   * 목록으로 이탈. 강제 종료에서만 쓴다 — 방송 자체가 사라진 상태라
-   * 유찰처럼 "창 닫고 이 방을 계속 본다"가 성립하지 않는다(디자인 원본 `.forced-over`).
+   * 방을 떠난다. **방송이 이미 사라진 종료에서 쓴다** — 운영 강제 종료와 판매자 이탈
+   * (S15P11A704-688에서 후자가 추가됐다. 그 전에는 강제 종료 전용이었다).
+   * 둘 다 유찰처럼 "창 닫고 이 방을 계속 본다"가 성립하지 않는다(디자인 원본 `.forced-over`).
    */
   leave: []
 }>()
@@ -110,6 +111,14 @@ const NOSALE_COPY: Record<string, { head: string; metric: string; value: string 
   HOST_LEFT: { head: '판매자 이탈로 종료됐어요', metric: '종료 사유', value: '판매자 이탈' },
   FORCED: { head: '운영팀이 이 방송을 종료했어요', metric: '종료 사유', value: '운영 검토' },
 }
+
+/**
+ * 방송이 이미 사라진 종료인가 (S15P11A704-688).
+ *
+ * 운영 강제 종료와 판매자 이탈이 그렇다 — 둘 다 송출이 끊긴 뒤라 오버레이를 닫으면 검은 스테이지만
+ * 남는다. `NO_BID`는 다르다: 마감까지 간 정상 종료라 방에 남아 채팅·결과를 마저 볼 수 있다.
+ */
+const broadcastGone = computed(() => props.phase === 'canceled' || props.reasonText === 'HOST_LEFT')
 
 const nosaleCopy = computed(
   () =>
@@ -268,14 +277,17 @@ onBeforeUnmount(() => {
         {{ holdNote }}<template v-if="phase !== 'canceled'"> · 예측 베팅 전액 환불</template>
       </p>
       <div class="mt-5 flex justify-center gap-2.5">
-        <!-- 강제 종료는 방송 자체가 사라진 상태다 — 창만 닫고 남아 있을 화면이 없다 -->
+        <!-- 방송 자체가 사라진 종료는 창만 닫고 남아 있을 화면이 없다 — 검은 스테이지에 덩그러니 남는다.
+             강제 종료(`canceled`)가 그래서 「나가기」를 쓰고 있었고, **판매자 이탈도 같은 상태다**
+             (S15P11A704-688). `NO_BID`만 「창 닫기」가 남는다: 그건 마감까지 간 정상 종료라
+             방에 남아 채팅·결과를 마저 볼 수 있다. -->
         <button
-          v-if="phase === 'canceled'"
+          v-if="broadcastGone"
           type="button"
           class="text-on-dark rounded-[10px] border border-white/40 px-[22px] py-3 text-[14px] font-medium transition active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
           @click="emit('leave')"
         >
-          다른 라이브 보기
+          나가기
         </button>
         <button
           v-else
