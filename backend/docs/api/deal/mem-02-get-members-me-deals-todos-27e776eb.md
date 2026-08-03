@@ -187,8 +187,22 @@ Authorization: Bearer {accessToken}
 - `WAITING_ADDRESS` + 구매자 → `SUBMIT_ADDRESS`
 - `WAITING_SHIPMENT` + 판매자 → `CONFIRM_SHIPMENT`
 - `WAITING_RECEIPT` + 구매자 → `CONFIRM_RECEIPT`
+- `WAITING_RECEIPT` + 판매자 → `AWAIT_RECEIPT` **(처리할 일이 없는 표시 전용 항목)**
 - `COMPLETED`, `AUTO_COMPLETED`, `CANCELLED`는 제외한다.
-- 현재 사용자가 액션 주체가 아닌 거래는 제외한다.
+
+### `AWAIT_RECEIPT` — 계약이 넓어진 지점 (S15P11A704-694)
+
+이 목록은 원래 「처리해야 하는 거래」만 담았고, 그래서 **판매자는 발송 확인을 누르는 순간 목록에서
+사라졌다.** 자기가 무엇을 어디로 보냈는지 다시 볼 데가 없었다.
+
+`AWAIT_RECEIPT`는 그 자리를 메우는 **버튼 없는 항목**이다. 구매자가 수령을 확인할 때까지 판매자에게
+남아 배송지·송장을 계속 볼 수 있게 한다(배송 정보는 [배송 정보 조회](./deal-05-get-deals-by-dealid-shipping.md)로 받는다).
+
+- `actionLabel`: `수령 대기 중`
+- `actionDescription`: `구매자가 수령을 확인하면 정산이 완료돼요.`
+- 클라이언트는 `actionCode`로 액션 있는 항목과 가른다 — `AWAIT_RECEIPT`에는 버튼을 그리지 않는다
+
+⚠️ 액션 판정이 **상태만으로 결정되지 않게 됐다.** `WAITING_RECEIPT` 하나가 역할에 따라 갈린다.
 - 오래된 할 일이 먼저 보이도록 `updatedAt` 오름차순으로 정렬한다.
 - 할 일이 없으면 `totalCount`는 `0`, `items`는 `[]`를 반환한다.
 ## 오류 응답

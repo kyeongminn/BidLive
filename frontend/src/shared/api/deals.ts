@@ -5,6 +5,7 @@
 // - 배송지 입력:     PATCH /api/v1/deals/{dealId}/shipping-address     (DEAL-05, 확정)
 // - 판매자 발송 확인: POST  /api/v1/deals/{dealId}/shipment-confirmation (DEAL-05, 확정, 본문 없음)
 // - 구매자 수령 확인: POST  /api/v1/deals/{dealId}/receipt-confirmation  (DEAL-05, 확정, 본문 없음)
+// - 배송 정보 조회:   GET   /api/v1/deals/{dealId}/shipping              (DEAL-05, 확정)
 //
 // 판정은 **서버가 한다.** 별도 할 일 테이블 없이 `deal.status`와 내 거래 역할로 계산해서
 // "내가 지금 처리해야 하는 것"만 내려준다 — 화면이 role·dealStatus 조합을 다시 따지지 않는다.
@@ -22,13 +23,63 @@ export const DEALS_PATH = {
   shippingAddress: (dealId: Id) => `/deals/${dealId}/shipping-address`,
   shipmentConfirmation: (dealId: Id) => `/deals/${dealId}/shipment-confirmation`,
   receiptConfirmation: (dealId: Id) => `/deals/${dealId}/receipt-confirmation`,
+  shipping: (dealId: Id) => `/deals/${dealId}/shipping`,
 } as const
 
 /** 이 거래에서 내 역할 */
 export type DealRole = 'BUYER' | 'SELLER'
 
-/** 명세가 열거한 액션 3종 */
-export type DealActionCode = 'SUBMIT_ADDRESS' | 'CONFIRM_SHIPMENT' | 'CONFIRM_RECEIPT'
+/**
+ * 액션 코드 4종.
+ *
+ * ⚠️ **`AWAIT_RECEIPT`만 버튼이 없다** (S15P11A704-694). 판매자가 발송 확인을 누르면 그 건이
+ * 목록에서 사라져 자기가 무엇을 어디로 보냈는지 다시 볼 데가 없었다 — 구매자가 수령을 확인할
+ * 때까지 **표시 전용**으로 남는다. 화면은 이 코드로 버튼 유무를 가른다.
+ */
+export type DealActionCode =
+  'SUBMIT_ADDRESS' | 'CONFIRM_SHIPMENT' | 'CONFIRM_RECEIPT' | 'AWAIT_RECEIPT'
+
+/** 버튼을 그릴 항목인가 — `AWAIT_RECEIPT`만 false다 */
+export function isActionableTodo(actionCode: DealActionCode): boolean {
+  return actionCode !== 'AWAIT_RECEIPT'
+}
+
+// ── DEAL-05 배송 정보 조회 (S15P11A704-694) ──
+
+export interface DealShipping {
+  dealId: Id
+  role: DealRole
+  dealStatus: string
+  /**
+   * 배송지가 들어왔는가. **필드가 전부 null인 것과 「입력 전」을 이 값으로 가른다** —
+   * 서버가 판정해 주므로 화면이 null 조합을 다시 해석하지 않는다.
+   */
+  addressSubmitted: boolean
+  recipientName: string | null
+  recipientPhone: string | null
+  postalCode: string | null
+  address: string | null
+  addressDetail: string | null
+  /** 발송 확인 전에는 null */
+  carrier: string | null
+  trackingNumber: string | null
+  addressSubmittedAt: IsoDateTime | null
+  shippedAt: IsoDateTime | null
+  receivedConfirmedAt: IsoDateTime | null
+  autoConfirmAt: IsoDateTime | null
+}
+
+/**
+ * 그 거래의 배송지·송장. **당사자만** 조회된다 — 남의 거래는 404다(없는 거래와 같은 응답이라
+ * 거래 번호를 훑어도 존재 여부를 알 수 없다).
+ *
+ * 수취인 실명·전화번호·주소가 마스킹 없이 온다. 물건을 보내려면 그대로 필요한 값이고 조회가
+ * 이미 당사자로 좁혀져 있어서다 — 목록의 마스킹(`판**`)과 기준이 다르다.
+ */
+export async function getDealShipping(dealId: Id): Promise<DealShipping> {
+  const { data } = await http.get<DealShipping>(DEALS_PATH.shipping(dealId))
+  return data
+}
 
 export interface DealTodo {
   dealId: Id

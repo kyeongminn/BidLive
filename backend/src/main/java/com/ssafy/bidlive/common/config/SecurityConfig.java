@@ -162,7 +162,10 @@ public class SecurityConfig {
 					// ⚠️ 하위 경로는 별개로 등록해야 한다. `/deals`만 적으면 `/deals/todos`가 안 덮이고,
 					// 반대도 마찬가지다 — 빠뜨리면 `anyRequest().permitAll()`로 새어 공개 조회가 된다.
 					"/api/v1/members/me/deals",
-					"/api/v1/members/me/deals/todos"
+					"/api/v1/members/me/deals/todos",
+					// DEAL-05 배송 정보 조회 (S15P11A704-694). 당사자 판정은 조회 조건이 하지만,
+					// 여기에 없으면 `anyRequest().permitAll()`로 새어 **인증 없이** 열린다.
+					"/api/v1/deals/*/shipping"
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.PATCH,

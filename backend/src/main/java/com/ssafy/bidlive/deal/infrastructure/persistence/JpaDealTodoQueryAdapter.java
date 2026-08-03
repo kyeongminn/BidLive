@@ -43,6 +43,10 @@ public class JpaDealTodoQueryAdapter implements DealTodoQuery {
 		WHERE (d.deal_status = 'WAITING_ADDRESS' AND d.buyer_member_id = :memberId)
 			OR (d.deal_status = 'WAITING_SHIPMENT' AND d.seller_member_id = :memberId)
 			OR (d.deal_status = 'WAITING_RECEIPT' AND d.buyer_member_id = :memberId)
+			-- 판매자도 수령 확인까지 남는다 (S15P11A704-694). 발송 확인을 누르는 순간 목록에서
+			-- 사라져서, 자기가 무엇을 어디로 보냈는지 다시 볼 데가 없었다. 이 행만 **액션이 없다** —
+			-- 액션 판정이 상태만 보던 것을 역할까지 보게 바꾼 이유다(`DealTodoAction`).
+			OR (d.deal_status = 'WAITING_RECEIPT' AND d.seller_member_id = :memberId)
 		ORDER BY %s ASC, d.deal_id ASC
 		""".formatted(DealProductThumbnail.SELECT, LAST_CHANGED_AT, LAST_CHANGED_AT);
 
