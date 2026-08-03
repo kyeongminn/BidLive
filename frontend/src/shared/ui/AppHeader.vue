@@ -5,11 +5,43 @@ import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore } from '@/stores/wallet'
+import { useHostedConsoleStore } from '@/stores/hostedConsole'
 import { formatPoint } from '@/shared/lib/point'
 
 const auth = useAuthStore()
 const wallet = useWalletStore()
+const hostedConsole = useHostedConsoleStore()
 const route = useRoute()
+
+/**
+ * 「진행 콘솔」 바로가기 (S15P11A704-692).
+ *
+ * 콘솔은 방 번호가 있어야 갈 수 있어 전역 nav에 둘 수 없었고, 그래서 진입 경로가
+ * 「마이페이지 → 경매 목록 → 개최한 경매 → 콘솔 열기」 하나뿐이었다. 방송 중에 홈으로 한 번
+ * 나가면 3단계를 거쳐야 돌아온다 — 방송하는 동안 계속 오가는 화면치고는 깊다.
+ *
+ * **언제 다시 조회하느냐**가 이 기능의 전부다. 내비게이션마다 부르면 조회가 화면 수만큼 나가고,
+ * 로그인 때 한 번만 부르면 방을 새로 연 판매자에게 링크가 안 뜬다(개설 직후가 정확히 그 경우다).
+ * 내 열린 방의 목록이 바뀌는 곳은 **방 경로 안**뿐이라(개설·시작·삭제·종료), 방 경로를
+ * **빠져나올 때** 한 번 다시 조회한다. 지갑 칩처럼 매 내비게이션이 아니다.
+ */
+// 경로 판정은 `fullPath`로 한다 — 지갑 칩 감시와 같은 값을 쓴다(쿼리가 붙어도 접두사는 그대로).
+const inRoomScope = (path: string) => path.startsWith('/rooms')
+let wasInRoomScope = inRoomScope(route.fullPath)
+watch(
+  [() => auth.isLoggedIn, () => route.fullPath],
+  ([loggedIn, path]) => {
+    if (!loggedIn) {
+      wasInRoomScope = inRoomScope(path)
+      return
+    }
+    const nowInRoomScope = inRoomScope(path)
+    const leftRoomScope = wasInRoomScope && !nowInRoomScope
+    wasInRoomScope = nowInRoomScope
+    if (!hostedConsole.loaded || leftRoomScope) void hostedConsole.load()
+  },
+  { immediate: true },
+)
 
 // `member.nickname`은 nullable이다(온보딩 미완료). 그 상태는 가드가 /onboarding에 붙잡아
 // 헤더가 보이지 않지만, 방어적으로 물음표를 둔다.
@@ -86,6 +118,17 @@ const chipStatusNote = computed(() => {
       <RouterLink to="/rooms" class="hover:text-ink">라이브</RouterLink>
       <!-- F4: 방 개설·마이페이지는 로그인 세션 전용 화면 — 비로그인 nav에서는 숨긴다 (와이어프레임 420-422행) -->
       <RouterLink v-if="auth.isLoggedIn" to="/rooms/new" class="hover:text-ink">방 개설</RouterLink>
+      <!-- 끝나지 않은 내 방이 있을 때만 (S15P11A704-692). 목적지가 방 번호에 매여 있어 상시 노출이
+           불가능한 항목이라, 갈 곳이 정해졌을 때만 나타난다. 다른 항목과 달리 점을 붙여 구분한다 —
+           같은 모양으로 두면 없다가 생기는 항목이 nav가 흔들린 것처럼 보인다. -->
+      <RouterLink
+        v-if="auth.isLoggedIn && hostedConsole.roomId !== null"
+        :to="{ name: 'console', params: { id: hostedConsole.roomId } }"
+        class="text-terra-d hover:text-terra inline-flex items-center gap-1.5 font-semibold"
+      >
+        <span class="bg-terra h-1.5 w-1.5 rounded-full" aria-hidden="true" />
+        진행 콘솔
+      </RouterLink>
       <RouterLink v-if="auth.isLoggedIn" to="/me" class="hover:text-ink">마이페이지</RouterLink>
     </nav>
 
