@@ -16,6 +16,8 @@ import type { DealTodo } from '@/shared/api/deals'
 import type { DealActionTarget } from '@/features/deal/useDealAction'
 import { dealStatusLabel } from '@/shared/lib/dealStatus'
 import { formatPoint } from '@/shared/lib/point'
+import { isActionableTodo } from '@/shared/api/deals'
+import DealShippingInfo from '@/features/deal/DealShippingInfo.vue'
 import type { Id } from '@/shared/api/types'
 
 const props = defineProps<{
@@ -100,8 +102,11 @@ function autoConfirmNote(todo: DealTodo): string {
             </p>
           </div>
 
-          <!-- 문구는 서버가 준 것을 그대로 쓴다. 확인 단계·진행 중일 때만 화면이 바꿔 말한다 -->
+          <!-- 문구는 서버가 준 것을 그대로 쓴다. 확인 단계·진행 중일 때만 화면이 바꿔 말한다.
+               **`AWAIT_RECEIPT`에는 버튼을 그리지 않는다** (S15P11A704-694) — 판매자가 발송을
+               마치고 구매자의 수령 확인을 기다리는 표시 전용 항목이라 누를 것이 없다. -->
           <button
+            v-if="isActionableTodo(todo.actionCode)"
             type="button"
             class="bg-terra text-on-dark hover:bg-terra-d flex-none rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
             :disabled="pendingDealId !== null"
@@ -114,6 +119,10 @@ function autoConfirmNote(todo: DealTodo): string {
         <p v-if="errorDealId === todo.dealId" class="text-red mt-2 text-[11.5px]" role="alert">
           {{ actionError }}
         </p>
+
+        <!-- 판매자에게만 — 보낼 곳이 없으면 발송 자체를 할 수 없다 (S15P11A704-694).
+             구매자는 자기가 입력한 주소라 다시 보여줄 이유가 없다. -->
+        <DealShippingInfo v-if="todo.role === 'SELLER'" :deal-id="todo.dealId" />
 
         <div class="border-line mt-3 flex items-center justify-between border-t pt-2.5 text-[12px]">
           <span class="text-faint">{{ dealStatusLabel(todo.dealStatus) }}</span>

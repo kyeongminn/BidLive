@@ -55,16 +55,38 @@ class JpaDealTodoQueryAdapterIntegrationTest {
 		);
 	}
 
+	/**
+	 * 판매자는 <b>발송 확인과 수령 대기 둘 다</b> 본다 (S15P11A704-694).
+	 *
+	 * <p>예전에는 발송 확인 하나뿐이었다 — 발송 확인을 누르는 순간 목록에서 사라져서 자기가 무엇을
+	 * 어디로 보냈는지 다시 볼 데가 없었다. 수령 대기 행은 <b>액션이 없는</b> 표시 전용이다.
+	 */
 	@Test
-	void returnsOnlyShipmentForTheSeller() {
+	void returnsShipmentAndAwaitingReceiptForTheSeller() {
 		List<DealTodoItem> todos = adapter.findActionableDeals(DealTestFixture.SELLER_ID);
 
-		assertThat(todos).singleElement().satisfies(todo -> {
-			assertThat(todo.dealId()).isEqualTo(DealTestFixture.WAITING_SHIPMENT_DEAL_ID);
-			assertThat(todo.role()).isEqualTo(DealRole.SELLER);
-			assertThat(todo.status()).isEqualTo(DealStatus.WAITING_SHIPMENT);
-			assertThat(todo.action()).isEqualTo(DealTodoAction.CONFIRM_SHIPMENT);
-		});
+		assertThat(todos).extracting(DealTodoItem::dealId).containsExactlyInAnyOrder(
+			DealTestFixture.WAITING_SHIPMENT_DEAL_ID,
+			DealTestFixture.WAITING_RECEIPT_DEAL_ID
+		);
+		assertThat(todos).extracting(DealTodoItem::role).containsOnly(DealRole.SELLER);
+		assertThat(todos)
+			.filteredOn(todo -> todo.dealId() == DealTestFixture.WAITING_SHIPMENT_DEAL_ID)
+			.singleElement()
+			.satisfies(todo -> {
+				assertThat(todo.status()).isEqualTo(DealStatus.WAITING_SHIPMENT);
+				assertThat(todo.action()).isEqualTo(DealTodoAction.CONFIRM_SHIPMENT);
+				assertThat(todo.action().actionable()).isTrue();
+			});
+		assertThat(todos)
+			.filteredOn(todo -> todo.dealId() == DealTestFixture.WAITING_RECEIPT_DEAL_ID)
+			.singleElement()
+			.satisfies(todo -> {
+				assertThat(todo.status()).isEqualTo(DealStatus.WAITING_RECEIPT);
+				// 같은 거래·같은 상태인데 구매자는 CONFIRM_RECEIPT다 — 역할이 액션을 가른다
+				assertThat(todo.action()).isEqualTo(DealTodoAction.AWAIT_RECEIPT);
+				assertThat(todo.action().actionable()).isFalse();
+			});
 	}
 
 	@Test

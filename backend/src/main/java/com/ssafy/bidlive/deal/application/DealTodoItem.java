@@ -25,8 +25,8 @@ public record DealTodoItem(
 	Instant autoConfirmAt
 ) {
 
-	/** 상태에서 결정되는 액션. 문구·이동 경로도 여기서 나온다. */
+	/** 상태와 역할에서 결정되는 액션. 문구·이동 경로도 여기서 나온다. */
 	public DealTodoAction action() {
-		return DealTodoAction.forStatus(status);
+		return DealTodoAction.forStatusAndRole(status, role);
 	}
 }
