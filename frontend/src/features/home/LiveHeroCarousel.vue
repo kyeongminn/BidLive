@@ -105,9 +105,8 @@ function enter(slide: HeroSlide) {
           </h3>
           <p class="mt-2 text-[13px] text-white/80 tabular-nums">
             입찰
-            <b class="font-bold text-white">
-              {{ slide.room.bidCount }}건 </b
-            >&nbsp;· 예측 {{ slide.room.predictionParticipantCount }}명 · 하한가
+            <b class="font-bold text-white"> {{ slide.room.bidCount }}건 </b>&nbsp;· 예측
+            {{ slide.room.predictionParticipantCount }}명 · 하한가
             {{ formatPoint(slide.room.reservePrice) }} · 판매자 {{ slide.room.sellerNickname }}
           </p>
         </div>
