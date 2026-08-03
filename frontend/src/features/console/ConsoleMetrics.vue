@@ -22,7 +22,8 @@ const fmt = (value: number | null, unit: string) => (value === null ? '—' : `$
 </script>
 
 <template>
-  <div class="mt-4 grid grid-cols-3 gap-2.5">
+  <!-- 바깥 여백은 배치하는 화면이 정한다 — 카드의 첫 요소로도 들어가기 때문이다(S15P11A704-691) -->
+  <div class="grid grid-cols-3 gap-2.5">
     <template v-if="state === 'live'">
       <div class="bg-cream border-line rounded-xl border px-3.5 py-3">
         <div class="text-faint text-[11px]">입찰 건수</div>

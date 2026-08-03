@@ -39,6 +39,12 @@ const props = withDefaults(
      * 고정은 판매자 전용(NOT_AUCTION_HOST)이고 삭제는 운영자도 된다.
      */
     canDelete?: boolean
+    /**
+     * CHAT-06 질문 체크박스 노출 (S15P11A704-685). **판매자 화면에서는 끈다** — 질문 큐는
+     * 판매자가 받아 보는 것이라, 자기 메시지를 자기 큐에 넣는 동작에 뜻이 없다.
+     * `canPin`·`canDelete`와 방향이 반대라 별도 프롭이다: 저 둘은 판매자만 켜고 이건 판매자만 끈다.
+     */
+    canAskQuestion?: boolean
   }>(),
   {
     highlightQuestions: false,
@@ -48,6 +54,7 @@ const props = withDefaults(
     disabledText: undefined,
     canPin: false,
     canDelete: false,
+    canAskQuestion: true,
   },
 )
 
@@ -1041,8 +1048,13 @@ function demoDuplicateMessage() {
             전송
           </button>
         </div>
-        <div class="mt-2 flex items-center gap-2">
-          <label class="text-dim flex min-w-0 items-center gap-1.5 text-[12px]">
+        <!-- 판매자 화면(콘솔)은 질문 체크박스가 없어 이 줄이 글자수 카운터만 남는다 —
+             둘 다 없을 때 빈 줄의 위 여백만 남지 않게 래퍼째 접는다 (S15P11A704-685) -->
+        <div v-if="canAskQuestion || charCountShown" class="mt-2 flex items-center gap-2">
+          <label
+            v-if="canAskQuestion"
+            class="text-dim flex min-w-0 items-center gap-1.5 text-[12px]"
+          >
             <input v-model="asQuestion" type="checkbox" class="accent-slate h-3.5 w-3.5" />
             질문 — 체크하면 판매자가 모아서 확인해요
           </label>

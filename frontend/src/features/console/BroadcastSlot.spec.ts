@@ -18,21 +18,25 @@ function labels(wrapper: ReturnType<typeof render>) {
 }
 
 describe('BroadcastSlot', () => {
-  // 경고 `<p>`를 두 버튼 사이에 끼웠다가 v-else가 그 `<p>`에 붙어버린 적이 있다.
-  // 그 사고는 "라이브인데 방 삭제 버튼이 보인다"로만 드러나서 눈으로는 잘 안 잡힌다.
-  it('라이브 중에는 방 삭제 버튼을 내주지 않는다', () => {
+  it('라이브 중에는 방송 종료만 내준다', () => {
     const wrapper = render({ state: 'live' })
     expect(labels(wrapper)).toEqual(['방송 종료'])
   })
 
-  it('확인 대기 중에도 방 삭제 버튼이 끼어들지 않는다', () => {
+  it('확인 대기 중에도 버튼은 종료 하나뿐이다', () => {
     const wrapper = render({ state: 'live', confirming: true })
     expect(labels(wrapper)).toEqual(['한 번 더 눌러 종료'])
   })
 
-  it('대기 상태에서만 방 삭제 버튼이 보인다', () => {
+  /**
+   * 대기 상태에는 이 카드가 그리는 버튼이 없다 (S15P11A704-691).
+   * 예전에는 여기서 「방 삭제하기」를 그렸는데, 화면의 액션 줄에도 「방 삭제」가 있어서
+   * 가로 배치로 바꾸자 같은 되돌릴 수 없는 동작의 버튼 둘이 한 화면에 나란히 보였다.
+   * 방 관리 액션의 소유는 화면 쪽 한 곳으로 넘겼다.
+   */
+  it('대기 상태에서는 이 카드가 버튼을 그리지 않는다', () => {
     const wrapper = render({ state: 'wait' })
-    expect(labels(wrapper)).toEqual(['방 삭제하기'])
+    expect(labels(wrapper)).toEqual([])
   })
 
   it('종료 경고는 종료 버튼 바로 다음 형제로 붙는다', async () => {
