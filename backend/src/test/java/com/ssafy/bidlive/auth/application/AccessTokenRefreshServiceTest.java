@@ -6,7 +6,9 @@ import static com.ssafy.bidlive.auth.domain.AccessTokenRefreshErrorCode.REFRESH_
 import static com.ssafy.bidlive.auth.domain.AccessTokenRefreshErrorCode.REFRESH_TOKEN_MISSING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -70,7 +72,9 @@ class AccessTokenRefreshServiceTest {
 		when(refreshTokenSessionStore.rotate(
 			CURRENT_TOKEN,
 			REPLACEMENT_TOKEN,
-			Duration.ofDays(14)
+			"replacement-refresh-token",
+			Duration.ofDays(14),
+			Duration.ofSeconds(10)
 		)).thenReturn(true);
 
 		AccessTokenRefreshService.AccessTokenRefreshResult result =
@@ -82,7 +86,9 @@ class AccessTokenRefreshServiceTest {
 		verify(refreshTokenSessionStore).rotate(
 			CURRENT_TOKEN,
 			REPLACEMENT_TOKEN,
-			Duration.ofDays(14)
+			"replacement-refresh-token",
+			Duration.ofDays(14),
+			Duration.ofSeconds(10)
 		);
 	}
 
@@ -167,7 +173,9 @@ class AccessTokenRefreshServiceTest {
 		when(refreshTokenSessionStore.rotate(
 			CURRENT_TOKEN,
 			REPLACEMENT_TOKEN,
-			Duration.ofDays(14)
+			"replacement-refresh-token",
+			Duration.ofDays(14),
+			Duration.ofSeconds(10)
 		)).thenReturn(false);
 
 		assertErrorCode(CURRENT_REFRESH_TOKEN, REFRESH_TOKEN_INVALID);
@@ -204,5 +212,72 @@ class AccessTokenRefreshServiceTest {
 				AccessTokenRefreshException.class,
 				exception -> assertThat(exception.getErrorCode()).isEqualTo(expected)
 			);
+	}
+
+	// ── 회전 유예 창 (S15P11A704-693) ──
+	//
+	// 회전이 원자적이라 같은 쿠키를 든 두 요청이 겹치면 한쪽이 401을 받는데, 그건 세션이 끊긴 것이
+	// 아니라 **이긴 쪽이 이미 정상 회전시킨** 상태다. 프론트는 그 401을 비로그인으로 확정하므로
+	// 탭 두 개를 같이 새로고침하면 한쪽이 로그아웃된다.
+
+	@Test
+	void replaysAlreadyRotatedTokenWithinGraceWindow() {
+		Member member = member(MemberStatus.ACTIVE);
+		when(refreshTokenVerifier.verify(CURRENT_REFRESH_TOKEN)).thenReturn(CURRENT_TOKEN);
+		when(refreshTokenSessionStore.matches(CURRENT_TOKEN)).thenReturn(false);
+		when(refreshTokenSessionStore.findRotatedReplacement(CURRENT_TOKEN))
+			.thenReturn(Optional.of("winner-refresh-token"));
+		when(memberRepository.findById(25L)).thenReturn(Optional.of(member));
+		when(jwtTokenProvider.issue(member)).thenReturn(tokens());
+
+		AccessTokenRefreshService.AccessTokenRefreshResult result =
+			service.refresh(CURRENT_REFRESH_TOKEN);
+
+		// **이긴 쪽의 토큰을 그대로** 돌려준다 — 여기서 새로 발급하면 회전 사슬이 둘로 갈라져
+		// 어느 쪽 쿠키가 살아남는지가 응답 도착 순서에 달린다.
+		assertThat(result.refreshToken()).isEqualTo("winner-refresh-token");
+		assertThat(result.accessToken()).isEqualTo("replacement-access-token");
+	}
+
+	@Test
+	void doesNotRotateAgainWhenReplayingWithinGraceWindow() {
+		Member member = member(MemberStatus.ACTIVE);
+		when(refreshTokenVerifier.verify(CURRENT_REFRESH_TOKEN)).thenReturn(CURRENT_TOKEN);
+		when(refreshTokenSessionStore.matches(CURRENT_TOKEN)).thenReturn(false);
+		when(refreshTokenSessionStore.findRotatedReplacement(CURRENT_TOKEN))
+			.thenReturn(Optional.of("winner-refresh-token"));
+		when(memberRepository.findById(25L)).thenReturn(Optional.of(member));
+		when(jwtTokenProvider.issue(member)).thenReturn(tokens());
+
+		service.refresh(CURRENT_REFRESH_TOKEN);
+
+		verify(refreshTokenSessionStore, never())
+			.rotate(any(), any(), any(), any(), any());
+	}
+
+	/** 유예 창 밖이면 원래대로 거절한다 — 진짜 끊긴 세션과 폐기된 토큰까지 통과시키면 안 된다. */
+	@Test
+	void stillRejectsUnknownTokenOutsideGraceWindow() {
+		when(refreshTokenVerifier.verify(CURRENT_REFRESH_TOKEN)).thenReturn(CURRENT_TOKEN);
+		when(refreshTokenSessionStore.matches(CURRENT_TOKEN)).thenReturn(false);
+		when(refreshTokenSessionStore.findRotatedReplacement(CURRENT_TOKEN))
+			.thenReturn(Optional.empty());
+
+		assertErrorCode(CURRENT_REFRESH_TOKEN, REFRESH_TOKEN_INVALID);
+		verifyNoInteractions(jwtTokenProvider);
+	}
+
+	/** 유예 창 안이어도 정지·탈퇴 회원은 막는다 — 회전 경합 구제가 회원 상태 게이트를 뚫으면 안 된다. */
+	@Test
+	void rejectsInactiveMemberEvenWithinGraceWindow() {
+		when(refreshTokenVerifier.verify(CURRENT_REFRESH_TOKEN)).thenReturn(CURRENT_TOKEN);
+		when(refreshTokenSessionStore.matches(CURRENT_TOKEN)).thenReturn(false);
+		when(refreshTokenSessionStore.findRotatedReplacement(CURRENT_TOKEN))
+			.thenReturn(Optional.of("winner-refresh-token"));
+		// 헬퍼가 내부에서 stubbing을 하므로 `when(...)` 인자 안에서 부르면 중첩 stubbing이 된다
+		Member suspended = member(MemberStatus.SUSPENDED);
+		when(memberRepository.findById(25L)).thenReturn(Optional.of(suspended));
+
+		assertErrorCode(CURRENT_REFRESH_TOKEN, MEMBER_UNAVAILABLE);
 	}
 }
