@@ -17,6 +17,7 @@ import { useRoomStore } from '@/stores/room'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
 import { useRoomDelete } from '@/features/room/useRoomDelete'
+import ChatPanel from '@/features/chat/ChatPanel.vue'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
 import QuestionQueue from './QuestionQueue.vue'
@@ -360,7 +361,10 @@ onUnmounted(() => {
         구현만 바꿔 두면 다음에 대조하는 사람이 되돌린다 — 근거는 docs/02 「console 담당」.
       -->
       <div class="grid gap-4 lg:grid-cols-[1fr_400px]">
-        <section class="bg-surface border-line rounded-2xl border p-5">
+        <!-- `self-start` — 오른쪽 열이 송출 카드 + 채팅(400px)이라 질문 큐가 비었을 때는 이쪽이 더 짧다
+             (S15P11A704-685). 늘어나게 두면 카드 안이 빈 채로 오른쪽 높이까지 이어진다.
+             오른쪽 열도 같은 이유로 `self-start`다 — 어느 쪽이 길지는 질문 수에 따라 뒤집힌다. -->
+        <section class="bg-surface border-line self-start rounded-2xl border p-5">
           <div class="flex items-center gap-2">
             <span
               v-if="displayState === 'live'"
@@ -459,20 +463,45 @@ onUnmounted(() => {
 
         <!--
           `self-start` — 그리드 아이템은 기본으로 왼쪽 열 높이에 맞춰 늘어난다. 왼쪽은
-          지표 3박스 + 연장 + 질문 큐라 훨씬 길어서, 이 카드가 내용이 끝난 뒤로 빈 채 이어졌다.
+          지표 3박스 + 연장 + 질문 큐라 훨씬 길어서, 이 열이 내용이 끝난 뒤로 빈 채 이어졌다.
           내용 높이로 두면 그 빈칸이 사라진다.
         -->
-        <aside class="bg-surface border-line self-start rounded-2xl border p-4">
-          <BroadcastSlot
-            :state="displayState"
-            :pending="actionPending"
-            :confirming="endConfirming"
-            :delete-confirming="deleteConfirming"
-            :delete-pending="deletePending"
-            @end="endBroadcast"
-            @delete="requestDelete"
-          />
-        </aside>
+        <div class="flex flex-col gap-4 self-start">
+          <aside class="bg-surface border-line rounded-2xl border p-4">
+            <BroadcastSlot
+              :state="displayState"
+              :pending="actionPending"
+              :confirming="endConfirming"
+              :delete-confirming="deleteConfirming"
+              :delete-pending="deletePending"
+              @end="endBroadcast"
+              @delete="requestDelete"
+            />
+          </aside>
+
+          <!-- 실시간 채팅 (S15P11A704-685) — 질문 큐만으로는 방송 중 반응이 안 보인다는 요청.
+               **데이터 배선은 원래 있었다.** `/topic/auctions/{id}/chat` 구독은 `connect()`의 옵션과
+               무관하게 항상 걸리고(`liveSocket.ts`), 스토어도 채팅 이력·전송·실패 통지를 모드 무관으로
+               세팅한다 — 콘솔은 그걸 받아만 두고 그리지 않던 상태였다. 그래서 배치만 한다.
+
+               ⚠️ **와이어프레임 이탈이다.** `data-screen="console"`에는 질문 큐만 있고 채팅 영역이 없다.
+
+               높이를 명시하는 이유: `ChatPanel` 루트가 `h-full`이라 높이를 주는 부모가 없으면 접힌다.
+               라이브(`LiveLayout`)는 좁은 화면에서 `h-[400px]`을 주므로 같은 값을 쓴다 — 이쪽은
+               열 자체가 `self-start`(내용 높이)라 lg에서도 늘릴 기준이 없어 한 값으로 둔다.
+
+               `can-pin`·`can-delete`는 방 상세의 `isSeller`로 가른다(라이브 화면과 같은 판정).
+               상세를 아직 못 받았으면 false다 — 모르는 채로 켜면 서버가 403으로 되돌린다.
+               운영자(ADMIN)는 넓히지 않는다: 콘솔은 판매자 화면이고 운영자가 지울 자리는 라이브다. -->
+          <div class="h-[400px]">
+            <ChatPanel
+              :room-id="auctionId"
+              highlight-questions
+              :can-pin="room?.isSeller ?? false"
+              :can-delete="room?.isSeller ?? false"
+            />
+          </div>
+        </div>
       </div>
 
       <div v-if="isMockApi()" class="mt-6 flex items-center gap-2">
