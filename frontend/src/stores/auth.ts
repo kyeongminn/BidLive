@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { API_ERROR_CODE, hasErrorCode, toApiError } from '@/shared/api/errors'
 import { useWalletStore } from '@/stores/wallet'
+import { useHostedConsoleStore } from '@/stores/hostedConsole'
 import { agreeToTerms as submitTermsAgreements, getTerms, type TermsItem } from '@/shared/api/terms'
 import { logout as requestLogout, type AuthMemberSummary } from '@/shared/api/auth'
 import { getMyProfile, updateMyProfile } from '@/shared/api/members'
@@ -395,6 +396,9 @@ export const useAuthStore = defineStore('auth', {
       const wallet = useWalletStore()
       wallet.discardInFlight()
       wallet.$reset()
+      // 헤더의 「진행 콘솔」 바로가기도 회원 스코프다 — 안 비우면 다음 회원 화면에
+      // **남의 방으로 가는 링크**가 남는다 (S15P11A704-692).
+      useHostedConsoleStore().clear()
     },
 
     /**
