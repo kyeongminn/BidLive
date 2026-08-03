@@ -131,7 +131,10 @@ function selectStartType(next: StartType) {
             @click="selectStartType('IMMEDIATE')"
           >
             <div class="text-ink text-[13.5px] font-semibold">지금 바로 시작</div>
-            <div class="text-dim mt-0.5 text-[11.5px]">개설하면 곧장 방송</div>
+            <!-- 「개설하면 곧장 방송」이었다 (S15P11A704-684) — 개설은 방을 만들 뿐이고
+                 방송·카운트다운은 콘솔의 「지금 시작하기」가 시작한다(ROOM-01: 생성 직후는 항상 WAITING).
+                 그 문구를 읽고 개설만 하고 기다린 사례가 팀 테스트에서 나왔다. -->
+            <div class="text-dim mt-0.5 text-[11.5px]">개설 후 콘솔에서 시작</div>
           </button>
           <button
             type="button"

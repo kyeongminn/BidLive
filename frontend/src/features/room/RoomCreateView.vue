@@ -380,11 +380,15 @@ async function submit() {
             :disabled="!canSubmit"
             @click="submit"
           >
+            <!-- `IMMEDIATE`가 「방송 시작하기」였다 (S15P11A704-684). 이 버튼은 방을 만들 뿐이라
+                 누른 뒤 콘솔에서 「지금 시작하기」를 또 눌러야 방송·카운트다운이 시작된다.
+                 와이어프레임의 `create2` 라벨과 달라진 지점이다 — 그쪽은 시연용이라
+                 이 버튼이 곧 방송 시작인 것처럼 구매자 `live`로 보낸다(docs/02 「라우트 설계 판단」). -->
             {{
               roomStore.creating
                 ? '개설 중…'
                 : startType === 'IMMEDIATE'
-                  ? '방송 시작하기'
+                  ? '방송 개설하기'
                   : '대기방 열기'
             }}
           </button>
