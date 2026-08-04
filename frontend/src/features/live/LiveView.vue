@@ -11,7 +11,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { useLiveStore } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
 import { useWalletStore } from '@/stores/wallet'
-import { useRoomStore } from '@/stores/room'
+import { useRoomStore, type AuctionRoomSummary } from '@/stores/room'
+import { isDemoRoom, withDemoRooms } from '@/features/demo/demoRooms'
+import DemoRoomNotice from '@/features/demo/DemoRoomNotice.vue'
+import RoomCard from '@/features/room/RoomCard.vue'
+import { otherLiveRooms } from './otherLiveRooms'
 import { usePredictionStore } from '@/stores/prediction'
 import { formatAmount } from '@/shared/lib/point'
 import BidDock from '@/features/bid/BidDock.vue'
@@ -103,6 +107,32 @@ function goHome() {
   reveal.dismiss()
   router.push({ name: 'home' })
 }
+
+/**
+ * 하단 「다른 라이브」 (와이어프레임 `data-screen="live"`의 `.live-below`).
+ *
+ * 방송을 보다 갈아타는 동선이다. 원문 주석이 범위를 못 박아 뒀다 —
+ * *"여긴 갈아타기용 추천 8개까지만. 본격 탐색은 방 목록(무한 스크롤)의 역할"*.
+ * 그래서 무한 스크롤 없이 8개 + 「전체 라이브 보기 →」 하나다.
+ *
+ * 시연 더미도 함께 태운다(`features/demo`). 실 방이 8칸을 채우면 자동으로 밀려난다.
+ */
+const otherLive = computed(() => otherLiveRooms(withDemoRooms(room.rooms, 'LIVE'), auctionId.value))
+
+function openOtherLive(target: AuctionRoomSummary) {
+  if (isDemoRoom(target)) {
+    demoNoticeOpen.value = true
+    return
+  }
+  // 같은 라우트의 params만 바뀐다 — `LiveView`가 재사용되므로 마운트 훅이 다시 돌지 않는다.
+  // 그래서 `push`가 아니라 새로 들어가는 것과 같아지도록 라우트 키를 바꿔야 하는데, 이 앱은
+  // 방 이동이 드물어 그냥 push한다. 스토어 정리는 `onUnmounted`가 아니라 `connect()`의
+  // `joinRoom()`이 담당한다(입장 캡처 가드, S15P11A704-367).
+  void router.push({ name: 'live', params: { id: String(target.auctionId) } })
+}
+
+/** 시연 더미 카드를 눌렀을 때 뜨는 안내 */
+const demoNoticeOpen = ref(false)
 
 // 방 정보 — 하한가(`auction_room.reserve_price`)는 입찰 검증의 1단계 기준값이다.
 // **목록이 아니라 상세에서 받는다.** 목록은 이제 한 페이지뿐이라 딥링크로 들어오면
@@ -225,6 +255,10 @@ onMounted(() => {
   // 중복 조회는 스토어의 single-flight가 막는다 (S15P11A704-333).
   void wallet.loadWallet()
   void room.loadRoomDetail(auctionId.value)
+
+  // 하단 「다른 라이브」가 쓸 목록. **매번 다시 건다** — 이 스토어는 방 목록 화면과 공유라
+  // 「종료」 탭을 보고 넘어오면 조건이 그쪽으로 맞춰져 있다(`MainView`가 같은 이유로 매번 건다).
+  void room.loadRooms({ status: 'LIVE' })
 
   // 라이브 소스 연결 (S15P11A704-355 / 208) — 모드 인식 단일 진입점.
   //   목: startMockLiveFeed(집계·채팅·시청자·타이머를 실 핸들러로 흘림)
@@ -406,6 +440,37 @@ function onBack() {
     </template>
   </LiveLayout>
 
+  <!-- ── 「다른 라이브」 (와이어프레임 `.live-below`) ──
+       방송을 보다 갈아타는 동선이다. 라이브 프레임이 뷰포트보다 34px 낮게 잡혀 있어
+       이 제목이 살짝 걸쳐 보이고, 그게 스크롤 단서다(`LiveLayout` 루트 주석 참조).
+       카드는 방 목록의 `RoomCard`를 그대로 쓴다 — 와이어프레임도 같은 카드를 재사용한다. -->
+  <section v-if="otherLive.length > 0" class="bg-cream px-4.5 pt-1 pb-7 lg:px-[18px]">
+    <h2 class="text-ink mb-3.5 flex items-center gap-2 text-[15px] font-bold">
+      <span class="bg-red h-1.5 w-1.5 rounded-full" aria-hidden="true" />
+      다른 라이브
+    </h2>
+
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">
+      <RoomCard
+        v-for="target in otherLive"
+        :key="target.auctionId"
+        :room="target"
+        @select="openOtherLive"
+      />
+    </div>
+
+    <!-- 무한 스크롤 없음 — 여긴 갈아타기용 추천 8개까지고, 본격 탐색은 방 목록의 역할이다
+         (와이어프레임 원문 주석). 그래서 「더 보기」가 아니라 목록으로 보내는 버튼이다. -->
+    <div class="mt-4.5 flex justify-center">
+      <RouterLink
+        :to="{ name: 'room-list' }"
+        class="border-line text-ink hover:border-terra hover:text-terra rounded-full border px-6.5 py-2.75 text-[13px] font-medium transition"
+      >
+        전체 라이브 보기 →
+      </RouterLink>
+    </div>
+  </section>
+
   <!-- BID-10 집계 → 낙찰 공개 오버레이. 스테이지가 아니라 화면 전체 위에 얹는다
        (LiveLayout 확장은 별도 이슈다). -->
   <RevealOverlay
@@ -440,4 +505,6 @@ function onBack() {
   >
     {{ reportNotice }}
   </p>
+
+  <DemoRoomNotice v-if="demoNoticeOpen" @close="demoNoticeOpen = false" />
 </template>
