@@ -108,4 +108,24 @@ describe('demoLiveRooms', () => {
       expect(Date.parse(room.endAt as string)).toBeGreaterThan(now)
     }
   })
+
+  /**
+   * 카드·컬럼의 긴급 강조는 남은 3분 이하에서 켜진다(`RoomCard`·`EndingSoonCard`의 `urgentMs`).
+   * 그 안에 드는 방이 없으면 빨간 타이머를 시연할 수 없다.
+   */
+  it('마감 임박(3분 이하) 방이 들어 있다', () => {
+    const now = Date.now()
+    const urgent = demoLiveRooms().filter(
+      (room) => Date.parse(room.endAt as string) - now <= 180_000,
+    )
+
+    expect(urgent.length).toBeGreaterThanOrEqual(3)
+  })
+
+  /** 홈 히어로·마감 임박이 목록을 앞에서 자르므로 정렬이 곧 노출 우선순위다 */
+  it('마감이 가까운 순으로 정렬돼 있다', () => {
+    const endAts = demoLiveRooms().map((room) => Date.parse(room.endAt as string))
+
+    expect(endAts).toEqual([...endAts].sort((a, b) => a - b))
+  })
 })
