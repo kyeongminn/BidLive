@@ -14,6 +14,7 @@ import { computed } from 'vue'
 import { endAtMs, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import { formatPoint } from '@/shared/lib/point'
 import { useCountdown } from '@/shared/lib/useCountdown'
+import { cssUrl } from '@/shared/lib/cssUrl'
 
 const props = defineProps<{ room: AuctionRoomSummary }>()
 const emit = defineEmits<{ select: [room: AuctionRoomSummary] }>()
@@ -45,12 +46,22 @@ const meta = computed(
 )
 
 /**
- * 썸네일 — 원본은 방마다 다른 picsum 시드를 쓴다. 방 id로 시드를 갈라 4장이 같은 그림이 되지 않게 한다.
- * 못 불러와도 깨진 박스가 아니라 의도된 면으로 보이도록 토큰 배경을 밑에 깐다
- * (랜딩과 같은 처리, 로컬 에셋 전환은 S15P11A704-314).
+ * 썸네일 — **방의 대표 사진을 쓴다.**
+ *
+ * 예전에는 방 id를 시드로 한 picsum 랜덤 사진이었다(314의 「로컬 에셋 전환」 대기 상태). 그래서
+ * 상품 사진을 올린 방도 홈에서는 무관한 그림이 떴다 — 카드가 매물과 다른 걸 보여주는 셈이다.
+ *
+ * 사진이 없으면 토큰 배경만 남는다. 깨진 박스가 아니라 의도된 면으로 보이도록 밑에 깔아 둔 것을
+ * 그대로 쓴다(`RoomCard`가 카테고리 그라데이션으로 떨어지는 것과 같은 처리).
+ *
+ * URL은 판매자가 등록한 값이라 신뢰 경계 밖이다 — `cssUrl`이 따옴표로 감싸 CSS 주입을 막는다.
  */
+const TOKEN_BACKDROP = 'linear-gradient(var(--color-line), var(--color-line))'
 const thumbStyle = computed(() => ({
-  backgroundImage: `url('https://picsum.photos/seed/bidlive${props.room.auctionId}/160/160'), linear-gradient(var(--color-line), var(--color-line))`,
+  backgroundImage:
+    props.room.thumbnailUrl === null
+      ? TOKEN_BACKDROP
+      : `${cssUrl(props.room.thumbnailUrl)}, ${TOKEN_BACKDROP}`,
 }))
 </script>
 

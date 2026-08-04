@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router'
 import type { HeroSlide } from './homeFeed'
 import { endAtMs } from '@/stores/room'
 import { formatPoint } from '@/shared/lib/point'
+import { cssUrl } from '@/shared/lib/cssUrl'
 import { isDemoRoom } from '@/features/demo/demoRooms'
 import DemoRoomNotice from '@/features/demo/DemoRoomNotice.vue'
 import HeroTimerChip from './HeroTimerChip.vue'
@@ -20,6 +21,22 @@ const router = useRouter()
 
 /** 시연 더미 슬라이드를 눌렀을 때 뜨는 안내 */
 const demoNoticeOpen = ref(false)
+
+/**
+ * 슬라이드 배경 — **방의 대표 사진을 쓴다.**
+ *
+ * 예전에는 방 id를 시드로 한 picsum 랜덤 사진이었다. 상품 사진을 올린 방도 홈 배너에서는
+ * 무관한 그림이 떠서, 히어로가 매물과 다른 걸 보여주고 있었다.
+ *
+ * 맨 위 어두운 그라데이션은 그대로 둔다 — 장식이 아니라 그 위에 얹히는 흰 제목·배지의 대비를
+ * 만드는 장치다. 맨 아래 스테이지 색은 사진이 없거나 못 불러왔을 때 깨진 박스 대신 남는 면이다.
+ */
+function heroBackground(slide: HeroSlide): string {
+  const overlay = 'linear-gradient(180deg, rgb(14 14 14 / 0.08) 34%, rgb(14 14 14 / 0.82))'
+  const backdrop = 'linear-gradient(var(--color-stage), var(--color-stage))'
+  const photo = slide.room.thumbnailUrl === null ? null : cssUrl(slide.room.thumbnailUrl)
+  return [overlay, photo, backdrop].filter((layer) => layer !== null).join(', ')
+}
 
 const reducedMotion =
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -83,9 +100,7 @@ function enter(slide: HeroSlide) {
         v-for="slide in slides"
         :key="slide.room.auctionId"
         class="relative flex h-full w-full flex-none cursor-pointer flex-col justify-end overflow-hidden"
-        :style="{
-          backgroundImage: `linear-gradient(180deg, rgb(14 14 14 / 0.08) 34%, rgb(14 14 14 / 0.82)), url('https://picsum.photos/seed/bidlive${slide.room.auctionId}/1280/700'), linear-gradient(var(--color-stage), var(--color-stage))`,
-        }"
+        :style="{ backgroundImage: heroBackground(slide) }"
         @click="enter(slide)"
       >
         <div class="absolute top-4 left-4 z-[3] flex gap-2">
