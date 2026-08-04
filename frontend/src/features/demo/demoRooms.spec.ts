@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { demoLiveRooms, isDemoRoom, withDemoRooms } from './demoRooms'
+import { demoLiveRooms, demoWaitingRooms, isDemoRoom, withDemoRooms } from './demoRooms'
 import type { AuctionRoomSummary } from '@/stores/room'
 
 // 시연 더미의 안전장치를 잠근다. 셋 다 깨져도 화면은 멀쩡해 보이고, 그래서 시연 당일에야 드러난다.
@@ -63,6 +63,35 @@ describe('isDemoRoom', () => {
   it('더미는 음수 id라 실 데이터와 겹치지 않는다', () => {
     expect(demoLiveRooms().every(isDemoRoom)).toBe(true)
     expect(isDemoRoom(realRoom(1, 'LIVE'))).toBe(false)
+  })
+})
+
+describe('더미 데이터 자체의 규칙', () => {
+  /**
+   * 실 시드에 없는 코드를 쓰면 배지에 표시명 대신 코드가 그대로 나오고 썸네일 그라데이션도
+   * 폴백으로 떨어진다 — 실제로 `FURNITURE`를 넣었다가 그렇게 보였다.
+   */
+  it('카테고리 코드가 실제 시드 6종 안에 있다', () => {
+    const seeded = ['ELECTRONICS', 'HOBBY', 'FASHION', 'LIVING', 'MEDIA', 'SPORTS']
+
+    for (const room of [...demoLiveRooms(), ...demoWaitingRooms()]) {
+      expect(seeded).toContain(room.categoryCode)
+    }
+  })
+
+  it('id가 서로 겹치지 않는다 — 카드 :key가 뭉개진다', () => {
+    const ids = [...demoLiveRooms(), ...demoWaitingRooms()].map((r) => r.auctionId)
+
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  /** 시작 전 방에 입찰·예측이 잡혀 있으면 화면이 거짓말을 한다 */
+  it('시작 예정 더미는 입찰·예측이 0이다', () => {
+    for (const room of demoWaitingRooms()) {
+      expect(room.bidCount).toBe(0)
+      expect(room.predictionParticipantCount).toBe(0)
+      expect(room.scheduledAt).not.toBeNull()
+    }
   })
 })
 

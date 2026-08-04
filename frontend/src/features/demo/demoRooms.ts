@@ -32,7 +32,17 @@ function inMinutes(minutes: number): string {
 }
 
 /**
- * 진행 중(LIVE) 더미 4건.
+ * 카테고리 코드는 **실제 시드에 있는 6종만** 쓴다
+ * (`V1__init.sql`의 `product_category`: ELECTRONICS · HOBBY · FASHION · LIVING · MEDIA · SPORTS).
+ * 없는 코드를 쓰면 배지에 표시명 대신 코드가 그대로 나오고 카드 썸네일 그라데이션도 폴백으로 떨어진다 —
+ * 실제로 `FURNITURE`를 넣었다가 그렇게 보였다.
+ */
+
+/**
+ * 진행 중(LIVE) 더미.
+ *
+ * 마감이 가까운 순으로 둔다 — 홈 히어로·마감 임박이 **앞에서 자르므로** 그 순서가 곧 노출 우선순위다.
+ * 목록 기본 페이지가 8건이라 그리드 한 판을 채울 만큼 담았다.
  *
  * `endAt`을 조회 시점 기준으로 만드는 이유: 고정 시각을 박아 두면 시연 중에 「마감 -3:21」 같은
  * 음수가 뜬다. 카운트다운은 서버 권위 값을 표시만 하는 규칙(규칙 5)이라 화면 쪽에 예외를 둘 수 없어,
@@ -40,109 +50,149 @@ function inMinutes(minutes: number): string {
  */
 export function demoLiveRooms(): AuctionRoomSummary[] {
   return [
-    {
-      auctionId: -1,
-      title: '키크론 Q1 Pro 커스텀 (게이트론 저소음 적축)',
-      thumbnailUrl: null,
-      categoryCode: 'ELECTRONICS',
-      sellerNickname: '서연***',
+    live(-1, '키크론 Q1 Pro 커스텀 (게이트론 저소음 적축)', 'ELECTRONICS', '서연***', {
       reservePrice: 180_000,
+      minutes: 4,
       bidCount: 12,
       predictionParticipantCount: 31,
-      scheduledAt: null,
-      endAt: inMinutes(7),
-      soldPrice: null,
-      endedAt: null,
-      status: 'LIVE',
       viewerCount: 48,
-    },
-    {
-      auctionId: -2,
-      title: '라이카 M6 필름 카메라 (1984년식, 정품 박스)',
-      thumbnailUrl: null,
-      categoryCode: 'HOBBY',
-      sellerNickname: '도현***',
+    }),
+    live(-2, '라이카 M6 필름 카메라 (1984년식, 정품 박스)', 'HOBBY', '도현***', {
       reservePrice: 2_400_000,
+      minutes: 9,
       bidCount: 27,
       predictionParticipantCount: 88,
-      scheduledAt: null,
-      endAt: inMinutes(14),
-      soldPrice: null,
-      endedAt: null,
-      status: 'LIVE',
       viewerCount: 132,
-    },
-    {
-      auctionId: -3,
-      title: '나이키 x 사카이 LD 와플 270mm 미착용',
-      thumbnailUrl: null,
-      categoryCode: 'FASHION',
-      sellerNickname: '지우***',
+    }),
+    live(-3, '나이키 x 사카이 LD 와플 270mm 미착용', 'FASHION', '지우***', {
       reservePrice: 210_000,
+      minutes: 15,
       bidCount: 6,
       predictionParticipantCount: 19,
-      scheduledAt: null,
-      endAt: inMinutes(23),
-      soldPrice: null,
-      endedAt: null,
-      status: 'LIVE',
       viewerCount: 21,
-    },
-    {
-      auctionId: -4,
-      title: '허먼밀러 에어론 리마스터드 B사이즈',
-      thumbnailUrl: null,
-      categoryCode: 'FURNITURE',
-      sellerNickname: '민준***',
+    }),
+    live(-4, '허먼밀러 에어론 리마스터드 B사이즈', 'LIVING', '민준***', {
       reservePrice: 950_000,
+      minutes: 21,
       bidCount: 41,
       predictionParticipantCount: 64,
-      scheduledAt: null,
-      endAt: inMinutes(38),
-      soldPrice: null,
-      endedAt: null,
-      status: 'LIVE',
       viewerCount: 76,
-    },
+    }),
+    live(-5, '초판본 토지 전집 21권 (박경리, 1994)', 'MEDIA', '예린***', {
+      reservePrice: 320_000,
+      minutes: 27,
+      bidCount: 9,
+      predictionParticipantCount: 24,
+      viewerCount: 33,
+    }),
+    live(-6, '스캇 애딕트 RC 울테그라 Di2 (54사이즈)', 'SPORTS', '태윤***', {
+      reservePrice: 4_100_000,
+      minutes: 34,
+      bidCount: 18,
+      predictionParticipantCount: 52,
+      viewerCount: 94,
+    }),
+    live(-7, '소니 WH-1000XM5 (구성품 풀박스)', 'ELECTRONICS', '나윤***', {
+      reservePrice: 240_000,
+      minutes: 41,
+      bidCount: 3,
+      predictionParticipantCount: 11,
+      viewerCount: 17,
+    }),
+    live(-8, '레고 10307 에펠탑 (미개봉 실링)', 'HOBBY', '건우***', {
+      reservePrice: 780_000,
+      minutes: 52,
+      bidCount: 22,
+      predictionParticipantCount: 47,
+      viewerCount: 61,
+    }),
   ]
 }
 
-/** 시작 예정(WAITING) 더미 2건 */
+/** 시작 예정(WAITING) 더미. 시작이 가까운 순 — 「곧 시작해요」 스트립과 같은 감각이다 */
 export function demoWaitingRooms(): AuctionRoomSummary[] {
   return [
-    {
-      auctionId: -5,
-      title: '아이패드 프로 11 M4 256GB (애플케어 잔여)',
-      thumbnailUrl: null,
-      categoryCode: 'ELECTRONICS',
-      sellerNickname: '하은***',
+    waiting(-11, '아이패드 프로 11 M4 256GB (애플케어 잔여)', 'ELECTRONICS', '하은***', {
       reservePrice: 1_150_000,
-      bidCount: 0,
-      predictionParticipantCount: 0,
-      scheduledAt: inMinutes(45),
-      endAt: null,
-      soldPrice: null,
-      endedAt: null,
-      status: 'WAITING',
+      minutes: 25,
       viewerCount: 9,
-    },
-    {
-      auctionId: -6,
-      title: '무라카미 다카시 판화 (에디션 넘버 있음)',
-      thumbnailUrl: null,
-      categoryCode: 'HOBBY',
-      sellerNickname: '수아***',
+    }),
+    waiting(-12, '무라카미 다카시 판화 (에디션 넘버 있음)', 'HOBBY', '수아***', {
       reservePrice: 3_800_000,
-      bidCount: 0,
-      predictionParticipantCount: 0,
-      scheduledAt: inMinutes(120),
-      endAt: null,
-      soldPrice: null,
-      endedAt: null,
-      status: 'WAITING',
+      minutes: 48,
       viewerCount: 4,
-    },
+    }),
+    waiting(-13, '메종 마르지엘라 저먼 트레이너 41', 'FASHION', '유진***', {
+      reservePrice: 420_000,
+      minutes: 95,
+      viewerCount: 6,
+    }),
+    waiting(-14, '윌슨 프로 스태프 97 v14 (그립 교체됨)', 'SPORTS', '현우***', {
+      reservePrice: 180_000,
+      minutes: 160,
+      viewerCount: 2,
+    }),
   ]
+}
+
+interface LiveOverrides {
+  reservePrice: number
+  /** 지금부터 마감까지 남은 분 */
+  minutes: number
+  bidCount: number
+  predictionParticipantCount: number
+  viewerCount: number
+}
+
+function live(
+  auctionId: number,
+  title: string,
+  categoryCode: string,
+  sellerNickname: string,
+  over: LiveOverrides,
+): AuctionRoomSummary {
+  return {
+    auctionId,
+    title,
+    thumbnailUrl: null,
+    categoryCode,
+    sellerNickname,
+    reservePrice: over.reservePrice,
+    bidCount: over.bidCount,
+    predictionParticipantCount: over.predictionParticipantCount,
+    scheduledAt: null,
+    endAt: inMinutes(over.minutes),
+    soldPrice: null,
+    endedAt: null,
+    status: 'LIVE',
+    viewerCount: over.viewerCount,
+  }
+}
+
+function waiting(
+  auctionId: number,
+  title: string,
+  categoryCode: string,
+  sellerNickname: string,
+  over: { reservePrice: number; minutes: number; viewerCount: number },
+): AuctionRoomSummary {
+  return {
+    auctionId,
+    title,
+    thumbnailUrl: null,
+    categoryCode,
+    sellerNickname,
+    reservePrice: over.reservePrice,
+    // 시작 전에는 입찰·예측이 있을 수 없다 — 0이 아니면 화면이 거짓말을 한다
+    bidCount: 0,
+    predictionParticipantCount: 0,
+    scheduledAt: inMinutes(over.minutes),
+    endAt: null,
+    soldPrice: null,
+    endedAt: null,
+    status: 'WAITING',
+    viewerCount: over.viewerCount,
+  }
 }
 
 /**
