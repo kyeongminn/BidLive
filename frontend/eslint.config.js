@@ -7,7 +7,9 @@ import prettierConfig from 'eslint-config-prettier'
 // ESLint는 "코드가 잘못됐는지"만 본다 — 마지막의 prettierConfig가 서식 규칙을 꺼준다.
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', '.claude/**'],
+    // public/mediapipe는 @mediapipe/tasks-vision에서 그대로 복사한 벤더 자산이다(S15P11A704-699) —
+    // emscripten 글루라 no-undef만 200개 넘게 나오고, 우리가 고칠 코드가 아니다.
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**', '.claude/**', 'public/mediapipe/**'],
   },
 
   js.configs.recommended,
