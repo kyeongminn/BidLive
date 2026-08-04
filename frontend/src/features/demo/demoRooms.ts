@@ -50,6 +50,35 @@ function inMinutes(minutes: number): string {
  */
 export function demoLiveRooms(): AuctionRoomSummary[] {
   return [
+    // ── 마감 직전 3건 ──
+    // 카드·컬럼의 긴급 강조는 **남은 3분 이하**에서 켜진다(`RoomCard`·`EndingSoonCard`의 `urgentMs`).
+    // 그 안에 드는 값을 넣어야 빨간 타이머가 실제로 보인다.
+    //
+    // ⚠️ 이 값들은 조회 시점 기준이고 다시 계산되지 않는다(스토어가 갱신될 때만 재파생). 시연이
+    // 3분을 넘기면 「00:00」으로 굳는다 — 새로고침하면 되돌아온다. 타이머로 계속 밀어 주는 장치는
+    // 두지 않았다: 시연용 가짜에 그만한 기계를 붙이면 지울 때 딸려 오는 것이 늘어난다.
+    live(-21, '롤렉스 서브마리너 데이트 126610LN (2023년 보증서)', 'FASHION', '지훈***', {
+      reservePrice: 14_500_000,
+      minutes: 1,
+      bidCount: 63,
+      predictionParticipantCount: 210,
+      viewerCount: 487,
+    }),
+    live(-22, '닌텐도 스위치 2 본체 (예약 물량, 미개봉)', 'ELECTRONICS', '소율***', {
+      reservePrice: 640_000,
+      minutes: 2,
+      bidCount: 38,
+      predictionParticipantCount: 126,
+      viewerCount: 251,
+    }),
+    live(-23, '아식스 젤카야노 31 275mm (한정 컬러)', 'SPORTS', '준서***', {
+      reservePrice: 160_000,
+      minutes: 3,
+      bidCount: 15,
+      predictionParticipantCount: 44,
+      viewerCount: 88,
+    }),
+
     live(-1, '키크론 Q1 Pro 커스텀 (게이트론 저소음 적축)', 'ELECTRONICS', '서연***', {
       reservePrice: 180_000,
       minutes: 4,
@@ -105,6 +134,41 @@ export function demoLiveRooms(): AuctionRoomSummary[] {
       bidCount: 22,
       predictionParticipantCount: 47,
       viewerCount: 61,
+    }),
+    live(-24, '다이슨 에어랩 컴플리트 롱 (정품 케이스)', 'LIVING', '아린***', {
+      reservePrice: 520_000,
+      minutes: 63,
+      bidCount: 11,
+      predictionParticipantCount: 29,
+      viewerCount: 40,
+    }),
+    live(-25, '펜더 아메리칸 프로페셔널 II 스트라토캐스터', 'HOBBY', '재민***', {
+      reservePrice: 2_150_000,
+      minutes: 71,
+      bidCount: 7,
+      predictionParticipantCount: 16,
+      viewerCount: 28,
+    }),
+    live(-26, '무라카미 하루키 초판 세트 (양장, 상태 A)', 'MEDIA', '서윤***', {
+      reservePrice: 290_000,
+      minutes: 84,
+      bidCount: 4,
+      predictionParticipantCount: 13,
+      viewerCount: 15,
+    }),
+    live(-27, '발뮤다 더 토스터 K05A (박스 보관)', 'LIVING', '민서***', {
+      reservePrice: 195_000,
+      minutes: 96,
+      bidCount: 2,
+      predictionParticipantCount: 8,
+      viewerCount: 12,
+    }),
+    live(-28, '캘러웨이 패러다임 아이언 세트 (7i, 다이나믹골드)', 'SPORTS', '도윤***', {
+      reservePrice: 1_380_000,
+      minutes: 112,
+      bidCount: 5,
+      predictionParticipantCount: 21,
+      viewerCount: 35,
     }),
   ]
 }
