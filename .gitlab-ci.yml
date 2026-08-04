@@ -9,6 +9,7 @@ deploy-dev:
     - dev
   script:
     - cd /home/ubuntu/S15P11A704
+    - chmod +x ./deploy.sh
     - ./deploy.sh dev
 
 deploy-prod:
@@ -19,5 +20,6 @@ deploy-prod:
     - master
   script:
     - cd /home/ubuntu/S15P11A704
+    - chmod +x ./deploy.sh
     - ./deploy.sh master
  
