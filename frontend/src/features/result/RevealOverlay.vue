@@ -13,7 +13,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatAmount, formatPoint } from '@/shared/lib/point'
 import { fireConfetti } from './confetti'
 import { useCountUp } from '@/shared/lib/useCountUp'
-import type { RevealPhase } from './revealState'
+import { REVEAL_SETTLING_DURATION_MS, type RevealPhase } from './revealState'
 
 const props = withDefaults(
   defineProps<{
@@ -72,7 +72,7 @@ function stopConfettiEffects() {
 }
 
 const tallyCount = useCountUp(() => (props.phase === 'settling' ? props.bidCount : 0), {
-  durationMs: 1760,
+  durationMs: REVEAL_SETTLING_DURATION_MS,
 })
 const revealedPrice = useCountUp(() => (props.phase === 'sold' ? props.finalPrice : 0), {
   durationMs: 1100,

@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.auction.infrastructure;
 
+import static com.ssafy.bidlive.auction.application.AuctionSettlementStatus.SKIPPED_NOT_DUE;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -21,6 +22,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 
+import com.ssafy.bidlive.auction.application.AuctionSettlementResult;
 import com.ssafy.bidlive.auction.application.AuctionSettlementService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -157,6 +159,40 @@ class AuctionSettlementDeadlineSchedulerTest {
 			.schedule(any(Runnable.class), eq(5_000L), eq(MILLISECONDS));
 		when(settlementService.settle(AUCTION_ID))
 			.thenThrow(new IllegalStateException("database unavailable"))
+			.thenReturn(null);
+
+		assertThat(scheduler.schedule(AUCTION_ID, END_AT)).isTrue();
+		ArgumentCaptor<Runnable> initialTask = ArgumentCaptor.forClass(
+			Runnable.class
+		);
+		verify(executor).schedule(
+			initialTask.capture(),
+			eq(10_000L),
+			eq(MILLISECONDS)
+		);
+
+		initialTask.getValue().run();
+		ArgumentCaptor<Runnable> retryTask = ArgumentCaptor.forClass(
+			Runnable.class
+		);
+		verify(executor).schedule(
+			retryTask.capture(),
+			eq(5_000L),
+			eq(MILLISECONDS)
+		);
+		retryTask.getValue().run();
+
+		verify(settlementService, times(2)).settle(AUCTION_ID);
+	}
+
+	@Test
+	void retriesSettlementWhenTheDeadlineHasNotArrivedYet() {
+		doReturn(firstFuture).when(executor)
+			.schedule(any(Runnable.class), eq(10_000L), eq(MILLISECONDS));
+		doReturn(secondFuture).when(executor)
+			.schedule(any(Runnable.class), eq(5_000L), eq(MILLISECONDS));
+		when(settlementService.settle(AUCTION_ID))
+			.thenReturn(AuctionSettlementResult.skipped(AUCTION_ID, SKIPPED_NOT_DUE))
 			.thenReturn(null);
 
 		assertThat(scheduler.schedule(AUCTION_ID, END_AT)).isTrue();

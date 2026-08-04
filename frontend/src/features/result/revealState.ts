@@ -19,6 +19,10 @@ import type { AuctionEndEvent } from '@/features/live/socket/types'
  */
 export type RevealSocketEvent = AuctionEndEvent
 
+export const REVEAL_SETTLING_DURATION_MS = 1760
+
+type RevealTerminalEvent = Exclude<RevealSocketEvent, { type: 'AUCTION_ENDED' }>
+
 /** `hidden`을 뺀 나머지가 오버레이가 실제로 그리는 국면이다 */
 export type RevealPhase = 'hidden' | 'settling' | 'sold' | 'nosale' | 'canceled'
 
@@ -47,15 +51,20 @@ export function useRevealState(): RevealState {
   const highestBidAmount = ref<number | null>(null)
   const reasonText = ref('')
   const settledPhase = ref<Exclude<RevealPhase, 'hidden' | 'settling'>>('sold')
+  let settlingTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingTerminal: RevealTerminalEvent | null = null
 
-  function apply(event: RevealSocketEvent) {
+  function clearSettlingTimer() {
+    if (settlingTimer !== null) {
+      clearTimeout(settlingTimer)
+      settlingTimer = null
+    }
+    pendingTerminal = null
+  }
+
+  function applyTerminal(event: RevealTerminalEvent) {
     switch (event.type) {
-      case 'AUCTION_ENDED':
-        ended.value = true
-        phase.value = 'settling'
-        break
       case 'AUCTION_SETTLED':
-        ended.value = true
         winnerLabel.value = event.data.winner
         finalPrice.value = event.data.finalPrice
         highestBidAmount.value = event.data.highestBidAmount
@@ -63,13 +72,11 @@ export function useRevealState(): RevealState {
         phase.value = 'sold'
         break
       case 'AUCTION_NO_SALE':
-        ended.value = true
         reasonText.value = event.data.reason
         settledPhase.value = 'nosale'
         phase.value = 'nosale'
         break
       case 'AUCTION_CANCELED':
-        ended.value = true
         reasonText.value = event.data.reason
         settledPhase.value = 'canceled'
         phase.value = 'canceled'
@@ -77,7 +84,32 @@ export function useRevealState(): RevealState {
     }
   }
 
+  function finishSettling() {
+    settlingTimer = null
+    const event = pendingTerminal
+    pendingTerminal = null
+    if (event !== null) applyTerminal(event)
+  }
+
+  function apply(event: RevealSocketEvent) {
+    if (event.type === 'AUCTION_ENDED') {
+      clearSettlingTimer()
+      ended.value = true
+      phase.value = 'settling'
+      settlingTimer = setTimeout(finishSettling, REVEAL_SETTLING_DURATION_MS)
+      return
+    }
+
+    ended.value = true
+    if (settlingTimer !== null) {
+      pendingTerminal = event
+      return
+    }
+    applyTerminal(event)
+  }
+
   function dismiss() {
+    clearSettlingTimer()
     phase.value = 'hidden'
   }
 
