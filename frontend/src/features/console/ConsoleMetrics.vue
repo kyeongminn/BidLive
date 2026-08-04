@@ -23,7 +23,9 @@ const fmt = (value: number | null, unit: string) => (value === null ? '—' : `$
 
 <template>
   <!-- 바깥 여백은 배치하는 화면이 정한다 — 카드의 첫 요소로도 들어가기 때문이다(S15P11A704-691) -->
-  <div class="grid grid-cols-3 gap-2.5">
+  <!-- 라이브는 넷, 대기는 셋이다. 시청자는 방송 중에만 뜻이 있는 값이라 대기 세트에는
+       같은 수치가 「대기 인원」으로 이미 들어가 있다 (S15P11A704 콘솔 시청자 요청). -->
+  <div class="grid gap-2.5" :class="state === 'live' ? 'grid-cols-4' : 'grid-cols-3'">
     <template v-if="state === 'live'">
       <div class="bg-cream border-line rounded-xl border px-3.5 py-3">
         <div class="text-faint text-[11px]">입찰 건수</div>
@@ -35,6 +37,15 @@ const fmt = (value: number | null, unit: string) => (value === null ? '—' : `$
         <div class="text-faint text-[11px]">참여자</div>
         <div class="text-ink mt-1 text-[19px] font-bold tabular-nums">
           {{ fmt(participantCount, '명') }}
+        </div>
+      </div>
+      <!-- 참여자(입찰한 사람)와 다른 값이다 — 구경만 하는 사람까지 포함한 접속 수.
+           ⚠️ 지금은 판매자 본인의 콘솔 세션도 여기 포함된다(BE `ViewerSessionTrackingService`가
+           STOMP 세션만 세고 회원을 모른다). 방송하는 사람이 자기를 시청자로 세는 셈이라 별도 건이다. -->
+      <div class="bg-cream border-line rounded-xl border px-3.5 py-3">
+        <div class="text-faint text-[11px]">시청자</div>
+        <div class="text-ink mt-1 text-[19px] font-bold tabular-nums">
+          {{ fmt(viewerCount, '명') }}
         </div>
       </div>
       <div
