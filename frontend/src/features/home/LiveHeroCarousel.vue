@@ -10,11 +10,16 @@ import { useRouter } from 'vue-router'
 import type { HeroSlide } from './homeFeed'
 import { endAtMs } from '@/stores/room'
 import { formatPoint } from '@/shared/lib/point'
+import { isDemoRoom } from '@/features/demo/demoRooms'
+import DemoRoomNotice from '@/features/demo/DemoRoomNotice.vue'
 import HeroTimerChip from './HeroTimerChip.vue'
 
 const props = defineProps<{ slides: HeroSlide[] }>()
 
 const router = useRouter()
+
+/** 시연 더미 슬라이드를 눌렀을 때 뜨는 안내 */
+const demoNoticeOpen = ref(false)
 
 const reducedMotion =
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -54,6 +59,13 @@ watch(() => props.slides.length, startAuto, { immediate: true })
 onBeforeUnmount(stopAuto)
 
 function enter(slide: HeroSlide) {
+  // 시연 더미는 입장시키지 않고 안내만 띄운다 (`features/demo/demoRooms.ts` 안전장치 ②).
+  // 판정을 여기서 하는 이유: 이 컴포넌트가 라우팅을 직접 쥐고 있어서, 호출부로 올리려면
+  // 슬라이드 클릭 계약을 바꿔야 한다 — 시연용 장치 때문에 정상 경로를 흔들지 않는다.
+  if (isDemoRoom(slide.room)) {
+    demoNoticeOpen.value = true
+    return
+  }
   void router.push({ name: 'live', params: { id: String(slide.room.auctionId) } })
 }
 </script>
@@ -157,6 +169,8 @@ function enter(slide: HeroSlide) {
       />
     </div>
   </div>
+
+  <DemoRoomNotice v-if="demoNoticeOpen" @close="demoNoticeOpen = false" />
 </template>
 
 <style scoped>

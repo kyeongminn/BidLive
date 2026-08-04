@@ -9,6 +9,8 @@ import { useCategoryStore } from '@/stores/category'
 import { cssUrl } from '@/shared/lib/cssUrl'
 import { formatUpcomingAt } from '@/shared/lib/relativeTime'
 import RoomCard from './RoomCard.vue'
+import { isDemoRoom, withDemoRooms } from '@/features/demo/demoRooms'
+import DemoRoomNotice from '@/features/demo/DemoRoomNotice.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -193,7 +195,16 @@ watch(
   },
 )
 
-const visibleRooms = computed(() => roomStore.rooms)
+/**
+ * 시연 더미는 **실 목록 뒤에만** 붙는다 (`features/demo/demoRooms.ts`).
+ *
+ * 검색·카테고리 필터가 걸려 있으면 붙이지 않는다 — 「asdf」로 검색해도 더미가 나오면 필터가
+ * 고장 난 것처럼 보이고, 그때는 「결과가 없어요」가 정확한 화면이다.
+ */
+const visibleRooms = computed(() => {
+  if (activeKeyword.value !== '' || activeCategory.value !== '') return roomStore.rooms
+  return withDemoRooms(roomStore.rooms, AUCTION_STATUS_BY_ROOM_STATE[activeState.value])
+})
 
 // ── ROOM-08 「곧 시작해요」 스트립 ──
 // 1시간 이내 시작 예정인 대기방을 예정 시각순 최대 5개로 **서버가 잘라서** 준다
@@ -293,7 +304,15 @@ function openRoomState(auctionId: number, state: RoomState) {
   router.push(`/rooms/${auctionId}/${ROUTE_SUFFIX_BY_STATE[state]}`)
 }
 
+/** 시연 더미 카드를 눌렀을 때 뜨는 안내 */
+const demoNoticeOpen = ref(false)
+
 function openRoom(room: AuctionRoomSummary) {
+  // 더미는 실제 방이 아니라 입장시키지 않는다 — 음수 id로 라우팅하면 그 화면이 404를 받는다
+  if (isDemoRoom(room)) {
+    demoNoticeOpen.value = true
+    return
+  }
   openRoomState(room.auctionId, roomStateOf(room))
 }
 </script>
@@ -498,5 +517,7 @@ function openRoom(room: AuctionRoomSummary) {
         {{ roomStore.loadError }}
       </p>
     </div>
+
+    <DemoRoomNotice v-if="demoNoticeOpen" @close="demoNoticeOpen = false" />
   </main>
 </template>

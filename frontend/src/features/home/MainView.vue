@@ -7,10 +7,12 @@
 // (2026-07-31까지 히어로만 목이었다. 방 id 1~4를 대조해서 실 서버에서 비었다 — 507.)
 //
 // 정본 대비 이탈은 `docs/superpowers/specs/2026-07-25-main-화면-design.md`에 근거를 남겼다.
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import { useCategoryStore } from '@/stores/category'
+import { isDemoRoom, withDemoRooms } from '@/features/demo/demoRooms'
+import DemoRoomNotice from '@/features/demo/DemoRoomNotice.vue'
 import { endingSoon as pickEndingSoon, heroSlides as pickHeroSlides } from './homeFeed'
 import HomeTicker from './HomeTicker.vue'
 import LiveHeroCarousel from './LiveHeroCarousel.vue'
@@ -23,8 +25,11 @@ const categoryStore = useCategoryStore()
 // 두 블록 모두 **`room` 스토어를 단일 소스로** 파생한다. 파생 함수가 스토어를 직접 읽으면
 // 화면이 데이터를 두 곳에서 가져오게 되므로, 여기서 쥐고 인자로 넘긴다.
 // 히어로 칩은 카테고리 표시명이다 — `RoomCard`가 배지에 쓰는 것과 같은 값(507).
-const heroSlides = computed(() => pickHeroSlides(room.rooms, categoryStore.nameByCode))
-const endingSoon = computed(() => pickEndingSoon(room.rooms, 4))
+// 시연 더미는 **파생 입력에** 붙인다 — 히어로·마감 임박이 같은 목록을 앞에서 자르므로,
+// 뒤에 붙여 두면 실 방이 4개를 채우는 순간 자동으로 밀려난다(진짜가 항상 앞이다).
+const feedRooms = computed(() => withDemoRooms(room.rooms, 'LIVE'))
+const heroSlides = computed(() => pickHeroSlides(feedRooms.value, categoryStore.nameByCode))
+const endingSoon = computed(() => pickEndingSoon(feedRooms.value, 4))
 
 /**
  * 아직 진행 중 방을 못 받은 상태. 목록 화면과 스토어를 공유하므로
@@ -43,7 +48,15 @@ onMounted(() => {
   void categoryStore.loadCategories()
 })
 
+/** 시연 더미 카드를 눌렀을 때 뜨는 안내 */
+const demoNoticeOpen = ref(false)
+
 function openRoom(target: AuctionRoomSummary) {
+  // 더미는 실제 방이 아니라 입장시키지 않는다 — 음수 id로 라우팅하면 그 화면이 404를 받는다
+  if (isDemoRoom(target)) {
+    demoNoticeOpen.value = true
+    return
+  }
   void router.push({ name: 'live', params: { id: String(target.auctionId) } })
 }
 </script>
@@ -120,5 +133,7 @@ function openRoom(target: AuctionRoomSummary) {
         </template>
       </section>
     </div>
+
+    <DemoRoomNotice v-if="demoNoticeOpen" @close="demoNoticeOpen = false" />
   </main>
 </template>
