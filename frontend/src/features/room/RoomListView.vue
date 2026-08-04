@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // ROOM-02 홈 · 방 목록 (FE1) — 상태 탭·카테고리 필터·카드 그리드
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { AUCTION_STATUS_BY_ROOM_STATE } from '@/shared/api/rooms'
+import { useAuthStore } from '@/stores/auth'
 import { roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import type { RoomState } from '@/mocks/rooms'
 import { useCategoryStore } from '@/stores/category'
@@ -14,6 +15,7 @@ import DemoRoomNotice from '@/features/demo/DemoRoomNotice.vue'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const roomStore = useRoomStore()
 
 const categoryStore = useCategoryStore()
@@ -356,6 +358,28 @@ function openRoom(room: AuctionRoomSummary) {
             @search="onSearchInput"
           />
         </div>
+
+        <!-- 방 개설. 전역 헤더에도 있지만 **여기가 판매자가 실제로 서 있는 자리다** —
+             다른 방들을 둘러보다 "나도 올려야지"가 되는 화면이라 그 자리에 진입점을 둔다.
+             비로그인에는 내지 않는다: 헤더 nav와 같은 판정이고, 눌러 봐야 로그인으로 튕긴다. -->
+        <RouterLink
+          v-if="auth.isLoggedIn"
+          :to="{ name: 'room-create' }"
+          class="bg-terra text-on-dark hover:bg-terra-d flex h-10.5 flex-none items-center gap-1.5 rounded-full px-5 text-[13.5px] font-semibold transition"
+        >
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.1"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          방 개설
+        </RouterLink>
       </div>
 
       <!-- 상태 탭 -->
