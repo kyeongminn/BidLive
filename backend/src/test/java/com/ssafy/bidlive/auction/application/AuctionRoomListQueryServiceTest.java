@@ -17,6 +17,7 @@ import java.util.List;
 import com.ssafy.bidlive.auction.domain.AuctionRoomListCursor;
 import com.ssafy.bidlive.auction.domain.AuctionRoomListErrorCode;
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
+import com.ssafy.bidlive.media.application.ViewerCountQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -27,13 +28,16 @@ class AuctionRoomListQueryServiceTest {
 	private static final Instant NOW = Instant.parse("2026-07-21T10:59:30Z");
 
 	private AuctionRoomListPersistence persistence;
+	private ViewerCountQueryService viewerCountQueryService;
 	private AuctionRoomListQueryService service;
 
 	@BeforeEach
 	void setUp() {
 		persistence = mock(AuctionRoomListPersistence.class);
+		viewerCountQueryService = mock(ViewerCountQueryService.class);
 		service = new AuctionRoomListQueryService(
 			persistence,
+			viewerCountQueryService,
 			Clock.fixed(NOW, ZoneOffset.UTC)
 		);
 		when(persistence.existsCategory(anyLong())).thenReturn(true);
@@ -176,6 +180,58 @@ class AuctionRoomListQueryServiceTest {
 			ArgumentCaptor.forClass(AuctionRoomListCriteria.class);
 		verify(persistence, org.mockito.Mockito.atLeastOnce()).findRooms(captor.capture());
 		return captor.getValue();
+	}
+
+	/**
+	 * 조회 어댑터는 접속자 수 자리에 0을 채워 넘긴다(DB에 없는 값이다). 서비스가 그것을 실시간
+	 * 값으로 덮지 않으면 목록·홈 카드의 시청자 수가 모든 방에서 0으로 고정된다.
+	 */
+	@Test
+	void fillsViewerCountFromLiveSessionsInsteadOfThePersistencePlaceholder() {
+		when(persistence.findRooms(any()))
+			.thenReturn(new AuctionRoomListSlice(List.of(room("서연")), null, false));
+		when(viewerCountQueryService.activeViewerCount(100L)).thenReturn(42L);
+
+		AuctionRoomListResult result = service.getRooms(null, null, null, null, null);
+
+		assertThat(result.items()).singleElement()
+			.extracting(AuctionRoomSummaryItem::viewerCount)
+			.isEqualTo(42);
+	}
+
+	/** 끝난 방은 세션 키가 이미 없어 0이다 — 페이지마다 헛되이 Redis를 왕복하지 않는다. */
+	@Test
+	void doesNotAskForViewerCountOfEndedRooms() {
+		when(persistence.findRooms(any()))
+			.thenReturn(new AuctionRoomListSlice(List.of(endedRoom()), null, false));
+
+		AuctionRoomListResult result = service.getRooms(null, null, null, null, null);
+
+		assertThat(result.items()).singleElement()
+			.extracting(AuctionRoomSummaryItem::viewerCount)
+			.isEqualTo(0);
+		verify(viewerCountQueryService, never()).activeViewerCount(anyLong());
+	}
+
+	private static AuctionRoomRow endedRoom() {
+		AuctionRoomRow live = room("서연");
+		return new AuctionRoomRow(
+			live.auctionId(),
+			live.title(),
+			live.thumbnailUrl(),
+			live.categoryCode(),
+			live.sellerNickname(),
+			live.reservePrice(),
+			live.bidCount(),
+			live.bidParticipantCount(),
+			live.predictionParticipantCount(),
+			live.scheduledAt(),
+			live.endAt(),
+			live.soldPrice(),
+			live.endedAt(),
+			AuctionStatus.ENDED,
+			live.viewerCount()
+		);
 	}
 
 	private static AuctionRoomRow room(String sellerNickname) {

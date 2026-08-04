@@ -7,6 +7,7 @@ import com.ssafy.bidlive.auction.domain.AuctionRoomListCursor;
 import com.ssafy.bidlive.auction.domain.AuctionRoomListErrorCode;
 import com.ssafy.bidlive.auction.domain.AuctionStatus;
 import com.ssafy.bidlive.auction.domain.SellerNicknameMask;
+import com.ssafy.bidlive.media.application.ViewerCountQueryService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,15 +21,24 @@ public class AuctionRoomListQueryService {
 	private static final int MIN_SIZE = 1;
 
 	private final AuctionRoomListPersistence listPersistence;
+	private final ViewerCountQueryService viewerCountQueryService;
 	private final Clock clock;
 
 	@Autowired
-	public AuctionRoomListQueryService(AuctionRoomListPersistence listPersistence) {
-		this(listPersistence, Clock.systemDefaultZone());
+	public AuctionRoomListQueryService(
+		AuctionRoomListPersistence listPersistence,
+		ViewerCountQueryService viewerCountQueryService
+	) {
+		this(listPersistence, viewerCountQueryService, Clock.systemDefaultZone());
 	}
 
-	AuctionRoomListQueryService(AuctionRoomListPersistence listPersistence, Clock clock) {
+	AuctionRoomListQueryService(
+		AuctionRoomListPersistence listPersistence,
+		ViewerCountQueryService viewerCountQueryService,
+		Clock clock
+	) {
 		this.listPersistence = listPersistence;
+		this.viewerCountQueryService = viewerCountQueryService;
 		this.clock = clock;
 	}
 
@@ -125,7 +135,19 @@ public class AuctionRoomListQueryService {
 		return Math.clamp(size, MIN_SIZE, MAX_SIZE);
 	}
 
-	private static List<AuctionRoomSummaryItem> toItems(List<AuctionRoomRow> rows) {
+	/**
+	 * 접속자 수는 STOMP 세션 기반 실시간 값이라 DB에 없다. 조회 어댑터는 그 자리에 0을 채워
+	 * 넘기므로(`JpaAuctionRoomListQueryAdapter`) 여기서 실제 값으로 덮는다 — 그 전까지 목록·홈
+	 * 카드의 시청자 수가 **모든 방에서 0으로 고정**이었다.
+	 *
+	 * <p>상세 조회(`AuctionRoomDetailQueryService`)가 이미 같은 서비스를 쓰고 있다. 목록만
+	 * 빠져 있어서 같은 방이 상세에서는 맞고 카드에서는 0인 상태였다.
+	 *
+	 * <p>끝난 방은 묻지 않는다. 세션 키가 이미 없어 어차피 0이고, 페이지당 최대 20건이 전부
+	 * Redis를 왕복할 이유가 없다. (ponytail: 방 하나당 한 번씩 센다. 페이지가 지금보다 훨씬
+	 * 커지면 다건 조회로 묶는다.)
+	 */
+	private List<AuctionRoomSummaryItem> toItems(List<AuctionRoomRow> rows) {
 		return rows.stream()
 			.map(row -> new AuctionRoomSummaryItem(
 				row.auctionId(),
@@ -142,8 +164,17 @@ public class AuctionRoomListQueryService {
 				row.soldPrice(),
 				row.endedAt(),
 				row.status(),
-				row.viewerCount()
+				viewerCountOf(row)
 			))
 			.toList();
+	}
+
+	private int viewerCountOf(AuctionRoomRow row) {
+		if (row.status() == AuctionStatus.ENDED) {
+			return 0;
+		}
+		return Math.toIntExact(
+			viewerCountQueryService.activeViewerCount(row.auctionId())
+		);
 	}
 }
