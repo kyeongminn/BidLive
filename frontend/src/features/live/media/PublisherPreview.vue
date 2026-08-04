@@ -14,6 +14,7 @@ import type { OpenVidu, Publisher, Session } from 'openvidu-browser'
 import { isMockApi } from '@/shared/api/mock'
 import { useLiveStore } from '@/stores/live'
 import { issuePublisherToken } from './api'
+import type { FaceMosaic } from './useFaceMosaic'
 
 type PreviewStatus = 'starting' | 'ready' | 'denied'
 const status = ref<PreviewStatus>('starting')
@@ -21,6 +22,12 @@ const cameraOn = ref(true)
 const micOn = ref(true)
 // 실 송출 시작 실패 표시 — 프리뷰는 멀쩡해 조용히 실패하면 판매자가 방송이 나가는 줄 안다(리뷰 1·2).
 const broadcastError = ref(false)
+
+// 얼굴 모자이크 (S15P11A704-699). **기본 OFF** — 켜기 전에는 라이브러리도 wasm도 받지 않고,
+// 송출 경로는 손대지 않은 원본 그대로다. mosaicBusy는 준비(수 MB 로드) 중 연타를 막는다.
+const mosaicOn = ref(false)
+const mosaicBusy = ref(false)
+const mosaicFailed = ref(false)
 
 const live = useLiveStore()
 
@@ -31,6 +38,9 @@ let publisher: Publisher | null = null
 let session: Session | null = null
 let broadcasting = false // 송출 시작 1회 가드(재전이·재시도 중복 방지)
 let disposed = false
+// 모자이크 파이프라인과, 그 입력으로 쓰는 카메라 트랙 클론(끌 때 원본으로 되돌릴 트랙이기도 하다).
+let mosaic: FaceMosaic | null = null
+let mosaicSource: MediaStreamTrack | null = null
 
 const overlayText = computed(() => {
   if (status.value === 'starting') return '카메라 준비 중…'
@@ -74,6 +84,124 @@ function toggleMic(): void {
   publisher?.publishAudio(micOn.value)
 }
 
+/**
+ * 송출 중인 비디오 트랙을 갈아끼운다 (S15P11A704-699). 모자이크 ON/OFF 양쪽이 이 함수만 쓴다.
+ *
+ * **세션이 있을 때만** `publisher.replaceTrack`을 쓴다.
+ *  - 세션 있음(startBroadcast가 connect한 뒤): replaceTrackAux(Publisher.js:613)가
+ *    `stream.isLocalStreamPublished` 분기에서 네이티브 `RTCRtpSender.replaceTrack`을 부른다
+ *    (Publisher.js:788) — 재협상 없이 시청자 쪽 트랙이 바뀐다. 방송 중 토글이 여기로 간다.
+ *  - 세션 없음(목 모드 전체 + 실 모드에서 방송 시작 전): **replaceTrack을 부르면 터진다.**
+ *    미발행 분기(Publisher.js:632)가 replaceTrackInMediaStream을 타고, 그 안에서
+ *    `OpenVidu.sendTrackChangedEvent`(OpenVidu.js:618)가 `this.session.emitEvent`를 부르는데
+ *    `initSession()` 전에는 그 `session`이 undefined다 → `TypeError: reading 'emitEvent'`.
+ *    (처음엔 그 분기가 "로컬 MediaStream만 바꾸니 세션 없이도 된다"고 읽고 그대로 썼다 — 실기기에서
+ *    프리뷰가 검게 죽으며 틀린 것으로 드러났다. 코드를 읽어 세운 가정이라 타입체크·테스트가 못 잡았다.)
+ *    더 나쁜 건 **터지기 전에 기존 트랙 stop() + removeTrack을 이미 끝냈다는 것**이라(Publisher.js:750~753)
+ *    호출자가 catch해도 스트림에 죽은 트랙만 남아 프리뷰가 검게 굳는다.
+ *    그래서 세션이 없으면 같은 일을 우리가 직접 한다 — 스왑을 우리가 소유해야 실패해도 되돌릴 수 있다.
+ *    수명 규칙(교체당한 트랙을 stop한다)은 openvidu 경로와 일부러 맞춰, ON/OFF 로직이 두 경로에서 똑같이 돈다.
+ *
+ * ⚠️ 프리뷰가 재바인딩 없이 따라오는 근거는 두 경로가 같다: addVideoElement가 `<video>.srcObject`에 물려 둔
+ *    **그 MediaStream 객체를** removeTrack/addTrack으로 고친다(openvidu도 Publisher.js:736에서 같은 짓을 한다).
+ */
+async function swapVideoTrack(next: MediaStreamTrack): Promise<void> {
+  const pub = publisher
+  if (!pub) throw new Error('송출 프리뷰가 준비되지 않았습니다')
+  if (session) {
+    await pub.replaceTrack(next)
+    return
+  }
+  const stream = pub.stream?.getMediaStream?.()
+  if (!stream) throw new Error('로컬 미디어 스트림을 찾을 수 없습니다')
+  const current = stream.getVideoTracks()[0]
+  // 붙이고 나서 멈춘다 — 순서가 반대면 addTrack이 실패했을 때 되돌릴 트랙까지 이미 죽어 있다.
+  if (current) stream.removeTrack(current)
+  stream.addTrack(next)
+  current?.stop()
+}
+
+/**
+ * 스왑이 도중에 죽어 프리뷰가 검게 남는 것을 막는다 — 살아 있는 트랙을 스트림에 되붙인다.
+ * 이미 살아 있는 트랙이 있으면(대개 아직 아무것도 못 바꾼 실패다) 손대지 않는다.
+ * @returns fallback을 실제로 썼는가. false면 호출자가 그 트랙을 직접 정리해야 한다.
+ */
+function restoreCamera(fallback: MediaStreamTrack): boolean {
+  const stream = publisher?.stream?.getMediaStream?.()
+  if (!stream) return false
+  if (stream.getVideoTracks().some((track) => track.readyState === 'live')) return false
+  for (const dead of stream.getVideoTracks()) stream.removeTrack(dead)
+  stream.addTrack(fallback)
+  return true
+}
+
+/**
+ * 얼굴 모자이크 토글 (S15P11A704-699).
+ * 처리는 전부 판매자 브라우저에서 하고, 서버로는 **처리된 트랙만** 나간다. 교체 경로는 swapVideoTrack 참조.
+ */
+async function toggleMosaic(): Promise<void> {
+  if (!publisher || mosaicBusy.value) return
+  mosaicBusy.value = true
+  try {
+    if (mosaicOn.value) await stopMosaic()
+    else await startMosaic()
+  } finally {
+    mosaicBusy.value = false
+  }
+}
+
+async function startMosaic(): Promise<void> {
+  const camera = publisher?.stream?.getMediaStream?.()?.getVideoTracks()[0]
+  if (!camera) return
+  // 파이프라인 입력은 반드시 **클론**이다. 교체된 트랙은 두 경로 모두 stop되므로(openvidu는
+  // Publisher.js:750~752, 세션 없는 경로는 swapVideoTrack이 직접) 원본을 그대로 물리면 갈아끼우는
+  // 순간 입력이 끊겨 캔버스가 검게 언다. 클론은 카메라 소스를 공유하되 수명이 독립이라 계속 산다.
+  // 동시에 이 클론이 **토글을 끌 때 되돌릴 트랙**이다 — 원본은 그때 이미 죽어 있다.
+  const source = camera.clone()
+  let created: FaceMosaic | null = null
+  try {
+    // 모듈째 동적 import — 켜기 전에는 mediapipe가 번들·네트워크 어디에도 등장하지 않는다(210·208 패턴).
+    const { createFaceMosaic } = await import('./useFaceMosaic')
+    created = await createFaceMosaic(source)
+    if (disposed) {
+      created.dispose()
+      source.stop()
+      return
+    }
+    await swapVideoTrack(created.track)
+    mosaic = created
+    mosaicSource = source
+    mosaicOn.value = true
+    mosaicFailed.value = false
+  } catch (error) {
+    // 준비 실패(wasm·모델 로드, 캔버스 미지원, 교체 거부)로 **송출·프리뷰가 깨지면 안 된다.**
+    console.warn('[live/media] 얼굴 모자이크를 켤 수 없습니다:', error)
+    created?.dispose()
+    // 스왑이 도중에 죽었으면 살아 있는 클론을 그 자리에 되붙인다. 아직 아무것도 못 바꾼 실패라면
+    // 원본이 멀쩡히 남아 있으므로 restoreCamera가 false를 주고, 그때 클론은 우리가 버린다.
+    if (!restoreCamera(source)) source.stop()
+    mosaicOn.value = false
+    mosaicFailed.value = true
+  }
+}
+
+async function stopMosaic(): Promise<void> {
+  if (!mosaic || !mosaicSource) return
+  try {
+    // 원본으로 먼저 되돌리고 나서 파이프라인을 내린다. 순서가 반대면 아직 송출 중인 캔버스 트랙이
+    // 멈춰 시청자 화면이 잠시 검어진다.
+    await swapVideoTrack(mosaicSource)
+  } catch (error) {
+    // 되돌리지 못했으면 파이프라인을 살려 둔다 — 여기서 dispose하면 송출 중인 트랙이 죽는다.
+    console.warn('[live/media] 원본 카메라로 되돌리지 못했습니다:', error)
+    return
+  }
+  mosaic.dispose()
+  mosaic = null
+  mosaicSource = null // 이제 publisher가 이 트랙을 들고 있다 — 해제는 stopTracks 몫이다
+  mosaicOn.value = false
+}
+
 /** 권한 거부 후 사용자가 브라우저 설정에서 허용했을 때 재마운트 없이 복구하는 경로(리뷰 1) */
 function retry(): void {
   stopTracks()
@@ -83,6 +211,13 @@ function retry(): void {
 
 /** 로컬 카메라·마이크 트랙 해제 — 세션이 없으므로 트랙을 직접 멈춰야 장치가 풀린다 */
 function stopTracks(): void {
+  // 모자이크가 켜져 있으면 publisher가 든 것은 캔버스 트랙이고, 카메라를 실제로 쥔 것은 그 입력 클론이다.
+  // 여기서 함께 놓지 않으면 화면을 떠난 뒤에도 카메라 표시등이 켜진 채 남는다(699).
+  mosaic?.dispose()
+  mosaic = null
+  mosaicSource?.stop()
+  mosaicSource = null
+  mosaicOn.value = false // 파이프라인이 없어졌으니 토글도 내린다(retry로 카메라를 새로 잡는 경로)
   publisher?.stream
     ?.getMediaStream?.()
     ?.getTracks()
@@ -271,6 +406,35 @@ onUnmounted(() => {
           <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
         </svg>
         마이크 {{ micOn ? '켜짐' : '꺼짐' }}
+      </button>
+      <!-- 얼굴 모자이크 (S15P11A704-699) — 켜면 시청자와 이 프리뷰 둘 다 처리된 화면을 본다.
+           준비 실패는 title/aria-label로만 알린다: 송출은 멀쩡하므로 배너로 막을 일이 아니다. -->
+      <button
+        type="button"
+        data-mosaic
+        class="border-line flex flex-1 items-center justify-center gap-1.5 rounded-[10px] border px-3 py-2 text-[13px] font-medium transition-colors disabled:opacity-50 motion-reduce:transition-none"
+        :class="mosaicOn ? 'text-ink bg-surface' : 'text-faint bg-line/40'"
+        :aria-pressed="mosaicOn"
+        :disabled="status !== 'ready' || mosaicBusy"
+        :title="mosaicFailed ? '모자이크를 사용할 수 없어요' : undefined"
+        :aria-label="mosaicFailed ? '모자이크 — 모자이크를 사용할 수 없어요' : undefined"
+        @click="toggleMosaic"
+      >
+        <svg
+          class="h-4 w-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+        모자이크 {{ mosaicOn ? '켜짐' : '꺼짐' }}
       </button>
     </div>
   </div>
