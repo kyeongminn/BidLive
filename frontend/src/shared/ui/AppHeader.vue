@@ -38,7 +38,13 @@ watch(
     const nowInRoomScope = inRoomScope(path)
     const leftRoomScope = wasInRoomScope && !nowInRoomScope
     wasInRoomScope = nowInRoomScope
-    if (!hostedConsole.loaded || leftRoomScope) void hostedConsole.load()
+    if (!hostedConsole.loaded || leftRoomScope) {
+      void hostedConsole.load()
+      return
+    }
+    // 방 밖에서 마감되면 위 두 조건이 한 번도 안 걸린다 — 링크가 떠 있는 동안만 쓰로틀 갱신한다
+    // (S15P11A704-698). 열어 둔 방이 없으면 아무것도 안 한다.
+    void hostedConsole.refreshIfStale()
   },
   { immediate: true },
 )

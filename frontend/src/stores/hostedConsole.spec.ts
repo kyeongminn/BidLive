@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useHostedConsoleStore } from './hostedConsole'
 import { http } from '@/shared/api/http'
@@ -89,5 +89,56 @@ describe('useHostedConsoleStore', () => {
 
     expect(store.roomId).toBeNull()
     expect(store.loaded).toBe(false)
+  })
+
+  /**
+   * 헤더는 「방 경로를 빠져나올 때」만 재조회하는데 마감은 서버가 하는 일이라 그 내비게이션과
+   * 무관하다 — 방 밖에 있는 동안 타이머로 마감되면 링크가 영영 안 사라진다 (S15P11A704-698).
+   * 고치면서 **열어 둔 방이 없는 사용자에게 조회가 새어 나가지 않는지**를 같이 잠근다.
+   */
+  describe('refreshIfStale', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('열어 둔 방이 없으면 조회하지 않는다 — 대부분의 사용자에게 비용이 0이다', async () => {
+      const spy = vi.spyOn(http, 'get').mockResolvedValue(page([]))
+      const store = useHostedConsoleStore()
+      await store.load()
+      spy.mockClear()
+
+      vi.advanceTimersByTime(60_000)
+      await store.refreshIfStale()
+
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('링크가 떠 있어도 쓰로틀 안에서는 조회하지 않는다 — 내비게이션마다 나가면 안 된다', async () => {
+      const spy = vi
+        .spyOn(http, 'get')
+        .mockResolvedValue(page([{ auctionId: 50, roomStatus: 'LIVE' }]))
+      const store = useHostedConsoleStore()
+      await store.load()
+      spy.mockClear()
+
+      vi.advanceTimersByTime(29_000)
+      await store.refreshIfStale()
+
+      expect(spy).not.toHaveBeenCalled()
+    })
+
+    it('쓰로틀이 지나면 다시 조회해 마감된 방을 떨군다', async () => {
+      const spy = vi
+        .spyOn(http, 'get')
+        .mockResolvedValueOnce(page([{ auctionId: 50, roomStatus: 'LIVE' }]))
+        .mockResolvedValueOnce(page([{ auctionId: 50, roomStatus: 'ENDED' }]))
+      const store = useHostedConsoleStore()
+      await store.load()
+
+      vi.advanceTimersByTime(31_000)
+      await store.refreshIfStale()
+
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(store.roomId).toBeNull()
+    })
   })
 })

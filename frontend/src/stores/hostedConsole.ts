@@ -18,6 +18,15 @@ const ENDED = 'ENDED'
 /** 겹쳐 부를 때 같은 프라미스를 돌려준다 (`stores/category.ts`와 같은 방식) */
 let inFlight: Promise<void> | null = null
 
+/**
+ * `refreshIfStale()` 전용 재조회 간격 (S15P11A704-698).
+ *
+ * 규칙 5(타이머 자체 계산 금지)와 무관하다 — 화면에 그리는 시각이 아니라 조회 빈도를 누르는
+ * 값이라 서버 시각 기준일 이유가 없다. `load()`는 이 값을 보지 않는다.
+ */
+const RESTALE_MS = 30_000
+let lastLoadedAt = 0
+
 export const useHostedConsoleStore = defineStore('hostedConsole', {
   state: () => ({
     /** 헤더 링크의 목적지. 끝나지 않은 내 방이 없으면 null이라 링크 자체가 안 뜬다 */
@@ -58,10 +67,32 @@ export const useHostedConsoleStore = defineStore('hostedConsole', {
           this.isLive = false
         } finally {
           this.loaded = true
+          lastLoadedAt = Date.now()
           inFlight = null
         }
       })()
       return inFlight
+    },
+
+    /**
+     * 링크가 떠 있는 동안의 갱신 (S15P11A704-698).
+     *
+     * 헤더는 「방 경로를 빠져나올 때」 재조회하는데, **마감은 서버가 하는 일이라 그 내비게이션과
+     * 아무 상관이 없다.** 판매자가 방 밖에 있는 동안 타이머로 마감되면 나갈 방 경로가 없어
+     * 재조회가 영영 안 돌고, 링크가 빨간 점을 단 채 남는다.
+     *
+     * 내비게이션마다 부르는 건 이 스토어가 원래 거부한 방향이라(조회가 화면 수만큼 나간다)
+     * **링크가 실제로 떠 있을 때만** 대상으로 삼고 쓰로틀을 건다. 비용이 열어 둔 방이 있는
+     * 판매자에게만 붙고, 그게 정확히 이 링크가 필요한 사람이다. 열어 둔 방이 없는 대부분의
+     * 사용자는 `roomId`가 null이라 지금까지와 똑같이 한 번만 조회한다.
+     *
+     * `load()`는 이 가드를 타지 않는다 — 방을 새로 연 판매자에게 링크가 곧바로 떠야 하고,
+     * 그 경로(방 경로 이탈)를 쓰로틀이 삼키면 692가 그대로 되돌아간다.
+     */
+    async refreshIfStale(): Promise<void> {
+      if (this.roomId === null) return
+      if (Date.now() - lastLoadedAt < RESTALE_MS) return
+      return this.load()
     },
 
     /** 로그아웃·회원 전환 — 다음 회원 기준으로 다시 조회하도록 비운다 */
@@ -69,6 +100,8 @@ export const useHostedConsoleStore = defineStore('hostedConsole', {
       this.roomId = null
       this.isLive = false
       this.loaded = false
+      // 남겨 두면 재로그인 직후 30초 동안 `refreshIfStale()`이 침묵한다
+      lastLoadedAt = 0
     },
   },
 })
