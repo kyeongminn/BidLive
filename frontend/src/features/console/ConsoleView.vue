@@ -191,6 +191,12 @@ function disarmEndConfirm() {
   }
 }
 
+/**
+ * 판매자 본인의 「방송 종료」로 이 화면을 떠나는 중인지 (S15P11A704-697).
+ * 아래 마감 watcher가 같은 순간에 결과 화면으로 끌고 가지 않도록 막는 플래그다.
+ */
+let leavingConsole = false
+
 async function endBroadcast() {
   if (actionPending.value) return
   if (!endConfirming.value) {
@@ -201,6 +207,10 @@ async function endBroadcast() {
   disarmEndConfirm()
   actionPending.value = true
   actionError.value = null
+  // 종료 요청을 보내는 순간부터 서버가 마감을 브로드캐스트할 수 있다. 아래 watcher가 그걸 잡아
+  // 결과 화면으로 보내면 판매자를 홈으로 보내려는 이 흐름과 경합한다 — 성공 경로는 여기서 막고,
+  // 실패하면 되돌려 watcher가 대신 화면을 옮기게 둔다.
+  leavingConsole = true
   try {
     // **두 API를 순서대로 부른다** (S15P11A704-688). 방송 종료(LIVE-02)는 `live_broadcast`와
     // OpenVidu 세션만 닫아 경매를 건드리지 않는다 — 그것만 부르면 방송은 끊겼는데 타이머가
@@ -211,6 +221,7 @@ async function endBroadcast() {
     await endLiveStream(auctionId.value)
     await endAuctionAsSeller(auctionId.value)
     if (isMockApi()) {
+      leavingConsole = false
       demoState.value = 'wait'
       return
     }
@@ -220,11 +231,35 @@ async function endBroadcast() {
     // `replace`다: 뒤로가기로 돌아와도 이미 끝난 방이라 콘솔이 할 수 있는 게 없다.
     await router.replace({ name: 'home' })
   } catch (error) {
+    leavingConsole = false
     applyActionError(error)
   } finally {
     actionPending.value = false
   }
 }
+
+/**
+ * 마감되면 콘솔을 떠난다 (S15P11A704-697).
+ *
+ * `displayState`는 `'wait' | 'live'` 둘뿐이라 **ENDED가 대기 화면으로 떨어진다** — 방송이 끝났는데
+ * 「지금 시작하기」가 있는 화면이 뜬다. 그동안 콘솔을 벗어나는 경로가 위 `endBroadcast`의 성공
+ * 처리 하나뿐이어서, 아래 셋은 전부 그 자리에 남아 대기 화면을 그렸다.
+ *
+ * · 타이머 만료로 마감 (판매자가 콘솔에 앉아 있는 채로)
+ * · 운영자 강제 종료 (DEAL-09)
+ * · 「방송 종료」를 눌렀는데 `endLiveStream`이 먼저 실패 — catch로 빠져 `endAuctionAsSeller`도
+ *   `router.replace`도 안 돈다. **송출만 끊기고 경매는 안 닫힌 채 대기로 보인다.**
+ *
+ * `LiveView`(215)와 같은 모양이되 낙찰 공개 오버레이(BID-10)가 없어 `endEvent` 가드는 두지 않는다 —
+ * 판매자에게는 연출할 공개가 없다. 유찰이면 `ResultView`가 `nosale`로 다시 replace한다.
+ */
+watch(
+  () => live.auctionStatus,
+  (status) => {
+    if (status !== 'ENDED' || leavingConsole) return
+    void router.replace({ name: 'result', params: { id: String(auctionId.value) } })
+  },
+)
 
 // ── ROOM-04 방 삭제 (콘솔 두 진입점이 공유) ──
 
