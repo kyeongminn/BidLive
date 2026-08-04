@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.prediction.infrastructure.persistence;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import com.ssafy.bidlive.prediction.application.PredictionResultAggregationPersistence;
@@ -20,9 +21,9 @@ public class JpaPredictionResultAggregationPersistenceAdapter
 			display_order
 		) AS (
 			VALUES
-				('WITHIN_1', 'HIT', 5, 1),
-				('WITHIN_3', 'HIT', 3, 2),
-				('WITHIN_5', 'HIT', 1, 3),
+				('WITHIN_5', 'HIT', 5, 1),
+				('WITHIN_10', 'HIT', 3, 2),
+				('WITHIN_20', 'HIT', 1.5, 3),
 				('MISS', 'MISS', 0, 4)
 		)
 		SELECT
@@ -34,7 +35,13 @@ public class JpaPredictionResultAggregationPersistenceAdapter
 		LEFT JOIN prediction_result result
 			ON result.auction_result_id = :auctionResultId
 			AND result.result_status = band.result_status
-			AND result.reward_multiplier = band.reward_multiplier
+			AND (
+				result.reward_multiplier = band.reward_multiplier
+				OR (
+					band.band = 'WITHIN_5'
+					AND result.reward_multiplier = 1
+				)
+			)
 		GROUP BY
 			band.band,
 			band.reward_multiplier,
@@ -68,7 +75,7 @@ public class JpaPredictionResultAggregationPersistenceAdapter
 		return new BandAggregate(
 			PredictionSettlementBand.valueOf((String) row[0]),
 			asLong(row[1]),
-			((Number) row[2]).intValue(),
+			new BigDecimal(row[2].toString()),
 			asLong(row[3])
 		);
 	}

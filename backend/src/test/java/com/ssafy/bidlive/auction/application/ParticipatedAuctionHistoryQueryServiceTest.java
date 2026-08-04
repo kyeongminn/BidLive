@@ -114,7 +114,7 @@ class ParticipatedAuctionHistoryQueryServiceTest {
 			.satisfies(item -> {
 				assertThat(item.result()).isEqualTo("HIT");
 				assertThat(item.resultLabel()).isEqualTo("예측 적중");
-				assertThat(item.errorBand()).isEqualTo("WITHIN_3");
+				assertThat(item.errorBand()).isEqualTo("WITHIN_10");
 				assertThat(item.payoutAmount()).isEqualTo(900L);
 				assertThat(item.refundAmount()).isNull();
 			});

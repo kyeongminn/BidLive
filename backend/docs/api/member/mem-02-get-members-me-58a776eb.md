@@ -70,7 +70,7 @@ Authorization: Bearer {accessToken}
 | `activitySummary.salesCount` | Long | 판매자로서 거래 완료된 건수 |
 | `activitySummary.purchaseCount` | Long | 구매자로서 거래 완료된 건수 |
 | `activitySummary.predictionParticipationCount` | Long | 정산이 완료된 낙찰가 예측 참여 건수 |
-| `activitySummary.predictionHitCount` | Long | 실제 낙찰가 대비 오차율 5% 이내 적중 건수 |
+| `activitySummary.predictionHitCount` | Long | 실제 낙찰가 대비 오차율 20% 이내 적중 건수 |
 | `activitySummary.predictionHitRate` | Double | 예측 적중률(%). 소수점 둘째 자리까지 반환 |
 
 ## 회원 상태·권한 정책

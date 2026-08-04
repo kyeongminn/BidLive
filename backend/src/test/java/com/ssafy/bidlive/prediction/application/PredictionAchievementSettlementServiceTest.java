@@ -43,7 +43,7 @@ class PredictionAchievementSettlementServiceTest {
 			801L,
 			decision(
 				PredictionResultStatus.HIT,
-				PredictionSettlementBand.WITHIN_1,
+				PredictionSettlementBand.WITHIN_5,
 				5,
 				1_500L
 			)

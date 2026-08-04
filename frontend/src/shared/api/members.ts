@@ -36,7 +36,7 @@ export interface MemberActivitySummary {
   purchaseCount: number
   /** 정산이 완료된 예측 참여 건수 (전액 환불된 유찰 건은 제외) */
   predictionParticipationCount: number
-  /** 오차율 5% 이내로 적중한 건수 */
+  /** 오차율 20% 이내로 적중한 건수 */
   predictionHitCount: number
   /** 적중률(%) — 이미 100을 곱한 값이다. 소수 둘째 자리까지, 참여 0건이면 0.0 */
   predictionHitRate: number

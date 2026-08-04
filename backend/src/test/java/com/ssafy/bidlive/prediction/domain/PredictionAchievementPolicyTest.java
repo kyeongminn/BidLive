@@ -15,11 +15,11 @@ class PredictionAchievementPolicyTest {
 
 	@Test
 	void assignsScoreBySettlementBand() {
-		assertThat(policy.scoreFor(PredictionSettlementBand.WITHIN_1))
-			.isEqualTo(100);
-		assertThat(policy.scoreFor(PredictionSettlementBand.WITHIN_3))
-			.isEqualTo(50);
 		assertThat(policy.scoreFor(PredictionSettlementBand.WITHIN_5))
+			.isEqualTo(100);
+		assertThat(policy.scoreFor(PredictionSettlementBand.WITHIN_10))
+			.isEqualTo(50);
+		assertThat(policy.scoreFor(PredictionSettlementBand.WITHIN_20))
 			.isEqualTo(20);
 		assertThat(policy.scoreFor(PredictionSettlementBand.MISS)).isZero();
 		assertThat(policy.scoreFor(PredictionSettlementBand.REFUNDED))

@@ -79,7 +79,7 @@ class ParticipatedAuctionQueryControllerIntegrationTest {
 			.andExpect(jsonPath("$.items[2].resultLabel").value("예측 적중"))
 			.andExpect(jsonPath("$.items[2].errorRate").value(2.7))
 			.andExpect(jsonPath("$.items[2].errorBand")
-				.value("WITHIN_3"))
+				.value("WITHIN_10"))
 			.andExpect(jsonPath("$.items[2].payoutAmount").value(900))
 			.andExpect(jsonPath("$.items[2].refundAmount").doesNotExist())
 			.andExpect(jsonPath("$.items[3].auctionId").value(98504))

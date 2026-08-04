@@ -11,9 +11,9 @@ public class PredictionAchievementPolicy {
 			throw new IllegalArgumentException("band must not be null");
 		}
 		return switch (band) {
-			case WITHIN_1 -> 100;
-			case WITHIN_3 -> 50;
-			case WITHIN_5 -> 20;
+			case WITHIN_5 -> 100;
+			case WITHIN_10 -> 50;
+			case WITHIN_20 -> 20;
 			case MISS, REFUNDED -> 0;
 		};
 	}

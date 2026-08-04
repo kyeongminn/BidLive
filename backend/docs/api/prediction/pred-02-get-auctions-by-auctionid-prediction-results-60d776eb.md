@@ -35,9 +35,9 @@
   "auctionId": 100,
   "settlementStatus": "COMPLETED",
   "bands": [
-    {"band":"WITHIN_1","participantCount":2,"multiplier":5,"totalPayoutAmount":2500},
-    {"band":"WITHIN_3","participantCount":5,"multiplier":3,"totalPayoutAmount":4200},
-    {"band":"WITHIN_5","participantCount":3,"multiplier":1,"totalPayoutAmount":900},
+    {"band":"WITHIN_5","participantCount":2,"multiplier":5,"totalPayoutAmount":2500},
+    {"band":"WITHIN_10","participantCount":5,"multiplier":3,"totalPayoutAmount":4200},
+    {"band":"WITHIN_20","participantCount":3,"multiplier":1.5,"totalPayoutAmount":900},
     {"band":"MISS","participantCount":8,"multiplier":0,"totalPayoutAmount":0}
   ]
 }

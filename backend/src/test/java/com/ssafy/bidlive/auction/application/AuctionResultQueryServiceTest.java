@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -150,8 +151,8 @@ class AuctionResultQueryServiceTest {
 		assertThat(result.viewerRole()).isEqualTo(AuctionResultViewerRole.PREDICTOR);
 		PredictionSettlement settlement = result.myPredictionSettlement();
 		assertThat(settlement.result()).isEqualTo("HIT");
-		assertThat(settlement.errorBand()).isEqualTo("WITHIN_1");
-		assertThat(settlement.multiplier()).isEqualTo(5);
+		assertThat(settlement.errorBand()).isEqualTo("WITHIN_5");
+		assertThat(settlement.multiplier()).isEqualByComparingTo(new BigDecimal("5"));
 		// payoutAmount는 원금 포함이다(PRED-03) — 화면이 스테이크를 또 더하면 안 된다
 		assertThat(settlement.payoutAmount()).isEqualTo(1_500L);
 	}
@@ -228,9 +229,14 @@ class AuctionResultQueryServiceTest {
 	void 밴드는_저장된_배수에서_읽는다() {
 		// ⚠️ 오차율을 다시 계산하지 않는다. error_rate는 **퍼센트**(0.68 = 0.68%)인데 비율로 읽어
 		// 전원 미적중이 됐던 버그가 여기서 났다(MR !226 리뷰 1). 저장값 매핑만 검증한다.
-		assertThat(PredictionBands.nameOf(5)).isEqualTo("WITHIN_1");
-		assertThat(PredictionBands.nameOf(3)).isEqualTo("WITHIN_3");
-		assertThat(PredictionBands.nameOf(1)).isEqualTo("WITHIN_5");
+		assertThat(PredictionBands.nameOf(5)).isEqualTo("WITHIN_5");
+		assertThat(PredictionBands.nameOf(3)).isEqualTo("WITHIN_10");
+		assertThat(PredictionBands.nameOf(new java.math.BigDecimal("1.5")))
+			.isEqualTo("WITHIN_20");
+		assertThat(PredictionBands.nameOf("HIT", BigDecimal.ONE))
+			.isEqualTo("WITHIN_5");
+		assertThat(PredictionBands.nameOf("REFUNDED", BigDecimal.ONE))
+			.isNull();
 		assertThat(PredictionBands.nameOf(0)).isEqualTo("MISS");
 		// 모르는 배수를 조용히 MISS로 만들지 않는다 — 집계에서 빠지고 드러난다
 		assertThat(PredictionBands.nameOf(7)).isNull();
@@ -241,14 +247,14 @@ class AuctionResultQueryServiceTest {
 		// PRED-02도 4밴드를 항상 준다. 빠뜨리면 화면이 "0명"과 "집계 안 됨"을 구분하지 못한다
 		givenSold();
 		when(persistence.findPredictionBands(AUCTION_ID))
-			.thenReturn(List.of(new PredictionBandRow("WITHIN_1", 2L, 5, 2_500L)));
+			.thenReturn(List.of(new PredictionBandRow("WITHIN_5", 2L, 5, 2_500L)));
 
 		List<PredictionBandRow> bands = service.getResult(AUCTION_ID, null).predictionBands();
 
 		assertThat(bands).extracting(PredictionBandRow::band)
-			.containsExactly("WITHIN_1", "WITHIN_3", "WITHIN_5", "MISS");
+			.containsExactly("WITHIN_5", "WITHIN_10", "WITHIN_20", "MISS");
 		assertThat(bands.get(1).participantCount()).isZero();
-		assertThat(bands.get(1).multiplier()).isEqualTo(3);
+		assertThat(bands.get(1).multiplier()).isEqualByComparingTo("3");
 	}
 
 	@Test

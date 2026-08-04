@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.auction.infrastructure.persistence;
 
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -111,7 +112,7 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 	 * 밴드별 집계. <b>개별 예측가는 뽑지 않는다</b> — 인원과 지급 합계뿐이다(명세 §규칙).
 	 *
 	 * <p>밴드 분류는 저장된 값을 쓴다(정산 시점의 정책이 거기 박혀 있다). <b>{@code result_status}까지
-	 * 함께 묶는 이유</b>는 {@code REFUNDED}의 배수가 ×1이라 {@code WITHIN_5}와 구분되지 않아서다 —
+	 * 함께 묶는 이유</b>는 {@code REFUNDED}가 오차 밴드가 아니라 환불 상태이기 때문이다 —
 	 * PRED-02 집계 어댑터도 둘을 함께 본다(MR !226 리뷰 2).
 	 */
 	private static final String SELECT_BANDS = """
@@ -197,7 +198,7 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			toLong(row[1]),
 			toLong(row[2]),
 			(String) row[3],
-			row[4] == null ? null : ((Number) row[4]).intValue(),
+			row[4] == null ? null : new BigDecimal(row[4].toString()),
 			row[5] == null ? null : toLong(row[5])
 		));
 	}
@@ -209,12 +210,12 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			.getResultList();
 		return rows.stream()
 			.map(Object[].class::cast)
-			// 환불은 오차 밴드가 아니다 — 배수가 ×1이라 WITHIN_5와 섞이므로 여기서 걸러 낸다
+			// 환불은 오차 밴드가 아니다 — result_status가 REFUNDED인 행은 여기서 걸러 낸다
 			.filter(row -> !"REFUNDED".equals(row[0]))
 			.map(row -> {
-				int multiplier = ((Number) row[1]).intValue();
+				BigDecimal multiplier = new BigDecimal(row[1].toString());
 				return new PredictionBandRow(
-					PredictionBands.nameOf(multiplier),
+					PredictionBands.nameOf((String) row[0], multiplier),
 					toLong(row[2]),
 					multiplier,
 					toLong(row[3])

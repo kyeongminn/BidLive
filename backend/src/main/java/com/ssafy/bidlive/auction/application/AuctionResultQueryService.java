@@ -167,7 +167,7 @@ public class AuctionResultQueryService {
 		if (REFUNDED.equals(row.resultStatus())) {
 			// 정상 경로로는 안 온다 — 정산기의 `refunded()`가 `completionType != SOLD`라 낙찰 건에는
 			// 환불 행이 생기지 않는다. 그래도 들어오면 유찰과 같은 모양으로 준다:
-			// 배수·지급액을 함께 내보내면 화면에 "×1 지급"이 뜬다.
+			// 배수·지급액을 함께 내보내면 화면에 정산 정책과 무관한 중복 문구가 뜬다.
 			return Optional.of(refundedPrediction(row));
 		}
 		return Optional.of(new PredictionSettlement(
@@ -175,7 +175,9 @@ public class AuctionResultQueryService {
 			row.predictedPrice(),
 			row.stakeAmount(),
 			row.resultStatus(),
-			row.rewardMultiplier() == null ? null : PredictionBands.nameOf(row.rewardMultiplier()),
+			row.rewardMultiplier() == null
+				? null
+				: PredictionBands.nameOf(row.resultStatus(), row.rewardMultiplier()),
 			row.rewardMultiplier(),
 			row.payoutAmount(),
 			null

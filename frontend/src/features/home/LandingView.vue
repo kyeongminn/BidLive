@@ -375,7 +375,7 @@ function goSignup() {
       </div>
     </section>
 
-    <!-- ④ 예측 베팅 — 구경만 해도 게임은 계속된다. 오차율 고정 배당 (규칙 7: 금액 입력 + ×5/×3/×1) -->
+    <!-- ④ 예측 베팅 — 구경만 해도 게임은 계속된다. 오차율 고정 배당 (규칙 7: 금액 입력 + ×5/×3/×1.5) -->
     <section
       class="mx-auto flex min-h-full w-full max-w-[1060px] flex-col justify-center px-6 py-14 lg:snap-start lg:snap-always lg:py-5"
     >
@@ -407,19 +407,19 @@ function goSignup() {
           </div>
           <div class="mt-3.5">
             <div class="odds-row">
-              <span class="text-dim">오차 1% 이내</span><b class="text-slate">×5</b>
+              <span class="text-dim">오차 5% 이내</span><b class="text-slate">×5</b>
               <span class="bar"><i style="--w: 88%; --d: 0.1s"></i></span>
               <b class="text-right tabular-nums">1,500BP</b>
             </div>
             <div class="odds-row">
-              <span class="text-dim">3% 이내</span><b>×3</b>
+              <span class="text-dim">10% 이내</span><b>×3</b>
               <span class="bar"><i style="--w: 55%; --d: 0.25s"></i></span>
               <span class="text-right tabular-nums">900BP</span>
             </div>
             <div class="odds-row">
-              <span class="text-dim">5% 이내</span><b>×1</b>
+              <span class="text-dim">20% 이내</span><b>×1.5</b>
               <span class="bar"><i style="--w: 22%; --d: 0.4s"></i></span>
-              <span class="text-right tabular-nums">300BP</span>
+              <span class="text-right tabular-nums">450BP</span>
             </div>
           </div>
           <div class="text-dim mt-3 text-[11.5px]">

@@ -19,37 +19,7 @@ class PredictionSettlementPolicyTest {
 	}
 
 	@Test
-	void paysFiveTimesStakeAtExactlyOnePercentError() {
-		PredictionSettlementDecision decision =
-			policy.settle(10_100L, 10_000L, 300L);
-
-		assertDecision(
-			decision,
-			PredictionResultStatus.HIT,
-			PredictionSettlementBand.WITHIN_1,
-			"1.000000",
-			5,
-			1_500L
-		);
-	}
-
-	@Test
-	void paysThreeTimesStakeAtExactlyThreePercentError() {
-		PredictionSettlementDecision decision =
-			policy.settle(9_700L, 10_000L, 300L);
-
-		assertDecision(
-			decision,
-			PredictionResultStatus.HIT,
-			PredictionSettlementBand.WITHIN_3,
-			"3.000000",
-			3,
-			900L
-		);
-	}
-
-	@Test
-	void paysStakeAtExactlyFivePercentError() {
+	void paysFiveTimesStakeAtExactlyFivePercentError() {
 		PredictionSettlementDecision decision =
 			policy.settle(10_500L, 10_000L, 300L);
 
@@ -58,22 +28,52 @@ class PredictionSettlementPolicyTest {
 			PredictionResultStatus.HIT,
 			PredictionSettlementBand.WITHIN_5,
 			"5.000000",
-			1,
-			300L
+			"5",
+			1_500L
 		);
 	}
 
 	@Test
-	void missesImmediatelyAboveFivePercentError() {
+	void paysThreeTimesStakeAtExactlyTenPercentError() {
 		PredictionSettlementDecision decision =
-			policy.settle(10_501L, 10_000L, 300L);
+			policy.settle(9_000L, 10_000L, 300L);
+
+		assertDecision(
+			decision,
+			PredictionResultStatus.HIT,
+			PredictionSettlementBand.WITHIN_10,
+			"10.000000",
+			"3",
+			900L
+		);
+	}
+
+	@Test
+	void paysOnePointFiveTimesStakeAtExactlyTwentyPercentErrorAndRoundsDown() {
+		PredictionSettlementDecision decision =
+			policy.settle(12_000L, 10_000L, 301L);
+
+		assertDecision(
+			decision,
+			PredictionResultStatus.HIT,
+			PredictionSettlementBand.WITHIN_20,
+			"20.000000",
+			"1.5",
+			451L
+		);
+	}
+
+	@Test
+	void missesImmediatelyAboveTwentyPercentError() {
+		PredictionSettlementDecision decision =
+			policy.settle(12_001L, 10_000L, 300L);
 
 		assertDecision(
 			decision,
 			PredictionResultStatus.MISS,
 			PredictionSettlementBand.MISS,
-			"5.010000",
-			0,
+			"20.010000",
+			"0",
 			0L
 		);
 	}
@@ -81,14 +81,14 @@ class PredictionSettlementPolicyTest {
 	@Test
 	void roundsStoredErrorRateWithoutUsingRoundedValueForBand() {
 		PredictionSettlementDecision decision =
-			policy.settle(10_500_001L, 10_000_000L, 300L);
+			policy.settle(12_000_001L, 10_000_000L, 300L);
 
 		assertDecision(
 			decision,
 			PredictionResultStatus.MISS,
 			PredictionSettlementBand.MISS,
-			"5.000010",
-			0,
+			"20.000010",
+			"0",
 			0L
 		);
 	}
@@ -103,7 +103,7 @@ class PredictionSettlementPolicyTest {
 			PredictionResultStatus.MISS,
 			PredictionSettlementBand.MISS,
 			"200.000000",
-			0,
+			"0",
 			0L
 		);
 	}
@@ -117,7 +117,7 @@ class PredictionSettlementPolicyTest {
 		assertThat(decision.band())
 			.isEqualTo(PredictionSettlementBand.REFUNDED);
 		assertThat(decision.errorRate()).isNull();
-		assertThat(decision.rewardMultiplier()).isEqualTo(1);
+		assertThat(decision.rewardMultiplier()).isEqualByComparingTo("1");
 		assertThat(decision.payoutAmount()).isEqualTo(300L);
 	}
 
@@ -151,14 +151,15 @@ class PredictionSettlementPolicyTest {
 		PredictionResultStatus expectedStatus,
 		PredictionSettlementBand expectedBand,
 		String expectedErrorRate,
-		int expectedMultiplier,
+		String expectedMultiplier,
 		long expectedPayoutAmount
 	) {
 		assertThat(actual.resultStatus()).isEqualTo(expectedStatus);
 		assertThat(actual.band()).isEqualTo(expectedBand);
 		assertThat(actual.errorRate())
 			.isEqualByComparingTo(new BigDecimal(expectedErrorRate));
-		assertThat(actual.rewardMultiplier()).isEqualTo(expectedMultiplier);
+		assertThat(actual.rewardMultiplier())
+			.isEqualByComparingTo(expectedMultiplier);
 		assertThat(actual.payoutAmount()).isEqualTo(expectedPayoutAmount);
 	}
 }

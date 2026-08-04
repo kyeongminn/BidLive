@@ -9,6 +9,7 @@ public class PredictionSettlementPolicy {
 
 	private static final BigInteger ONE_HUNDRED = BigInteger.valueOf(100);
 	private static final int ERROR_RATE_SCALE = 6;
+	private static final RoundingMode PAYOUT_ROUNDING = RoundingMode.DOWN;
 
 	public PredictionSettlementDecision settle(
 		long predictedPrice,
@@ -24,8 +25,8 @@ public class PredictionSettlementPolicy {
 			.abs();
 		PredictionSettlementBand band = band(difference, finalPrice);
 		BigDecimal errorRate = errorRate(difference, finalPrice);
-		int multiplier = band.rewardMultiplier();
-		long payoutAmount = Math.multiplyExact(stakeAmount, multiplier);
+		BigDecimal multiplier = band.rewardMultiplier();
+		long payoutAmount = payout(stakeAmount, multiplier);
 		PredictionResultStatus resultStatus =
 			band == PredictionSettlementBand.MISS
 				? PredictionResultStatus.MISS
@@ -57,14 +58,14 @@ public class PredictionSettlementPolicy {
 	) {
 		BigInteger errorRateNumerator = difference.multiply(ONE_HUNDRED);
 		BigInteger finalPriceValue = BigInteger.valueOf(finalPrice);
-		if (within(errorRateNumerator, finalPriceValue, 1)) {
-			return PredictionSettlementBand.WITHIN_1;
-		}
-		if (within(errorRateNumerator, finalPriceValue, 3)) {
-			return PredictionSettlementBand.WITHIN_3;
-		}
 		if (within(errorRateNumerator, finalPriceValue, 5)) {
 			return PredictionSettlementBand.WITHIN_5;
+		}
+		if (within(errorRateNumerator, finalPriceValue, 10)) {
+			return PredictionSettlementBand.WITHIN_10;
+		}
+		if (within(errorRateNumerator, finalPriceValue, 20)) {
+			return PredictionSettlementBand.WITHIN_20;
 		}
 		return PredictionSettlementBand.MISS;
 	}
@@ -86,6 +87,13 @@ public class PredictionSettlementPolicy {
 				ERROR_RATE_SCALE,
 				RoundingMode.HALF_UP
 			);
+	}
+
+	private long payout(long stakeAmount, BigDecimal multiplier) {
+		return BigDecimal.valueOf(stakeAmount)
+			.multiply(multiplier)
+			.setScale(0, PAYOUT_ROUNDING)
+			.longValueExact();
 	}
 
 	private void requirePositive(long value, String name) {

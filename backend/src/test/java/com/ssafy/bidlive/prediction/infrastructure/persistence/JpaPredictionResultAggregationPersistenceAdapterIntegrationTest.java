@@ -43,8 +43,20 @@ class JpaPredictionResultAggregationPersistenceAdapterIntegrationTest {
 		insertPredictionResult(
 			fixture,
 			"HIT",
+			BigDecimal.ONE,
+			300L
+		);
+		insertPredictionResult(
+			fixture,
+			"HIT",
 			new BigDecimal("3.00"),
 			900L
+		);
+		insertPredictionResult(
+			fixture,
+			"HIT",
+			new BigDecimal("1.50"),
+			451L
 		);
 		insertPredictionResult(
 			fixture,
@@ -66,22 +78,22 @@ class JpaPredictionResultAggregationPersistenceAdapterIntegrationTest {
 
 		assertThat(aggregates).containsExactly(
 			new BandAggregate(
-				PredictionSettlementBand.WITHIN_1,
-				2L,
+				PredictionSettlementBand.WITHIN_5,
+				3L,
 				5,
-				3_500L
+				3_800L
 			),
 			new BandAggregate(
-				PredictionSettlementBand.WITHIN_3,
+				PredictionSettlementBand.WITHIN_10,
 				1L,
 				3,
 				900L
 			),
 			new BandAggregate(
-				PredictionSettlementBand.WITHIN_5,
-				0L,
-				1,
-				0L
+				PredictionSettlementBand.WITHIN_20,
+				1L,
+				new BigDecimal("1.5"),
+				451L
 			),
 			new BandAggregate(
 				PredictionSettlementBand.MISS,
@@ -113,21 +125,21 @@ class JpaPredictionResultAggregationPersistenceAdapterIntegrationTest {
 			target.auctionResultId()
 		)).containsExactly(
 			new BandAggregate(
-				PredictionSettlementBand.WITHIN_1,
+				PredictionSettlementBand.WITHIN_5,
 				0L,
 				5,
 				0L
 			),
 			new BandAggregate(
-				PredictionSettlementBand.WITHIN_3,
+				PredictionSettlementBand.WITHIN_10,
 				0L,
 				3,
 				0L
 			),
 			new BandAggregate(
-				PredictionSettlementBand.WITHIN_5,
+				PredictionSettlementBand.WITHIN_20,
 				0L,
-				1,
+				new BigDecimal("1.5"),
 				0L
 			),
 			new BandAggregate(

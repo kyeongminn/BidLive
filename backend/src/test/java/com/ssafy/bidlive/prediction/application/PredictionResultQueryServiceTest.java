@@ -40,7 +40,7 @@ class PredictionResultQueryServiceTest {
 			new PredictionSettlementState(501L, true, 2L, 2L);
 		List<BandAggregate> bands = List.of(
 			new BandAggregate(
-				PredictionSettlementBand.WITHIN_1,
+				PredictionSettlementBand.WITHIN_5,
 				2L,
 				5,
 				2_500L

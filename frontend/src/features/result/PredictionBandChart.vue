@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // PRED-02 오차 밴드별 예측 결과 (S15P11A704-68). 디자인 원본 `result` 화면의 "예측 베팅 결과".
 //
-// AGENTS.md 규칙 7: **신 설계 기준**이다 — 오차율 고정 배당(1% ×5 / 3% ×3 / 5% ×1 / 그 외 ×0).
+// AGENTS.md 규칙 7: **신 설계 기준**이다 — 오차율 고정 배당(5% ×5 / 10% ×3 / 20% ×1.5 / 그 외 ×0).
 // "구간(bucket) 파리뮤추얼"·"실시간 분포 그래프"는 폐기된 구 설계라 만들지 않는다.
 // 분포는 **종료 후에만** 공개한다 — 라이브 중 노출은 herding을 부른다(명세 「예측 결과 분포 조회」 비고).
 //
@@ -33,16 +33,16 @@ const emit = defineEmits<{ retry: [] }>()
 
 /** 표시 순서는 배수 내림차순으로 고정한다 — 서버 배열 순서에 기대지 않는다 */
 const BAND_ORDER: Array<{ band: PredictionBand; label: string; multiplierLabel: string }> = [
-  { band: 'WITHIN_1', label: '1% 이내', multiplierLabel: '×5' },
-  { band: 'WITHIN_3', label: '3% 이내', multiplierLabel: '×3' },
-  { band: 'WITHIN_5', label: '5% 이내', multiplierLabel: '×1' },
+  { band: 'WITHIN_5', label: '5% 이내', multiplierLabel: '×5' },
+  { band: 'WITHIN_10', label: '10% 이내', multiplierLabel: '×3' },
+  { band: 'WITHIN_20', label: '20% 이내', multiplierLabel: '×1.5' },
   { band: 'MISS', label: '그 외', multiplierLabel: '꽝' },
 ]
 
 const BAR_CLASS: Record<PredictionBand, string> = {
-  WITHIN_1: 'bg-slate',
-  WITHIN_3: 'bg-slate',
-  WITHIN_5: 'bg-faint',
+  WITHIN_5: 'bg-slate',
+  WITHIN_10: 'bg-slate',
+  WITHIN_20: 'bg-faint',
   MISS: 'bg-faint/50',
 }
 
@@ -134,7 +134,7 @@ const rows = computed(() =>
         >
           <span class="text-slate-tint-text tabular-nums"
             >적중 <b>{{ formatAmount(hitCount) }}명</b>
-            <span class="text-slate-tint-text/80 text-[11px]"> · 오차 5% 이내</span></span
+            <span class="text-slate-tint-text/80 text-[11px]"> · 오차 20% 이내</span></span
           >
           <span class="text-slate-tint-text font-bold tabular-nums"
             >지급 {{ formatPoint(totalPayout, 'BETTING') }}</span

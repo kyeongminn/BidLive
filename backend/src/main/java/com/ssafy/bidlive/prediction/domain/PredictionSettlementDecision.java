@@ -7,18 +7,38 @@ public record PredictionSettlementDecision(
 	PredictionResultStatus resultStatus,
 	PredictionSettlementBand band,
 	BigDecimal errorRate,
-	int rewardMultiplier,
+	BigDecimal rewardMultiplier,
 	long payoutAmount
 ) {
 
+	public PredictionSettlementDecision(
+		PredictionResultStatus resultStatus,
+		PredictionSettlementBand band,
+		BigDecimal errorRate,
+		int rewardMultiplier,
+		long payoutAmount
+	) {
+		this(
+			resultStatus,
+			band,
+			errorRate,
+			BigDecimal.valueOf(rewardMultiplier),
+			payoutAmount
+		);
+	}
+
 	public PredictionSettlementDecision {
+		if (rewardMultiplier != null) {
+			rewardMultiplier = rewardMultiplier.stripTrailingZeros();
+		}
 		if (resultStatus == null) {
 			throw new IllegalArgumentException("resultStatus must not be null");
 		}
 		if (band == null) {
 			throw new IllegalArgumentException("band must not be null");
 		}
-		if (rewardMultiplier != band.rewardMultiplier()) {
+		if (rewardMultiplier == null
+			|| !matchesBandMultiplier(resultStatus, band, rewardMultiplier)) {
 			throw new IllegalArgumentException(
 				"rewardMultiplier must match settlement band"
 			);
@@ -34,6 +54,17 @@ public record PredictionSettlementDecision(
 			errorRate,
 			payoutAmount
 		);
+	}
+
+	private static boolean matchesBandMultiplier(
+		PredictionResultStatus resultStatus,
+		PredictionSettlementBand band,
+		BigDecimal rewardMultiplier
+	) {
+		return rewardMultiplier.compareTo(band.rewardMultiplier()) == 0
+			|| (resultStatus == PredictionResultStatus.HIT
+				&& band == PredictionSettlementBand.WITHIN_5
+				&& rewardMultiplier.compareTo(BigDecimal.ONE) == 0);
 	}
 
 	private static void validateState(

@@ -86,7 +86,7 @@ class JpaPredictionSettlementPersistenceAdapterIntegrationTest {
 		assertThat(first.settlement().decision())
 			.isEqualTo(new PredictionSettlementDecision(
 				PredictionResultStatus.HIT,
-				PredictionSettlementBand.WITHIN_1,
+				PredictionSettlementBand.WITHIN_5,
 				new BigDecimal("1.000000"),
 				5,
 				1_500L

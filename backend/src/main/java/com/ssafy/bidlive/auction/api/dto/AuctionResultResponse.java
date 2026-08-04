@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.auction.api.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -109,7 +110,7 @@ public record AuctionResultResponse(
 		long stakeAmount,
 		String result,
 		String errorBand,
-		Integer multiplier,
+		BigDecimal multiplier,
 		Long payoutAmount,
 		Long refundAmount
 	) {
@@ -145,9 +146,23 @@ public record AuctionResultResponse(
 	public record PredictionBandResponse(
 		String band,
 		long participantCount,
-		int multiplier,
+		BigDecimal multiplier,
 		long totalPayoutAmount
 	) {
+
+		public PredictionBandResponse(
+			String band,
+			long participantCount,
+			int multiplier,
+			long totalPayoutAmount
+		) {
+			this(
+				band,
+				participantCount,
+				BigDecimal.valueOf(multiplier),
+				totalPayoutAmount
+			);
+		}
 
 		static PredictionBandResponse from(
 			com.ssafy.bidlive.auction.application.PredictionBandRow row

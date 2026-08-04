@@ -236,7 +236,7 @@
 > 위 「Prediction Response」의
 > `predictionBands: [{ minPrice, maxPrice, participantCount, selectedByMe, winningBand }]`는
 > **사용자가 가격 구간을 고르는 파리뮤추얼 방식**이다. 현행은 **금액 직접 입력 + 오차율 고정 배당**
-> (1% 이내 ×5 / 3% ×3 / 5% ×1 / 그 외 0)이고, `selectedByMe`("내가 고른 구간")라는 개념 자체가 없다.
+> (5% 이내 ×5 / 10% ×3 / 20% ×1.5 / 그 외 0)이고, `selectedByMe`("내가 고른 구간")라는 개념 자체가 없다.
 > 프론트 절대 규칙(AGENTS.md 규칙 7)도 구간 선택 설계를 **"따라 만들지 않는다"**로 못 박았다.
 >
 > 같은 지적이 `323`에서 제기돼 **완료 처리**됐는데 이 사본에는 반영되지 않았다(Notion 원본은 확인 불가).
@@ -245,7 +245,7 @@
 >
 > ```json
 > "predictionBands": [
->   { "band": "WITHIN_1", "participantCount": 2, "multiplier": 5, "totalPayoutAmount": 2500 }
+>   { "band": "WITHIN_5", "participantCount": 2, "multiplier": 5, "totalPayoutAmount": 2500 }
 > ]
 > ```
 >
@@ -264,7 +264,7 @@
 - **밴드·적중 여부는 저장된 `result_status`·`reward_multiplier`를 쓴다.** 오차율을 다시 계산하지 않는다 —
   정산 시점의 정책이 그 값에 박혀 있어서, 배수 정책이 바뀌어도 지난 경매 결과가 흔들리지 않는다.
   ⚠️ `prediction_result.error_rate`는 **퍼센트**다(`0.68` = 0.68%). 비율로 읽으면 전원 미적중이 된다.
-- **집계는 `result_status`까지 묶는다.** `REFUNDED`의 배수가 ×1이라 `WITHIN_5`와 구분되지 않는다.
+- **집계는 `result_status`까지 묶는다.** `REFUNDED`는 오차 밴드가 아니며 환불 배수도 정산 밴드와 별도로 처리된다.
 - **`predictionBands`는 0건 밴드도 채워 항상 4줄**이다 — PRED-02와 같다.
   빠뜨리면 화면이 "0명"과 "집계 안 됨"을 구분하지 못한다.
 - **`bids`는 참여자당 최신 1건**이다(`DISTINCT ON`). 상향 입찰 이력을 다 주면 프론트가

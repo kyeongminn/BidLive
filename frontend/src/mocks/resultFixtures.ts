@@ -74,7 +74,7 @@ function soldResult(auctionId: number, viewerRole: ResultViewerRole): SoldAuctio
     }
   }
   if (viewerRole === 'PREDICTOR') {
-    // 예측 72,000 vs 낙찰 74,000 → 오차 2.7% → 3% 이내 ×3 → 500 × 3 = 1,500 (PRED-03)
+    // 예측 72,000 vs 낙찰 74,000 → 오차 2.7% → 5% 이내 ×5 → 500 × 5 = 2,500 (PRED-03)
     return {
       ...base,
       myBidSettlement: null,
@@ -83,9 +83,9 @@ function soldResult(auctionId: number, viewerRole: ResultViewerRole): SoldAuctio
         predictedPrice: 72_000,
         stakeAmount: 500,
         result: 'HIT',
-        errorBand: 'WITHIN_3',
-        multiplier: 3,
-        payoutAmount: 1_500,
+        errorBand: 'WITHIN_5',
+        multiplier: 5,
+        payoutAmount: 2_500,
       },
       bids: ledger(null),
     }
@@ -166,9 +166,9 @@ export function mockPredictionResults(auctionId: number): PredictionResultsRespo
     auctionId,
     settlementStatus: 'COMPLETED',
     bands: [
-      { band: 'WITHIN_1', participantCount: 3, multiplier: 5, totalPayoutAmount: 5_500 },
-      { band: 'WITHIN_3', participantCount: 8, multiplier: 3, totalPayoutAmount: 8_400 },
-      { band: 'WITHIN_5', participantCount: 12, multiplier: 1, totalPayoutAmount: 4_500 },
+      { band: 'WITHIN_5', participantCount: 3, multiplier: 5, totalPayoutAmount: 5_500 },
+      { band: 'WITHIN_10', participantCount: 8, multiplier: 3, totalPayoutAmount: 8_400 },
+      { band: 'WITHIN_20', participantCount: 12, multiplier: 1.5, totalPayoutAmount: 4_500 },
       { band: 'MISS', participantCount: 27, multiplier: 0, totalPayoutAmount: 0 },
     ],
   }

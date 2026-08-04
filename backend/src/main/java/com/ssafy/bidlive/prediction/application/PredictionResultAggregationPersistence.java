@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.prediction.application;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import com.ssafy.bidlive.prediction.domain.PredictionSettlementBand;
@@ -14,8 +15,28 @@ public interface PredictionResultAggregationPersistence {
 	record BandAggregate(
 		PredictionSettlementBand band,
 		long participantCount,
-		int multiplier,
+		BigDecimal multiplier,
 		long totalPayoutAmount
 	) {
+		public BandAggregate {
+			if (multiplier != null) {
+				multiplier = multiplier.stripTrailingZeros();
+			}
+		}
+
+
+		public BandAggregate(
+			PredictionSettlementBand band,
+			long participantCount,
+			int multiplier,
+			long totalPayoutAmount
+		) {
+			this(
+				band,
+				participantCount,
+				BigDecimal.valueOf(multiplier),
+				totalPayoutAmount
+			);
+		}
 	}
 }

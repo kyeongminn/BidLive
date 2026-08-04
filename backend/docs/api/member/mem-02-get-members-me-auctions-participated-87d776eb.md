@@ -91,7 +91,7 @@ Authorization: Bearer {accessToken}
       "holdReleasedAmount": null,
       "predictedPrice": 72000,
       "errorRate": 2.70,
-      "errorBand": "WITHIN_3",
+      "errorBand": "WITHIN_10",
       "stakeAmount": 300,
       "payoutAmount": 900,
       "refundAmount": null,
@@ -145,8 +145,8 @@ Authorization: Bearer {accessToken}
 | --- | --- | --- |
 | `BID` | `WON` | 낙찰 |
 | `BID` | `LOST` | 미낙찰 |
-| `PREDICTION` | `HIT` | 오차율이 5% 이내 |
-| `PREDICTION` | `MISS` | 오차율이 5%를 초과 |
+| `PREDICTION` | `HIT` | 오차율이 20% 이내 |
+| `PREDICTION` | `MISS` | 오차율이 20%를 초과 |
 | `PREDICTION` | `REFUNDED` | 낙찰가 없이 종료되어 베팅 포인트 환불 |
 
 - `PREDICTION` 결과에는 `WON`, `LOST`를 사용하지 않는다.
@@ -157,10 +157,10 @@ Authorization: Bearer {accessToken}
 
 | `errorBand` | 설명 | `result` |
 | --- | --- | --- |
-| `WITHIN_1` | 실제 낙찰가 대비 오차율 1% 이내 | `HIT` |
-| `WITHIN_3` | 오차율 1% 초과 3% 이내 | `HIT` |
-| `WITHIN_5` | 오차율 3% 초과 5% 이내 | `HIT` |
-| `MISS` | 오차율 5% 초과 | `MISS` |
+| `WITHIN_5` | 실제 낙찰가 대비 오차율 5% 이내 | `HIT` |
+| `WITHIN_10` | 오차율 5% 초과 10% 이내 | `HIT` |
+| `WITHIN_20` | 오차율 10% 초과 20% 이내 | `HIT` |
+| `MISS` | 오차율 20% 초과 | `MISS` |
 | `null` | 환불 또는 결과 미확정 | `REFUNDED` 또는 `null` |
 
 ## 규칙

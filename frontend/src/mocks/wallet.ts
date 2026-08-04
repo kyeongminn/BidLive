@@ -259,7 +259,7 @@ export const mockBettingLedger: LedgerEntry[] = [
     availableBalanceAfter: 1_200,
     heldBalanceAfter: 0,
     createdAt: now - DAY - HOUR,
-    description: '한정판 피규어 미개봉 · 오차 3% 이내 적중 ×3',
+    description: '한정판 피규어 미개봉 · 오차 10% 이내 적중 ×3',
     referenceType: 'PREDICTION',
     referenceId: 702,
   },
