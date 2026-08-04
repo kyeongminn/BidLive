@@ -22,6 +22,8 @@ import { useRoomStore } from '@/stores/room'
 // LIVE-02 방송 종료는 FE2 소유 모듈의 함수다 — import만 하고 그 파일은 수정하지 않는다.
 import { endLiveStream } from '@/features/live/media/api'
 import { useRoomDelete } from '@/features/room/useRoomDelete'
+import { useRevealState } from '@/features/result/revealState'
+import RevealOverlay from '@/features/result/RevealOverlay.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
 import BroadcastSlot from './BroadcastSlot.vue'
 import ConsoleMetrics from './ConsoleMetrics.vue'
@@ -239,27 +241,72 @@ async function endBroadcast() {
 }
 
 /**
- * 마감되면 콘솔을 떠난다 (S15P11A704-697).
+ * BID-10 낙찰 공개 — 판매자도 참여자와 같은 연출을 본다 (S15P11A704-697).
  *
- * `displayState`는 `'wait' | 'live'` 둘뿐이라 **ENDED가 대기 화면으로 떨어진다** — 방송이 끝났는데
- * 「지금 시작하기」가 있는 화면이 뜬다. 그동안 콘솔을 벗어나는 경로가 위 `endBroadcast`의 성공
- * 처리 하나뿐이어서, 아래 셋은 전부 그 자리에 남아 대기 화면을 그렸다.
+ * 원래 콘솔에는 마감 처리 자체가 없었다. `displayState`가 `'wait' | 'live'` 둘뿐이라 **ENDED가
+ * 대기 화면으로 떨어져서**, 방송이 끝났는데 「지금 시작하기」가 있는 화면이 떴다. 벗어나는 길도
+ * 위 `endBroadcast`의 성공 처리 하나뿐이라 아래 셋은 전부 그 자리에 남았다.
  *
  * · 타이머 만료로 마감 (판매자가 콘솔에 앉아 있는 채로)
  * · 운영자 강제 종료 (DEAL-09)
  * · 「방송 종료」를 눌렀는데 `endLiveStream`이 먼저 실패 — catch로 빠져 `endAuctionAsSeller`도
  *   `router.replace`도 안 돈다. **송출만 끊기고 경매는 안 닫힌 채 대기로 보인다.**
  *
- * `LiveView`(215)와 같은 모양이되 낙찰 공개 오버레이(BID-10)가 없어 `endEvent` 가드는 두지 않는다 —
- * 판매자에게는 연출할 공개가 없다. 유찰이면 `ResultView`가 `nosale`로 다시 replace한다.
+ * 조용히 결과 화면으로 밀어내는 대신 `LiveView`와 **같은 오버레이**를 띄운다 — 자기 물건이 얼마에
+ * 팔렸는지가 판매자에게 가장 중요한 순간인데, 그동안 그 자리가 통째로 비어 있었다.
+ */
+const reveal = useRevealState()
+
+/**
+ * 소켓 종료 이벤트 → 오버레이. `LiveView`와 같은 이유로 **`immediate`를 붙이지 않는다** —
+ * 붙이면 setup 시점에 스토어에 남아 있는 이전 방의 종료 이벤트를 집는다.
+ *
+ * 판매자 본인의 「방송 종료」 중에는 건너뛴다. 그쪽은 홈으로 나가는 것이 확정된 흐름이라
+ * 오버레이가 한 프레임 스쳤다 사라진다.
+ */
+watch(
+  () => live.endEvent,
+  (event) => {
+    if (event !== null && !leavingConsole) reveal.apply(event)
+  },
+)
+
+/**
+ * 마감 캐치업 — 종료 이벤트를 통째로 놓친 경우.
+ *
+ * 정산 순간 STOMP가 끊겨 있었으면 오버레이를 띄울 재료가 없다. 재접속 스냅샷(WS-03)이
+ * `auctionStatus`를 'ENDED'로 복원하는 것만 남으므로, 그때는 결과 화면으로 바로 보낸다.
+ * `endEvent`가 있으면 위 오버레이가 처리하므로 여기서 빠진다 — `LiveView`와 같은 분업이다.
+ * 유찰이면 `ResultView`가 `nosale`로 다시 replace한다.
  */
 watch(
   () => live.auctionStatus,
   (status) => {
-    if (status !== 'ENDED' || leavingConsole) return
+    if (live.endEvent !== null || status !== 'ENDED' || leavingConsole) return
     void router.replace({ name: 'result', params: { id: String(auctionId.value) } })
   },
 )
+
+/** 「자세히 보기」 — 낙찰이면 결과, 유찰·강제 종료면 유찰 화면 */
+function goResultDetail() {
+  reveal.dismiss()
+  void router.replace({
+    name: reveal.detailRouteName.value,
+    params: { id: String(auctionId.value) },
+  })
+}
+
+/**
+ * 「창 닫기」·「나가기」 — 둘 다 홈이다.
+ *
+ * 참여자는 창을 닫고 방에 남아 채팅·결과를 마저 볼 수 있지만, **콘솔에는 끝난 방에 남아 할 일이
+ * 없다** — 오버레이를 걷으면 그 아래는 「지금 시작하기」가 있는 대기 화면이고, 그게 이 티켓에서
+ * 고치려던 바로 그 화면이다. `endBroadcast`도 같은 판단으로 홈에 보낸다.
+ */
+function leaveConsole() {
+  reveal.dismiss()
+  void router.replace({ name: 'home' })
+}
 
 // ── ROOM-04 방 삭제 (콘솔 두 진입점이 공유) ──
 
@@ -590,4 +637,21 @@ onUnmounted(() => {
       </div>
     </div>
   </main>
+
+  <!-- BID-10 낙찰 공개. 라이브 화면과 같은 오버레이를 화면 전체 위에 얹는다 (S15P11A704-697).
+       `my-hold-amount`는 넘기지 않는다 — 판매자는 입찰자가 아니라 홀드가 없고, 그 자리는
+       "내 홀드가 풀린다"는 개인 안내라 판매자에게는 할 말이 아니다. -->
+  <RevealOverlay
+    v-if="reveal.phase.value !== 'hidden'"
+    :phase="reveal.phase.value"
+    :bid-count="live.bidCount ?? 0"
+    :winner-label="reveal.winnerLabel.value"
+    :final-price="reveal.finalPrice.value"
+    :highest-bid-amount="reveal.highestBidAmount.value"
+    :reason-text="reveal.reasonText.value"
+    :reserve-price="room?.reservePrice ?? null"
+    @close="leaveConsole"
+    @leave="leaveConsole"
+    @detail="goResultDetail"
+  />
 </template>
