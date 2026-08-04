@@ -26,6 +26,14 @@ docker compose up --build -d
 
 echo "== build frontend =="
 cd $PROJECT_DIR/frontend
+
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+nvm use --lts
+
+node -v
+npm -v
+
 npm ci
 npm run build
 
