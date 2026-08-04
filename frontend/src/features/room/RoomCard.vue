@@ -9,6 +9,7 @@ import { roomStateOf, endAtMs, useRoomStore, type AuctionRoomSummary } from '@/s
 import { useCategoryStore } from '@/stores/category'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { formatRelativeDayIso, formatScheduledAt } from '@/shared/lib/relativeTime'
+import { cssUrl } from '@/shared/lib/cssUrl'
 
 const props = defineProps<{ room: AuctionRoomSummary }>()
 
@@ -37,8 +38,12 @@ const endedLabel = computed(() => formatRelativeDayIso(props.room.endedAt))
 /** 대기 카드의 시작 예정 시각. 예약 시각은 안내용이고 실제 시작은 판매자 수동이다 (ROOM-05) */
 const scheduledLabel = computed(() => formatScheduledAt(props.room.scheduledAt))
 
-// 썸네일: 외부 이미지 URL 대신 토큰 기반 그라데이션 placeholder (카테고리별 색감).
+// 썸네일 폴백: 이미지가 없을 때 쓰는 토큰 기반 그라데이션 (카테고리별 색감).
 // 서버가 주는 표준 코드로 분기한다 — 표시명은 로케일·문구가 바뀔 수 있어 키로 쓰지 않는다.
+//
+// **`thumbnailUrl`이 있으면 사진을 그린다** — 그전에는 이 값을 받아 두고도 쓰지 않아서, 판매자가
+// 올린 상품 사진이 카드에 한 번도 나오지 않았다. 와이어프레임의 `roomCard`는 처음부터
+// `linear-gradient(...) , url(사진)` 조합이라 어두운 오버레이 위에 배지·제목이 얹힌다.
 const THUMB_BY_CATEGORY: Record<string, string> = {
   ELECTRONICS: 'from-slate-tint to-slate/40',
   HOBBY: 'from-terra-tint to-terra/30',
@@ -50,6 +55,23 @@ const THUMB_BY_CATEGORY: Record<string, string> = {
 const thumbClass = computed(
   () => THUMB_BY_CATEGORY[props.room.categoryCode] ?? 'from-line to-faint/40',
 )
+
+/**
+ * 사진이 있으면 배경으로 깐다. 위에 얹는 어두운 그라데이션은 와이어프레임 값 그대로다 —
+ * 사진이 밝으면 흰 배지·제목이 묻히므로 대비를 만드는 장치이지 장식이 아니다.
+ *
+ * URL은 판매자가 등록한 값이라 신뢰 경계 밖이다. `cssUrl`이 따옴표로 감싸 CSS 주입을 막는다.
+ */
+const thumbStyle = computed(() => {
+  if (props.room.thumbnailUrl === null) return undefined
+  return {
+    backgroundImage: `linear-gradient(180deg, rgba(22,22,22,0.06), rgba(22,22,22,0.44)), ${cssUrl(
+      props.room.thumbnailUrl,
+    )}`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+  }
+})
 // 표시명은 「경매방 카테고리 목록 조회」 응답에서 온다 (397에서 하드코딩 표를 걷어냈다).
 // 목록을 아직 못 받았으면 코드가 그대로 보인다 — 빈칸보다 낫고 무엇이 빠졌는지 드러난다
 const categoryLabel = computed(() => categoryStore.nameByCode(props.room.categoryCode))
@@ -60,10 +82,14 @@ const categoryLabel = computed(() => categoryStore.nameByCode(props.room.categor
     class="group border-line hover:border-faint hover:shadow-stage/20 bg-surface cursor-pointer overflow-hidden rounded-2xl border transition duration-300 hover:-translate-y-1 hover:shadow-xl motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     @click="emit('select', room)"
   >
-    <!-- 썸네일 placeholder -->
+    <!-- 썸네일 — 사진이 있으면 사진, 없으면 카테고리 그라데이션 -->
     <div
-      class="relative h-38 bg-gradient-to-br"
-      :class="[thumbClass, state !== 'live' && 'brightness-95']"
+      class="relative h-38"
+      :class="[
+        room.thumbnailUrl === null && ['bg-gradient-to-br', thumbClass],
+        state !== 'live' && 'brightness-95',
+      ]"
+      :style="thumbStyle"
     >
       <!-- 상태 배지 -->
       <span

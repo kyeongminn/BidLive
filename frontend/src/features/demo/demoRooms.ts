@@ -32,6 +32,20 @@ function inMinutes(minutes: number): string {
 }
 
 /**
+ * 카드 썸네일. **와이어프레임과 같은 소스를 쓴다** — 원문 `roomCard`도
+ * `url('https://picsum.photos/seed/bidlive{i}/720/460')`이다.
+ *
+ * ⚠️ 알아 둘 것 둘.
+ *   · **외부 호스트다.** 네트워크가 막힌 자리에서 시연하면 사진이 안 뜨고 카드가 다시 빈다.
+ *     그때는 카테고리 그라데이션으로 떨어지므로(사진 없는 카드와 같은 모습) 깨지지는 않는다.
+ *   · **씨앗만 고정이라 상품과 사진이 맞지 않는다.** 레고 카드에 풍경이 나올 수 있다.
+ *     품목에 맞는 사진이 필요하면 이미지를 레포에 넣거나 실제 상품 이미지 API로 올려야 한다.
+ */
+function demoThumbnail(seed: string): string {
+  return `https://picsum.photos/seed/${seed}/720/460`
+}
+
+/**
  * 카테고리 코드는 **실제 시드에 있는 6종만** 쓴다
  * (`V1__init.sql`의 `product_category`: ELECTRONICS · HOBBY · FASHION · LIVING · MEDIA · SPORTS).
  * 없는 코드를 쓰면 배지에 표시명 대신 코드가 그대로 나오고 카드 썸네일 그라데이션도 폴백으로 떨어진다 —
@@ -218,7 +232,8 @@ function live(
   return {
     auctionId,
     title,
-    thumbnailUrl: null,
+    // 씨앗을 id로 고정한다 — 새로고침마다 사진이 바뀌면 시연 중에 화면이 딴 데로 보인다
+    thumbnailUrl: demoThumbnail(`bidlive${Math.abs(auctionId)}`),
     categoryCode,
     sellerNickname,
     reservePrice: over.reservePrice,
@@ -243,7 +258,8 @@ function waiting(
   return {
     auctionId,
     title,
-    thumbnailUrl: null,
+    // 씨앗을 id로 고정한다 — 새로고침마다 사진이 바뀌면 시연 중에 화면이 딴 데로 보인다
+    thumbnailUrl: demoThumbnail(`bidlive${Math.abs(auctionId)}`),
     categoryCode,
     sellerNickname,
     reservePrice: over.reservePrice,
