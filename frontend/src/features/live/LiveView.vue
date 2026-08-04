@@ -128,6 +128,14 @@ const reservePrice = computed(() => currentRoom.value?.reservePrice ?? 30_000)
 const roomTitle = computed(
   () => currentRoom.value?.title ?? '기계식 키보드 커스텀 풀빌드 (게이트론 저소음 적축)',
 )
+/**
+ * 서버가 마스킹한 판매자 닉네임(예: `서연***`). **하드코딩된 '지훈'을 대체한다** — 와이어프레임
+ * 더미가 그대로 남아 모든 방의 판매자가 지훈으로 보였다.
+ *
+ * 상세 도착 전에는 빈 문자열이다. `LiveLayout`이 `v-if="sellerName"`으로 줄을 통째로 접으므로,
+ * 제목처럼 더미로 채우지 않는다 — 남의 이름을 잠깐이라도 잘못 띄우는 것이 비는 것보다 나쁘다.
+ */
+const sellerName = computed(() => currentRoom.value?.seller.nickname ?? '')
 
 // 마감·낙찰 공개(reveal)가 시작되면 **목** 라이브 피드를 멈춘다 — 목 피드는 자체로 멈추지 않아 연출 뒤에서
 // 집계가 계속 올라 오버레이 카운트업이 튄다. 실 모드는 서버가 마감 후 BID_ACCEPTED를 멈추므로 불필요하고,
@@ -280,7 +288,12 @@ function onBack() {
 </script>
 
 <template>
-  <LiveLayout :title="roomTitle" seller-name="지훈" :viewer-count="live.viewerCount" @back="onBack">
+  <LiveLayout
+    :title="roomTitle"
+    :seller-name="sellerName"
+    :viewer-count="live.viewerCount"
+    @back="onBack"
+  >
     <!-- DEAL-04 신고. 판매자 본인에게는 내지 않는다 — 서버도 403으로 막지만 누를 수 있게 두지 않는다 -->
     <template v-if="canReport" #header-action>
       <button
