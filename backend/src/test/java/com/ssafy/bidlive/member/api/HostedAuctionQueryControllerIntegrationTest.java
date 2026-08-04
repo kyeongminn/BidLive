@@ -61,7 +61,8 @@ class HostedAuctionQueryControllerIntegrationTest {
 			VALUES
 				(98401, 98401, 98401, '키크론 Q1 Pro', '설명'),
 				(98402, 98401, 98401, '빈티지 카메라', '설명'),
-				(98403, 98404, 98401, '다른 판매자 상품', '설명')
+				(98403, 98404, 98401, '다른 판매자 상품', '설명'),
+				(98404, 98401, 98401, '지운 방 상품', '설명')
 			""");
 		execute("""
 			INSERT INTO product_image (
@@ -88,6 +89,20 @@ class HostedAuctionQueryControllerIntegrationTest {
 					'2026-07-22T11:00:00Z', NULL, NULL, NULL, 'WAITING'),
 				(98403, 98403, 30000, 10, 'SCHEDULED',
 					'2026-07-24T11:00:00Z', NULL, NULL, NULL, 'WAITING')
+			""");
+		// 같은 판매자가 시작 전에 지운 방. 가장 오래된 시각이라 남은 두 건의 순서·커서를
+		// 건드리지 않는다 — 필터가 없으면 items가 3건이 되어 첫 단언부터 깨진다.
+		execute("""
+			INSERT INTO auction_room (
+				auction_room_id, product_id, reserve_price, duration_minutes,
+				start_type, scheduled_at, started_at, ends_at, ended_at,
+				status, deleted_at
+			)
+			VALUES (
+				98404, 98404, 40000, 15, 'SCHEDULED',
+				'2026-07-21T11:00:00Z', NULL, NULL, NULL,
+				'WAITING', '2026-07-21T12:00:00Z'
+			)
 			""");
 		execute("""
 			INSERT INTO auction_participant (
@@ -167,6 +182,19 @@ class HostedAuctionQueryControllerIntegrationTest {
 			.andExpect(jsonPath("$.items[1].actionRequired").value(false))
 			.andExpect(jsonPath("$.nextCursor").doesNotExist())
 			.andExpect(jsonPath("$.hasNext").value(false));
+	}
+
+	/**
+	 * 삭제는 소프트 삭제라 행이 남는다. 이 조회가 걸러 주지 않으면 지운 방이 `WAITING`으로
+	 * 계속 나와서, 헤더의 「진행 콘솔」 바로가기가 그 방을 골라 잡는다.
+	 */
+	@Test
+	void excludesSoftDeletedRooms() throws Exception {
+		mockMvc.perform(get(PATH)
+			.header(HttpHeaders.AUTHORIZATION, bearerAccessToken(SELLER_ID)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.items.length()").value(2))
+			.andExpect(jsonPath("$.items[?(@.auctionId == 98404)]").isEmpty());
 	}
 
 	@Test

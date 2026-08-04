@@ -15,7 +15,15 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 import org.springframework.stereotype.Repository;
 
-/** 경매·입찰·예측·거래 테이블을 조합해 판매자의 개최 경매 이력을 조회한다. */
+/**
+ * 경매·입찰·예측·거래 테이블을 조합해 판매자의 개최 경매 이력을 조회한다.
+ *
+ * <p>삭제된 방(`deleted_at IS NOT NULL`)은 제외한다. 방 삭제는 소프트 삭제라 행이 남는데,
+ * 이 조건이 없으면 지운 방이 `WAITING`인 채로 계속 딸려 나온다 — 헤더의 「진행 콘솔」
+ * 바로가기가 그 방을 "끝나지 않은 내 방"으로 골라, 눌러 보면 삭제·입장이 전부
+ * `AUCTION_NOT_FOUND`로 떨어졌다. 삭제는 `WAITING`일 때만 통과하므로(`AuctionRoomDeleteService`)
+ * 이 조건이 종료된 방송을 가리는 일은 없다.
+ */
 @Repository
 public class JpaHostedAuctionHistoryQueryAdapter
 	implements HostedAuctionHistoryPersistence {
@@ -80,6 +88,7 @@ public class JpaHostedAuctionHistoryQueryAdapter
 		  ON winner.member_id = winner_participant.member_id
 		LEFT JOIN deal d ON d.auction_result_id = result.auction_result_id
 		WHERE p.seller_member_id = :sellerId
+		  AND ar.deleted_at IS NULL
 		""";
 
 	private static final String ORDER_BY = """
