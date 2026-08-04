@@ -341,6 +341,37 @@ describe('dispatchAuctionTopic — 라우팅', () => {
     expect(store.endsAt).toBe(toEpochMs('2026-01-01T00:15:00.000Z'))
   })
 
+  /**
+   * 시작 전에는 스냅샷 조회가 실패한다(실시간 상태 Hash를 AUCTION_STARTED가 만든다) — 그래서
+   * 집계가 null로 남아 콘솔·라이브 지표가 「—」로 굳었고, 새로고침해야 숫자가 떴다.
+   */
+  it('AUCTION_STARTED — 집계가 미수신이면 0으로 세운다 (「—」로 굳지 않게)', () => {
+    const store = useLiveStore()
+
+    dispatchAuctionTopic(store, {
+      type: 'AUCTION_STARTED',
+      data: { startedAt: '2026-01-01T00:00:00.000Z', endAt: '2026-01-01T00:15:00.000Z' },
+    })
+
+    expect(store.bidCount).toBe(0)
+    expect(store.participantCount).toBe(0)
+  })
+
+  /** 재연결 버퍼에 남아 있던 낡은 시작 이벤트가 최신 집계를 0으로 덮으면 안 된다 */
+  it('AUCTION_STARTED — 이미 받은 집계는 덮지 않는다', () => {
+    const store = useLiveStore()
+    store.bidCount = 7
+    store.participantCount = 3
+
+    dispatchAuctionTopic(store, {
+      type: 'AUCTION_STARTED',
+      data: { startedAt: '2026-01-01T00:00:00.000Z', endAt: '2026-01-01T00:15:00.000Z' },
+    })
+
+    expect(store.bidCount).toBe(7)
+    expect(store.participantCount).toBe(3)
+  })
+
   // PRED-03 신호를 스토어에 남긴다 (S15P11A704-543). 화면(결과)이 이걸 watch해 PRED-02를 재조회하므로,
   // 여기가 no-op으로 되돌아가면 재조회 계기가 통째로 사라지고 화면은 "집계 중"에 굳는다.
   it('PREDICTION_SETTLED — 수신 사실을 남긴다 (다른 상태는 그대로)', () => {
