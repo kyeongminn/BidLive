@@ -42,8 +42,14 @@ const { display, urgent } = useCountdown(() => live.deadlineAt, {
 <template>
   <!-- 데스크톱: 디자인 live-wrap(스테이지 + 344px 레일, 화면 고정) / 모바일: 세로 스택 페이지 스크롤 -->
   <!-- F2: 전역 헤더(--header-h)만큼 뷰포트 기준 높이를 보정한다 -->
+  <!--
+    34px을 더 빼는 것은 와이어프레임의 `[data-screen="live"] .live-wrap{height:calc(100% - 34px)}`다.
+    원문 주석이 이유를 적어 뒀다 — *"아래 섹션 헤더가 살짝 보이게 — 스크롤 단서"*. 아래 「다른 라이브」
+    제목이 한 줄 걸쳐 보여야 스크롤할 것이 있다는 걸 알린다. 딱 맞게 채우면 그 블록이 통째로 숨는다.
+    (모바일은 원래 세로 스택 페이지 스크롤이라 이 보정이 필요 없다.)
+  -->
   <div
-    class="bg-cream min-h-[calc(100dvh-var(--header-h))] lg:h-[calc(100dvh-var(--header-h))] lg:overflow-hidden"
+    class="bg-cream min-h-[calc(100dvh-var(--header-h))] lg:h-[calc(100dvh-var(--header-h)-34px)] lg:overflow-hidden"
   >
     <div class="flex flex-col gap-3.5 p-3 lg:h-full lg:flex-row lg:p-[18px]">
       <!-- ── 스테이지 (시네마틱 다크) — #video 슬롯 + 헤더 오버레이 ── -->
