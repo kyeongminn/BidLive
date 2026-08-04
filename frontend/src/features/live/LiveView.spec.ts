@@ -241,4 +241,24 @@ describe('LiveView 마감 캐치업 (S15P11A704-674)', () => {
     expect(replaceMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('AUCTION_ENDED만 받은 뒤 ENDED 스냅샷이 오면 결과 화면으로 복구한다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    dispatchAuctionTopic(live, {
+      type: 'AUCTION_ENDED',
+      data: { endedAt: '2026-01-01T00:10:00.000Z', status: 'SETTLING' },
+    })
+    applySnapshot(live, endedSnapshot)
+    await flushPromises()
+
+    expect(live.endEvent?.type).toBe('AUCTION_ENDED')
+    expect(replaceMock).toHaveBeenCalledWith({ name: 'result', params: { id: '7' } })
+    wrapper.unmount()
+  })
 })

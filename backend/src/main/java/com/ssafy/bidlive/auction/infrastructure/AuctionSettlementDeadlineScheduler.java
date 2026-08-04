@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.auction.infrastructure;
 
+import static com.ssafy.bidlive.auction.application.AuctionSettlementStatus.SKIPPED_NOT_DUE;
 import static com.ssafy.bidlive.auction.infrastructure.AuctionSettlementDeadlineSchedulingConfiguration.DEADLINE_EXECUTOR_BEAN;
 
 import java.time.Clock;
@@ -13,6 +14,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.ssafy.bidlive.auction.application.AuctionSettlementResult;
 import com.ssafy.bidlive.auction.application.AuctionSettlementService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -117,7 +119,15 @@ public class AuctionSettlementDeadlineScheduler {
 			return;
 		}
 		try {
-			settlementService.settle(auctionId);
+			AuctionSettlementResult result = settlementService.settle(auctionId);
+			if (result != null && result.status() == SKIPPED_NOT_DUE) {
+				log.debug(
+					"Scheduled auction settlement was not due yet; retrying: auctionId={}, retryAttempt={}",
+					auctionId,
+					deadline.retryAttempt() + 1
+				);
+				scheduleRetry(auctionId, deadline, null);
+			}
 		} catch (RuntimeException exception) {
 			log.warn(
 				"Scheduled auction settlement failed; retrying: auctionId={}, retryAttempt={}, failureType={}",
@@ -126,25 +136,35 @@ public class AuctionSettlementDeadlineScheduler {
 				exception.getClass().getSimpleName(),
 				exception
 			);
-			try {
-				schedule(
-					auctionId,
-					new ScheduledDeadline(
-						deadline.endAt(),
-						deadline.retryAttempt() + 1
-					),
-					retryDelayMillis(deadline.retryAttempt())
-				);
-			} catch (RuntimeException retryFailure) {
-				retryFailure.addSuppressed(exception);
-				log.error(
-					"Failed to register auction settlement retry: auctionId={}, failureType={}",
-					auctionId,
-					retryFailure.getClass().getSimpleName(),
-					retryFailure
-				);
-				throw retryFailure;
+			scheduleRetry(auctionId, deadline, exception);
+		}
+	}
+
+	private void scheduleRetry(
+		long auctionId,
+		ScheduledDeadline deadline,
+		RuntimeException failure
+	) {
+		try {
+			schedule(
+				auctionId,
+				new ScheduledDeadline(
+					deadline.endAt(),
+					deadline.retryAttempt() + 1
+				),
+				retryDelayMillis(deadline.retryAttempt())
+			);
+		} catch (RuntimeException retryFailure) {
+			if (failure != null) {
+				retryFailure.addSuppressed(failure);
 			}
+			log.error(
+				"Failed to register auction settlement retry: auctionId={}, failureType={}",
+				auctionId,
+				retryFailure.getClass().getSimpleName(),
+				retryFailure
+			);
+			throw retryFailure;
 		}
 	}
 

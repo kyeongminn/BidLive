@@ -166,6 +166,7 @@ watch(
   (event) => {
     if (event !== null) reveal.apply(event)
   },
+  { flush: 'sync' },
 )
 
 /**
@@ -211,7 +212,10 @@ watch(
 watch(
   () => live.auctionStatus,
   (status) => {
-    if (live.endEvent !== null || status !== 'ENDED') return
+    const endEventType = live.endEvent?.type
+    // AUCTION_ENDED만 복원된 경우에는 종료 이벤트를 기다리지 않고 결과 화면으로 복구한다.
+    if (status !== 'ENDED' || (endEventType !== undefined && endEventType !== 'AUCTION_ENDED'))
+      return
     void router.replace({ name: 'result', params: { id: String(auctionId.value) } })
   },
 )
