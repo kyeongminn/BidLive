@@ -17,8 +17,22 @@ import type { Detection } from '@mediapipe/tasks-vision'
 const DETECT_EVERY = 3
 /** 검출이 놓친 뒤에도 직전 박스를 몇 프레임 더 유지하는가 (24fps에서 약 0.4초). */
 const HOLD_FRAMES = 10
-/** 박스를 각 변으로 얼마나 넓히는가. 모델 박스는 눈·코·입에 딱 붙어 턱·머리카락·귀가 새어 나온다. */
-const BOX_INFLATE = 0.25
+/**
+ * 박스를 각 변으로 얼마나 넓히는가. 모델 박스는 눈·코·입에 딱 붙어 턱·머리카락·귀가 새어 나온다.
+ *
+ * 25%로 시작했다가 10%로 줄였다 — **얼굴 앞·옆 사물까지 번진다**는 실사용 피드백 때문이다.
+ * 마스크를 사각에서 타원으로 바꾸면서 같이 내렸다: 타원은 같은 박스에서 네 모서리를 버려 덮는 면적이
+ * 약 21% 좁으므로, 확장을 줄여도 얼굴 둘레의 체감 마진은 비슷하고 침범만 줄어든다.
+ */
+const BOX_INFLATE = 0.1
+/**
+ * 얼굴로 인정할 최소 신뢰도 (기본 0.5). **오검출을 깎는 가장 싼 튜닝 노브다.**
+ *
+ * 손·주먹이 얼굴로 잡힌다는 피드백에서 올렸다. 그런 오검출은 대체로 문턱 근처 신뢰도로 들어오고
+ * 실제 얼굴은 0.9 이상으로 나와서, 문턱을 조금만 올려도 손 쪽만 떨어져 나간다.
+ * 다만 0.7 이상으로 올리면 마스크 쓴 얼굴·역광 얼굴을 놓치기 시작하므로 0.6에서 시작한다.
+ */
+const MIN_DETECTION_CONFIDENCE = 0.6
 /** 모자이크 격자 크기 — 박스를 1/12로 줄였다 되확대한다. 클수록 뭉갠다. */
 const PIXEL_SCALE = 12
 /** captureStream fps. 얼굴만 뭉개는 화면이라 원본 30fps를 그대로 따라갈 이유가 없다. */
@@ -35,7 +49,8 @@ export interface Box {
 }
 
 /**
- * 검출 박스를 각 변으로 25% 넓히고 프레임 밖을 잘라낸다.
+ * 검출 박스를 각 변으로 BOX_INFLATE만큼 넓히고 프레임 밖을 잘라낸다.
+ * 이 박스는 그 자체로 그려지지 않고 **내접 타원의 외곽 사각형**으로 쓰인다(pixelate 참조).
  *
  * 넓히는 이유는 두 가지다. (1) blaze_face 박스는 얼굴 중심부에만 붙어 턱선·이마·귀가 밖에 남는다.
  * (2) 검출을 3프레임에 한 번만 돌리므로 그사이 움직인 만큼의 여유가 필요하다.
@@ -135,6 +150,7 @@ export async function createFaceMosaic(sourceTrack: MediaStreamTrack): Promise<F
   const detector = await FaceDetector.createFromOptions(vision, {
     baseOptions: { modelAssetPath: '/mediapipe/blaze_face_short_range.tflite' },
     runningMode: 'VIDEO', // 프레임 간 추적을 켠다 — IMAGE 모드는 매 호출이 독립이라 더 느리고 더 흔들린다
+    minDetectionConfidence: MIN_DETECTION_CONFIDENCE,
   })
 
   const track = canvas.captureStream(CAPTURE_FPS).getVideoTracks()[0]
@@ -182,19 +198,39 @@ export async function createFaceMosaic(sourceTrack: MediaStreamTrack): Promise<F
     }
   }
 
-  /** 박스 영역을 1/PIXEL_SCALE로 줄였다 보간 없이 되확대해 격자로 뭉갠다. */
+  /**
+   * 박스 영역을 1/PIXEL_SCALE로 줄였다 보간 없이 되확대해 격자로 뭉갠다.
+   * 되붙일 때는 **박스에 내접하는 타원으로 클리핑**한다 — 사각으로 덮으면 네 모서리가 얼굴 밖으로
+   * 크게 나가서, 얼굴 앞·옆에 있는 사물(손에 든 상품, 옆에 놓인 물건)까지 같이 뭉개진다는
+   * 실사용 피드백이 있었다. 얼굴은 대체로 타원이라 모서리는 버려도 되는 면적이다.
+   */
   function pixelate(box: Box): void {
     if (box.width < 1 || box.height < 1) return // drawImage는 0폭 소스 사각형에 던진다
     const w = Math.max(1, Math.round(box.width / PIXEL_SCALE))
     const h = Math.max(1, Math.round(box.height / PIXEL_SCALE))
-    // 크기 대입이 컨텍스트 상태를 초기화하므로 축소 쪽 imageSmoothing은 매 프레임 기본값(켬)이다 —
-    // 축소는 보간이 있어야 격자 한 칸이 그 영역의 평균색이 된다. 되확대할 때만 꺼야 덩어리가 나온다.
+    // 축소는 **클리핑 밖에서** 한다: 읽는 쪽(canvas)은 clip의 영향을 안 받고, 박스 전체를 평균 내야
+    // 타원 가장자리의 격자 한 칸도 주변색과 이어진다. 크기 대입이 컨텍스트 상태를 초기화하므로
+    // 축소 쪽 imageSmoothing은 매 프레임 기본값(켬)이다 — 그래야 한 칸이 그 영역의 평균색이 된다.
     small.width = w
     small.height = h
     smallCtx.drawImage(canvas, box.x, box.y, box.width, box.height, 0, 0, w, h)
-    ctx.imageSmoothingEnabled = false
+
+    ctx.save()
+    ctx.beginPath()
+    // 내접 타원 — 중심은 박스 중심, 반지름은 각 변의 절반.
+    ctx.ellipse(
+      box.x + box.width / 2,
+      box.y + box.height / 2,
+      box.width / 2,
+      box.height / 2,
+      0,
+      0,
+      Math.PI * 2,
+    )
+    ctx.clip()
+    ctx.imageSmoothingEnabled = false // restore()가 되돌려 준다(그리기 상태의 일부)
     ctx.drawImage(small, 0, 0, w, h, box.x, box.y, box.width, box.height)
-    ctx.imageSmoothingEnabled = true
+    ctx.restore()
   }
 
   function render(): void {
