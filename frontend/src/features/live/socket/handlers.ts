@@ -61,10 +61,25 @@ function handleTimeSync(store: LiveStore, data: TimeSyncData): void {
   store.endsAt = toEpochMs(data.endAt)
 }
 
-/** 판매자 수동 시작 (ROOM-05) — 대기방 전원 라이브 전환 트리거. 전환 라우팅은 구독자(대기방 화면)가 감지 */
+/**
+ * 판매자 수동 시작 (ROOM-05) — 대기방 전원 라이브 전환 트리거. 전환 라우팅은 구독자(대기방 화면)가 감지
+ *
+ * **집계 둘을 0으로 세운다.** 시작 전에는 스냅샷 조회가 아예 실패한다 — 실시간 상태 Hash를
+ * `AUCTION_STARTED`가 만들기 때문에(BE `RedisAuctionStateInitializer`) 그 전에 부르면 서버가
+ * unavailable을 던지고, `liveSocket`은 버퍼만 흘려보내고 실시간으로 넘어간다. 그래서 접속 시점이
+ * 대기 중이면 `bidCount`·`participantCount`가 **null로 남아 「—」로 굳었다.** 첫 입찰(BID_ACCEPTED)이
+ * 오거나 새로고침(재연결 → 이제 Hash가 있으니 스냅샷 성공)해야 숫자가 떴다.
+ *
+ * 0은 추측이 아니라 정의다 — 시작 전에는 입찰 자체가 거절되므로(Redis `AUCTION_NOT_FOUND`)
+ * 막 시작한 경매의 건수·참여자는 반드시 0이다. `null = 미수신` 규약을 어기는 것도 아니다:
+ * **null일 때만** 세워서, 스냅샷이나 집계를 이미 받은 상태는 건드리지 않는다(재연결 중 버퍼에
+ * 남아 있던 낡은 시작 이벤트가 최신 집계를 0으로 덮지 않게).
+ */
 function handleAuctionStarted(store: LiveStore, data: AuctionStartedData): void {
   store.auctionStatus = 'LIVE'
   store.endsAt = toEpochMs(data.endAt)
+  if (store.bidCount === null) store.bidCount = 0
+  if (store.participantCount === null) store.participantCount = 0
 }
 
 /** +5분 연장 (BID-03). 틱 이벤트는 없다 — endsAt만 갱신하고 카운트다운은 렌더러가 그린다 */
