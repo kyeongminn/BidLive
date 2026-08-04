@@ -20,11 +20,12 @@ import com.ssafy.bidlive.wallet.infrastructure.persistence.WalletRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 
-/** OAuth 신규 가입 데이터 생성, 재사용과 트랜잭션 롤백을 검증한다. */
+/** OAuth 신규 가입의 지갑·가입 보너스 생성, 재사용과 롤백을 검증한다. */
 @SpringBootTest
 @Transactional
 class OAuthMemberProvisioningServiceIntegrationTest {
@@ -40,6 +41,9 @@ class OAuthMemberProvisioningServiceIntegrationTest {
 
 	@Autowired
 	private WalletRepository walletRepository;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	@MockitoSpyBean
 	private WalletPersistence walletPersistence;
@@ -73,6 +77,16 @@ class OAuthMemberProvisioningServiceIntegrationTest {
 		assertThat(wallets)
 			.extracting(Wallet::getMemberId)
 			.containsOnly(result.memberId());
+		assertThat(walletAvailableBalance(result.memberId()))
+			.isEqualTo(1_000L);
+		assertThat(signupGrantCount(result.memberId())).isEqualTo(1);
+		assertThat(signupLedger(result.memberId())).containsExactly(
+			"GRANT",
+			1_000L,
+			0L,
+			1_000L,
+			0L
+		);
 	}
 
 	@Test
@@ -89,6 +103,9 @@ class OAuthMemberProvisioningServiceIntegrationTest {
 		assertThat(memberRepository.count()).isEqualTo(1);
 		assertThat(socialAccountRepository.count()).isEqualTo(1);
 		assertThat(walletRepository.count()).isEqualTo(2);
+		assertThat(walletAvailableBalance(first.memberId()))
+			.isEqualTo(1_000L);
+		assertThat(signupGrantCount(first.memberId())).isEqualTo(1);
 	}
 
 	@Test
@@ -165,6 +182,64 @@ class OAuthMemberProvisioningServiceIntegrationTest {
 			"member@example.com",
 			"카카오 닉네임",
 			"https://example.com/profile.png"
+		);
+	}
+
+	private long walletAvailableBalance(Long memberId) {
+		Long balance = jdbcTemplate.queryForObject(
+			"""
+				SELECT available_balance
+				FROM wallet
+				WHERE member_id = ?
+					AND wallet_type = 'BETTING'
+				""",
+				Long.class,
+				memberId
+		);
+		return balance == null ? 0L : balance;
+	}
+
+	private int signupGrantCount(Long memberId) {
+		Integer count = jdbcTemplate.queryForObject(
+			"""
+				SELECT COUNT(*)
+				FROM betting_point_grant
+				WHERE member_id = ?
+					AND grant_type = 'SIGNUP'
+					AND source_id = ?
+				""",
+				Integer.class,
+				memberId,
+				"MEMBER:" + memberId
+		);
+		return count == null ? 0 : count;
+	}
+
+	private Object[] signupLedger(Long memberId) {
+		return jdbcTemplate.queryForObject(
+			"""
+				SELECT
+					ledger.transaction_type,
+					ledger.available_delta,
+					ledger.held_delta,
+					ledger.available_balance_after,
+					ledger.held_balance_after
+				FROM betting_point_grant grant_history
+				JOIN betting_point_ledger ledger
+					ON ledger.betting_point_ledger_id = grant_history.ledger_id
+				WHERE grant_history.member_id = ?
+					AND grant_history.grant_type = 'SIGNUP'
+					AND grant_history.source_id = ?
+				""",
+				(resultSet, rowNumber) -> new Object[] {
+					resultSet.getString("transaction_type"),
+					resultSet.getLong("available_delta"),
+					resultSet.getLong("held_delta"),
+					resultSet.getLong("available_balance_after"),
+					resultSet.getLong("held_balance_after")
+				},
+				memberId,
+				"MEMBER:" + memberId
 		);
 	}
 }
