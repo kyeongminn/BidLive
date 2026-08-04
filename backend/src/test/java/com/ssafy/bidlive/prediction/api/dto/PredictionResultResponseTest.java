@@ -3,6 +3,7 @@ package com.ssafy.bidlive.prediction.api.dto;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
+import java.math.BigDecimal;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -22,9 +23,9 @@ class PredictionResultResponseTest {
 			100L,
 			"COMPLETED",
 			List.of(
-				new BandResult("WITHIN_1", 2L, 5, 2_500L),
-				new BandResult("WITHIN_3", 5L, 3, 4_200L),
-				new BandResult("WITHIN_5", 3L, 1, 900L),
+				new BandResult("WITHIN_5", 2L, 5, 2_500L),
+				new BandResult("WITHIN_10", 5L, 3, 4_200L),
+				new BandResult("WITHIN_20", 3L, new BigDecimal("1.5"), 900L),
 				new BandResult("MISS", 8L, 0, 0L)
 			)
 		);
@@ -36,23 +37,23 @@ class PredictionResultResponseTest {
 			.isEqualTo("COMPLETED");
 		assertBandResult(
 			json.at("/bands/0"),
-			"WITHIN_1",
+			"WITHIN_5",
 			2L,
 			5,
 			2_500L
 		);
 		assertBandResult(
 			json.at("/bands/1"),
-			"WITHIN_3",
+			"WITHIN_10",
 			5L,
 			3,
 			4_200L
 		);
 		assertBandResult(
 			json.at("/bands/2"),
-			"WITHIN_5",
+			"WITHIN_20",
 			3L,
-			1,
+			new BigDecimal("1.5"),
 			900L
 		);
 		assertBandResult(json.at("/bands/3"), "MISS", 8L, 0, 0L);
@@ -61,7 +62,7 @@ class PredictionResultResponseTest {
 	@Test
 	void copiesBandsToKeepResponseImmutable() {
 		List<BandResult> bands = new ArrayList<>();
-		bands.add(new BandResult("WITHIN_1", 2L, 5, 2_500L));
+		bands.add(new BandResult("WITHIN_5", 2L, 5, 2_500L));
 
 		PredictionResultResponse response = new PredictionResultResponse(
 			100L,
@@ -80,10 +81,27 @@ class PredictionResultResponseTest {
 		int multiplier,
 		long totalPayoutAmount
 	) {
+		assertBandResult(
+			result,
+			band,
+			participantCount,
+			BigDecimal.valueOf(multiplier),
+			totalPayoutAmount
+		);
+	}
+
+	private static void assertBandResult(
+		JsonNode result,
+		String band,
+		long participantCount,
+		BigDecimal multiplier,
+		long totalPayoutAmount
+	) {
 		assertThat(result.get("band").asText()).isEqualTo(band);
 		assertThat(result.get("participantCount").asLong())
 			.isEqualTo(participantCount);
-		assertThat(result.get("multiplier").asInt()).isEqualTo(multiplier);
+		assertThat(result.get("multiplier").decimalValue())
+			.isEqualByComparingTo(multiplier);
 		assertThat(result.get("totalPayoutAmount").asLong())
 			.isEqualTo(totalPayoutAmount);
 	}

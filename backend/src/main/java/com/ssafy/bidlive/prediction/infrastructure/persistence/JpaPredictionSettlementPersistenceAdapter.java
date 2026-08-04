@@ -149,7 +149,7 @@ public class JpaPredictionSettlementPersistenceAdapter
 			(String) row[3]
 		);
 		BigDecimal errorRate = (BigDecimal) row[4];
-		int multiplier = ((BigDecimal) row[5]).intValueExact();
+		BigDecimal multiplier = (BigDecimal) row[5];
 		long payoutAmount = asLong(row[6]);
 		PredictionSettlementDecision decision =
 			new PredictionSettlementDecision(
@@ -169,20 +169,32 @@ public class JpaPredictionSettlementPersistenceAdapter
 
 	private PredictionSettlementBand band(
 		PredictionResultStatus status,
-		int multiplier
+		BigDecimal multiplier
 	) {
 		return switch (status) {
 			case REFUNDED -> PredictionSettlementBand.REFUNDED;
 			case MISS -> PredictionSettlementBand.MISS;
-			case HIT -> switch (multiplier) {
-				case 5 -> PredictionSettlementBand.WITHIN_1;
-				case 3 -> PredictionSettlementBand.WITHIN_3;
-				case 1 -> PredictionSettlementBand.WITHIN_5;
-				default -> throw new IllegalStateException(
-					"Unsupported HIT reward multiplier: " + multiplier
-				);
-			};
+			case HIT -> bandForHit(multiplier);
 		};
+	}
+
+	private PredictionSettlementBand bandForHit(BigDecimal multiplier) {
+		if (multiplier.compareTo(BigDecimal.ONE) == 0) {
+			// 구 정책의 5% 이내 HIT(×1)는 새 정책의 WITHIN_5로 읽되, 저장된 지급액은 보존한다.
+			return PredictionSettlementBand.WITHIN_5;
+		}
+		if (multiplier.compareTo(new BigDecimal("5")) == 0) {
+			return PredictionSettlementBand.WITHIN_5;
+		}
+		if (multiplier.compareTo(new BigDecimal("3")) == 0) {
+			return PredictionSettlementBand.WITHIN_10;
+		}
+		if (multiplier.compareTo(new BigDecimal("1.5")) == 0) {
+			return PredictionSettlementBand.WITHIN_20;
+		}
+		throw new IllegalStateException(
+			"Unsupported HIT reward multiplier: " + multiplier
+		);
 	}
 
 	private Long asLong(Object value) {

@@ -18,12 +18,13 @@ public class ParticipatedAuctionHistoryQueryService
 		"HOST_LEFT",
 		"FORCED"
 	);
-	private static final BigDecimal MULTIPLIER_WITHIN_ONE =
-		BigDecimal.valueOf(5);
-	private static final BigDecimal MULTIPLIER_WITHIN_THREE =
-		BigDecimal.valueOf(3);
 	private static final BigDecimal MULTIPLIER_WITHIN_FIVE =
-		BigDecimal.ONE;
+		BigDecimal.valueOf(5);
+	private static final BigDecimal LEGACY_HIT_MULTIPLIER = BigDecimal.ONE;
+	private static final BigDecimal MULTIPLIER_WITHIN_TEN =
+		BigDecimal.valueOf(3);
+	private static final BigDecimal MULTIPLIER_WITHIN_TWENTY =
+		new BigDecimal("1.5");
 
 	private final ParticipatedAuctionHistoryPersistence persistence;
 
@@ -212,14 +213,17 @@ public class ParticipatedAuctionHistoryQueryService
 	}
 
 	private String hitErrorBand(BigDecimal multiplier) {
-		if (sameValue(multiplier, MULTIPLIER_WITHIN_ONE)) {
-			return "WITHIN_1";
-		}
-		if (sameValue(multiplier, MULTIPLIER_WITHIN_THREE)) {
-			return "WITHIN_3";
+		if (sameValue(multiplier, LEGACY_HIT_MULTIPLIER)) {
+			return "WITHIN_5";
 		}
 		if (sameValue(multiplier, MULTIPLIER_WITHIN_FIVE)) {
 			return "WITHIN_5";
+		}
+		if (sameValue(multiplier, MULTIPLIER_WITHIN_TEN)) {
+			return "WITHIN_10";
+		}
+		if (sameValue(multiplier, MULTIPLIER_WITHIN_TWENTY)) {
+			return "WITHIN_20";
 		}
 		throw new IllegalStateException(
 			"지원하지 않는 예측 보상 배수: " + multiplier

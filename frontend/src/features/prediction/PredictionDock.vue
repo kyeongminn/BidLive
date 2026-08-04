@@ -59,7 +59,7 @@ const payoutRows = computed(() =>
     band,
     label,
     multiplier: BAND_MULTIPLIER[band],
-    payout: stakeAmount.value * BAND_MULTIPLIER[band],
+    payout: Math.floor(stakeAmount.value * BAND_MULTIPLIER[band]),
   })),
 )
 

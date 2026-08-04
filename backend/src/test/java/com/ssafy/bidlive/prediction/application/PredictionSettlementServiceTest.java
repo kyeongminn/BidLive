@@ -90,7 +90,7 @@ class PredictionSettlementServiceTest {
 		assertThat(resultCaptor.getValue().decision().resultStatus())
 			.isEqualTo(PredictionResultStatus.HIT);
 		assertThat(resultCaptor.getValue().decision().band())
-			.isEqualTo(PredictionSettlementBand.WITHIN_1);
+			.isEqualTo(PredictionSettlementBand.WITHIN_5);
 
 		ArgumentCaptor<BettingPointSettlementCommand> walletCaptor =
 			ArgumentCaptor.forClass(BettingPointSettlementCommand.class);
@@ -113,7 +113,7 @@ class PredictionSettlementServiceTest {
 
 	@Test
 	void savesMissWithoutCallingWallet() {
-		SettlementTarget target = target(10_501L, 300L);
+		SettlementTarget target = target(12_001L, 300L);
 		when(persistence.findUnsettledTargets(100L))
 			.thenReturn(List.of(target));
 		when(persistence.saveIfAbsent(any(NewSettlement.class)))

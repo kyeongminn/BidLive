@@ -6,26 +6,26 @@ import { newRequestId } from '@/shared/api/idempotency'
 // 구간(bucket) 파리뮤추얼은 폐기된 구 설계다. 현행은 금액 직접 입력 + 오차율 고정 배당.
 
 /** 낙찰가 대비 오차율 밴드 (PRED-03) */
-export type PredictionBand = 'WITHIN_1' | 'WITHIN_3' | 'WITHIN_5' | 'MISS'
+export type PredictionBand = 'WITHIN_5' | 'WITHIN_10' | 'WITHIN_20' | 'MISS'
 
 /**
  * 밴드별 고정 배수 — 베팅 시점에 확정된다.
  * 명세 「예측 고정 배당 정산」(PRED-03, 상태: 확정):
  *   errorRate = abs(predictedPrice - finalPrice) / finalPrice × 100
- *   1% 이내 ×5 / 3% 이내 ×3 / 5% 이내 ×1 / 그 외 0
+ *   5% 이내 ×5 / 10% 이내 ×3 / 20% 이내 ×1.5 / 그 외 0
  */
 export const BAND_MULTIPLIER: Record<PredictionBand, number> = {
-  WITHIN_1: 5,
-  WITHIN_3: 3,
-  WITHIN_5: 1, // 원금 반환
+  WITHIN_5: 5,
+  WITHIN_10: 3,
+  WITHIN_20: 1.5,
   MISS: 0,
 }
 
 /** 배당 스트립에 그리는 순서 — 미적중(×0)은 안내 대상이 아니라 제외한다 */
 export const PAYOUT_BANDS = [
-  { band: 'WITHIN_1' as const, label: '오차 1%' },
-  { band: 'WITHIN_3' as const, label: '3%' },
-  { band: 'WITHIN_5' as const, label: '5%' },
+  { band: 'WITHIN_5' as const, label: '오차 5%' },
+  { band: 'WITHIN_10' as const, label: '10%' },
+  { band: 'WITHIN_20' as const, label: '20%' },
 ]
 
 /** PRED-02 결과 분포 — 경매 종료·정산 완료 후에만 채워진다 (진행 중 조회 시 409) */
@@ -65,7 +65,8 @@ export const usePredictionStore = defineStore('prediction', {
   }),
   getters: {
     // 베팅 전 실수령 BP 미리보기용. 정산 자체는 서버가 한다 (PRED-03).
-    estimatedPayout: (state) => (band: PredictionBand) => state.myStake * BAND_MULTIPLIER[band],
+    estimatedPayout: (state) => (band: PredictionBand) =>
+      Math.floor(state.myStake * BAND_MULTIPLIER[band]),
   },
   actions: {
     /**

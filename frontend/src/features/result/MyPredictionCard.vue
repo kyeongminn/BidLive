@@ -3,7 +3,7 @@
 //
 // 밴드 판정식은 명세 「예측 고정 배당 정산」(PRED-03, 상태: 확정)이 단일 소스다.
 //   errorRate = abs(predictedPrice - finalPrice) / finalPrice × 100
-//   1% 이내 ×5 / 3% 이내 ×3 / 5% 이내 ×1 / 그 외 0
+//   5% 이내 ×5 / 10% 이내 ×3 / 20% 이내 ×1.5 / 그 외 0
 // 여기 계산은 **표시 전용**이다 — 실제 배당은 서버가 정산하고 베팅 지갑에 이미 반영돼 있다.
 //
 // 값의 출처는 「경매 결과 조회」 응답의 `myPredictionSettlement`다 (S15P11A704-322에서 연결).
@@ -45,32 +45,34 @@ const errorRate = computed(() =>
 const band = computed<PredictionBand>(() => {
   if (props.serverBand != null) return props.serverBand
   const rate = errorRate.value
-  if (rate <= 1) return 'WITHIN_1'
-  if (rate <= 3) return 'WITHIN_3'
   if (rate <= 5) return 'WITHIN_5'
+  if (rate <= 10) return 'WITHIN_10'
+  if (rate <= 20) return 'WITHIN_20'
   return 'MISS'
 })
 
 const multiplier = computed(() => props.serverMultiplier ?? PREDICTION_BAND_MULTIPLIER[band.value])
-const payout = computed(() => props.serverPayout ?? props.stakeAmount * multiplier.value)
+const payout = computed(
+  () => props.serverPayout ?? Math.floor(props.stakeAmount * multiplier.value),
+)
 const isHit = computed(() => band.value !== 'MISS')
 
-/** ×1은 스테이크를 그대로 돌려받는 것(순손익 0)이라 `+`를 붙이면 번 것처럼 읽힌다 */
+/** 지급액은 원금 포함 금액이므로 순손익은 지급액에서 스테이크를 뺀 값으로 계산한다. */
 const netAmount = computed(() => payout.value - props.stakeAmount)
 
 /** 밴드가 뜻하는 오차 구간. 배수는 서버 값이라 라벨에 박지 않고 뒤에 붙인다 */
 const BAND_RANGE_LABEL: Record<PredictionBand, string> = {
-  WITHIN_1: '적중 · 오차 1% 이내',
-  WITHIN_3: '적중 · 오차 3% 이내',
   WITHIN_5: '적중 · 오차 5% 이내',
-  MISS: '미적중 · 오차 5% 초과',
+  WITHIN_10: '적중 · 오차 10% 이내',
+  WITHIN_20: '적중 · 오차 20% 이내',
+  MISS: '미적중 · 오차 20% 초과',
 }
 
 const bandLabel = computed(() => {
   const range = BAND_RANGE_LABEL[band.value]
   if (!isHit.value) return range
-  // ×1은 스테이크를 그대로 돌려받는 것이라 그렇게 읽히도록 덧붙인다
-  const suffix = multiplier.value === 1 ? ' ×1 (원금 반환)' : ` ×${multiplier.value}`
+  // 배수는 정산 시점의 서버 값을 우선하고, 누락된 경우에만 현재 정책으로 보완한다
+  const suffix = ` ×${multiplier.value}`
   return `${range}${suffix}`
 })
 

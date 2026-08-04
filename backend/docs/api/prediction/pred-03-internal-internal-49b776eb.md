@@ -27,14 +27,14 @@
 
 ## 비고
 
-1% 이내 ×5, 3% 이내 ×3, 5% 이내 ×1, 그 외 0
+5% 이내 ×5, 10% 이내 ×3, 20% 이내 ×1.5, 그 외 0
 
 ## 정산 규칙
 ```plain text
 errorRate = abs(predictedPrice - finalPrice) / finalPrice × 100
-1% 이내  → stakeAmount × 5
-3% 이내  → stakeAmount × 3
-5% 이내  → stakeAmount × 1
+5% 이내  → stakeAmount × 5
+10% 이내 → stakeAmount × 3
+20% 이내 → floor(stakeAmount × 1.5)
 그 외    → 0
 ```
 
@@ -44,9 +44,9 @@ errorRate = abs(predictedPrice - finalPrice) / finalPrice × 100
 
 | 정산 밴드 | 획득 점수 |
 | --- | ---: |
-| `WITHIN_1` | 100 |
-| `WITHIN_3` | 50 |
-| `WITHIN_5` | 20 |
+| `WITHIN_5` | 100 |
+| `WITHIN_10` | 50 |
+| `WITHIN_20` | 20 |
 | `MISS` | 0 |
 | `REFUNDED` | 집계 제외 |
 
@@ -61,10 +61,10 @@ errorRate = abs(predictedPrice - finalPrice) / finalPrice × 100
 ## 뱃지 정책
 
 - `FIRST_HIT`: 최초 적중
-- `PINPOINT`: 최초 `WITHIN_1` 적중
+- `PINPOINT`: 최초 `WITHIN_5` 적중
 - `HIT_10`: 누적 적중 10회
 - `PREDICTION_50`: 환불을 제외한 정산 50회
-- `PINPOINT_10`: `WITHIN_1` 누적 적중 10회
+- `PINPOINT_10`: `WITHIN_5` 누적 적중 10회
 - `ORACLE_MASTER`: 최초 `ORACLE_5` 달성
 
 ## 처리 흐름

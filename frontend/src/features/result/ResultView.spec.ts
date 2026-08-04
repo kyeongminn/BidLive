@@ -68,7 +68,7 @@ const soldResult: SoldAuctionResult = {
 const bandsResponse: PredictionResultsResponse = {
   auctionId: 7,
   settlementStatus: 'COMPLETED',
-  bands: [{ band: 'WITHIN_1', participantCount: 2, multiplier: 5, totalPayoutAmount: 3000 }],
+  bands: [{ band: 'WITHIN_5', participantCount: 2, multiplier: 5, totalPayoutAmount: 3000 }],
 }
 
 /** 정산 전 PRED-02 — 409 PREDICTION_RESULT_NOT_AVAILABLE */

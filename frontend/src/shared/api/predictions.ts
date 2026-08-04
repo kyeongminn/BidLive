@@ -4,7 +4,7 @@
 // - 베팅 접수:      POST /api/v1/auctions/{auctionId}/predictions        (PRED-01)
 // - 결과 분포 조회: GET  /api/v1/auctions/{auctionId}/prediction-results (PRED-02, 종료 후에만)
 //
-// AGENTS.md 규칙 7: 금액 직접 입력 + 스테이크, 오차율 고정 배당(×5/×3/×1, 미적중 ×0).
+// AGENTS.md 규칙 7: 금액 직접 입력 + 스테이크, 오차율 고정 배당(5% ×5/10% ×3/20% ×1.5, 미적중 ×0).
 // "구간(bucket) 선택"·"실시간 분포"는 폐기된 구 설계다 —
 // 명세도 진행 중 조회 시 `409 PREDICTION_RESULT_NOT_AVAILABLE`로 막는다.
 
@@ -42,20 +42,20 @@ export interface SubmitPredictionResponse {
 // ── 결과 분포 (PRED-02) ──
 
 /** 낙찰가 대비 오차율 밴드 */
-export type PredictionBand = 'WITHIN_1' | 'WITHIN_3' | 'WITHIN_5' | 'MISS'
+export type PredictionBand = 'WITHIN_5' | 'WITHIN_10' | 'WITHIN_20' | 'MISS'
 
-/** `prediction_result.reward_multiplier IN (0, 1, 3, 5)` */
-export type PredictionRewardMultiplier = 0 | 1 | 3 | 5
+/** `prediction_result.reward_multiplier IN (0, 1, 1.5, 3, 5)` */
+export type PredictionRewardMultiplier = 0 | 1 | 1.5 | 3 | 5
 
 /**
  * 밴드별 고정 배수. 명세 「예측 고정 배당 정산」(PRED-03) 비고가 단일 소스다:
- * "1% 이내 ×5, 3% 이내 ×3, 5% 이내 ×1, 그 외 0"
- * — `docs/04` §6.3이 미확인으로 남겨 둔 밴드 경계값(1%/3%/5%)의 답이다.
+ * "5% 이내 ×5, 10% 이내 ×3, 20% 이내 ×1.5, 그 외 0"
+ * — 정산 시점에 서버가 저장한 배수와 동일한 밴드 정책을 사용한다.
  */
 export const PREDICTION_BAND_MULTIPLIER: Record<PredictionBand, PredictionRewardMultiplier> = {
-  WITHIN_1: 5,
-  WITHIN_3: 3,
-  WITHIN_5: 1,
+  WITHIN_5: 5,
+  WITHIN_10: 3,
+  WITHIN_20: 1.5,
   MISS: 0,
 }
 

@@ -1,5 +1,7 @@
 package com.ssafy.bidlive.auction.application;
 
+import java.math.BigDecimal;
+
 /**
  * 조회자 본인의 예측과 정산.
  *
@@ -15,7 +17,25 @@ public record MyPredictionRow(
 	long predictedPrice,
 	long stakeAmount,
 	String resultStatus,
-	Integer rewardMultiplier,
+	BigDecimal rewardMultiplier,
 	Long payoutAmount
 ) {
+
+	public MyPredictionRow(
+		long predictionId,
+		long predictedPrice,
+		long stakeAmount,
+		String resultStatus,
+		int rewardMultiplier,
+		Long payoutAmount
+	) {
+		this(
+			predictionId,
+			predictedPrice,
+			stakeAmount,
+			resultStatus,
+			BigDecimal.valueOf(rewardMultiplier),
+			payoutAmount
+		);
+	}
 }

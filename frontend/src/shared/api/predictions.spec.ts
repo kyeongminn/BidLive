@@ -77,7 +77,7 @@ function bandsResponse() {
       auctionId: 7,
       settlementStatus: 'COMPLETED',
       bands: [
-        { band: 'WITHIN_1', participantCount: 2, multiplier: 5, totalPayoutAmount: 2_500 },
+        { band: 'WITHIN_5', participantCount: 2, multiplier: 5, totalPayoutAmount: 2_500 },
         { band: 'MISS', participantCount: 8, multiplier: 0, totalPayoutAmount: 0 },
       ],
     },

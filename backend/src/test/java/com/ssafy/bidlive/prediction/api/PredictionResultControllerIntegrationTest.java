@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.stream.Stream;
+import java.math.BigDecimal;
 
 import com.ssafy.bidlive.prediction.application.PredictionResultAggregationPersistence.BandAggregate;
 import com.ssafy.bidlive.prediction.application.PredictionResultQueryException;
@@ -46,21 +47,21 @@ class PredictionResultControllerIntegrationTest {
 				100L,
 				List.of(
 					new BandAggregate(
-						PredictionSettlementBand.WITHIN_1,
+						PredictionSettlementBand.WITHIN_5,
 						2L,
 						5,
 						2_500L
 					),
 					new BandAggregate(
-						PredictionSettlementBand.WITHIN_3,
+						PredictionSettlementBand.WITHIN_10,
 						5L,
 						3,
 						4_200L
 					),
 					new BandAggregate(
-						PredictionSettlementBand.WITHIN_5,
+						PredictionSettlementBand.WITHIN_20,
 						3L,
-						1,
+						new BigDecimal("1.5"),
 						900L
 					),
 					new BandAggregate(
@@ -78,7 +79,7 @@ class PredictionResultControllerIntegrationTest {
 			.andExpect(jsonPath("$.settlementStatus")
 				.value("COMPLETED"))
 			.andExpect(jsonPath("$.bands[0].band")
-				.value("WITHIN_1"))
+				.value("WITHIN_5"))
 			.andExpect(jsonPath("$.bands[0].participantCount")
 				.value(2L))
 			.andExpect(jsonPath("$.bands[0].multiplier").value(5))

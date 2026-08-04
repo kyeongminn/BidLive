@@ -1,5 +1,7 @@
 package com.ssafy.bidlive.auction.application;
 
+import java.math.BigDecimal;
+
 /**
  * 예측자 개인 정산.
  *
@@ -15,7 +17,7 @@ public record PredictionSettlement(
 	long stakeAmount,
 	String result,
 	String errorBand,
-	Integer multiplier,
+	BigDecimal multiplier,
 	Long payoutAmount,
 	Long refundAmount
 ) {
