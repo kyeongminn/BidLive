@@ -139,16 +139,16 @@ function enter(slide: HeroSlide) {
         </div>
 
         <!--
-          주 CTA는 링크 의미를 유지하되, 카드 전체 클릭과 같은 진입 가드를 탄다.
-          `.prevent`는 RouterLink의 기본 이동이 더미 방 판정을 우회하지 않게 한다.
+          주 CTA도 카드 전체 클릭과 같은 진입 가드를 탄다.
+          더미 판정이 있는 `enter()`가 실제 방 이동까지 담당하므로 기본 링크 이동은 두지 않는다.
         -->
-        <RouterLink
-          :to="{ name: 'live', params: { id: String(slide.room.auctionId) } }"
+        <button
+          type="button"
           class="bg-terra hover:bg-terra-d absolute right-5 bottom-5 z-[3] rounded-[12px] px-5 py-3 text-[14px] font-semibold text-white transition"
-          @click.stop.prevent="enter(slide)"
+          @click.stop="enter(slide)"
         >
           지금 입장 →
-        </RouterLink>
+        </button>
       </article>
     </div>
 
