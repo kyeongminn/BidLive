@@ -136,6 +136,23 @@ export async function uploadCatchUpAudioChunk(
   await http.post<void>(`/auction-rooms/${auctionId}/stt/chunks`, form)
 }
 
-// LIVE-06 낙찰 스냅샷은 FE가 올리지 않는다 — BE 명세(POST /rooms/{roomId}/live/snapshot, body `{ dealId }`)상
-// **서버가 OpenVidu에서 직접 프레임을 캡처·S3 저장**하는 내부 흐름이다(S15P11A704-369). 214에서 FE가 canvas로 캡처해
-// multipart 업로드하던 uploadLiveSnapshot·snapshot.ts는 명세와 반대라 제거했다. FE는 이 엔드포인트를 호출하지 않는다.
+/**
+ * LIVE-06 낙찰 스냅샷 업로드 (Seller) — **캡처 주체는 프론트다**(명세 A안 확정).
+ * 판매자 브라우저가 송출 중인 `<video>` 프레임을 canvas로 떠서 올리고, 서버는 이미지 검증 →
+ * 낙찰 맥락 검증 → S3 저장 → 메타 기록만 한다. 캡처·트리거는 `PublisherPreview`가 한다.
+ *
+ * ⚠️ 예전 주석은 「서버가 OpenVidu에서 직접 캡처하니 FE는 이 엔드포인트를 부르지 않는다」였다 —
+ *    그건 body `{ dealId }`였던 **구명세** 기준이고 A안 확정으로 뒤집혔다. 되살린 것이 이 함수다.
+ *
+ * ⚠️ 경로의 `roomId`와 폼 필드 `auctionId`는 명세상 별개 값이지만 **이 레포에선 같은 값**이라
+ *    인자가 하나다 — 콘솔이 라우트의 경매 id를 그대로 `live.connect()`에 넣고, 토큰 발급·방송 종료도
+ *    같은 값을 방 id 자리에 쓴다(이 파일 상단 주석). 둘이 갈라지면 여기부터 인자를 나눈다.
+ *
+ * 파일명은 서버가 쓰지 않는다(S3 key를 직접 만든다) — 로그에서 알아보기 좋은 값만 붙인다.
+ */
+export async function uploadLiveSnapshot(auctionId: number, image: Blob): Promise<void> {
+  const form = new FormData()
+  form.append('image', image, `auction-${auctionId}.jpg`)
+  form.append('auctionId', String(auctionId))
+  await http.post<void>(`${liveBasePath(auctionId)}/snapshot`, form)
+}
