@@ -129,3 +129,7 @@ app:
     max-size: "${PRODUCT_IMAGE_MAX_SIZE:5MB}"
     allowed-content-types: "${PRODUCT_IMAGE_ALLOWED_CONTENT_TYPES:image/jpeg,image/png,image/webp}"
     key-prefix: "${PRODUCT_IMAGE_KEY_PREFIX:products}"
+  chat:
+    slow-mode:
+      # 코드 기본값 3초는 연속 채팅이 바로 「전송 실패」로 떨어져 체감이 나빠 1초로 줄인다.
+      interval: "${CHAT_SLOW_MODE_INTERVAL:1s}"
