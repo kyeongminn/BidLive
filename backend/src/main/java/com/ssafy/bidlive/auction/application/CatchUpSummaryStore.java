@@ -10,7 +10,20 @@ public interface CatchUpSummaryStore {
 
 	Optional<CatchUpSummaryResult> findSummary(long auctionId);
 
-	void saveSummary(long auctionId, CatchUpSummaryResult summary, Duration ttl);
+	void saveSummary(
+		long auctionId,
+		CatchUpSummaryResult summary,
+		long transcriptRevision,
+		Duration ttl
+	);
+
+	long findTranscriptRevision(long auctionId);
+
+	long findSummaryRevision(long auctionId);
+
+	boolean claimSummaryRefresh(long auctionId, Duration ttl);
+
+	void releaseSummaryRefresh(long auctionId);
 
 	Optional<CatchUpRoomEventState> findRoomEvents(long auctionId);
 

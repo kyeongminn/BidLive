@@ -10,6 +10,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class CatchUpSummaryProperties {
 
 	private Duration cacheTtl = Duration.ofMinutes(2);
+	private Duration minRefreshInterval = Duration.ofSeconds(30);
+	private Duration refreshLockTtl = Duration.ofMinutes(1);
 	private Duration sourceTtl = Duration.ofHours(6);
 	private int maxAudioChunkBytes = 2 * 1024 * 1024;
 	private Set<String> allowedAudioTypes = Set.of(
@@ -30,6 +32,22 @@ public class CatchUpSummaryProperties {
 
 	public void setCacheTtl(Duration cacheTtl) {
 		this.cacheTtl = positive(cacheTtl, "cache-ttl");
+	}
+
+	public Duration getMinRefreshInterval() {
+		return minRefreshInterval;
+	}
+
+	public void setMinRefreshInterval(Duration minRefreshInterval) {
+		this.minRefreshInterval = positive(minRefreshInterval, "min-refresh-interval");
+	}
+
+	public Duration getRefreshLockTtl() {
+		return refreshLockTtl;
+	}
+
+	public void setRefreshLockTtl(Duration refreshLockTtl) {
+		this.refreshLockTtl = positive(refreshLockTtl, "refresh-lock-ttl");
 	}
 
 	public Duration getSourceTtl() {

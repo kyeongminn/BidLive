@@ -5,6 +5,7 @@ import { useLiveStore } from '@/stores/live'
 import { usePredictionStore } from '@/stores/prediction'
 import { applySnapshot, dispatchAuctionTopic } from './socket/handlers'
 import type { RealtimeState } from './socket/realtimeState'
+import { getCatchUpSummary, type CatchUpSummary } from '@/shared/api/rooms'
 import LiveView from './LiveView.vue'
 
 // 라이브를 떠날 때 예측 스토어가 실제로 비워지는지 (S15P11A704-546 리뷰).
@@ -32,12 +33,20 @@ vi.mock('vue-router', async () => {
 // 방 상세·지갑 조회는 이 스펙과 무관하다 — 네트워크로 새지 않게 막는다(둘 다 스토어가 실패를 삼킨다).
 vi.mock('@/shared/api/rooms', async () => {
   const actual = await vi.importActual<typeof import('@/shared/api/rooms')>('@/shared/api/rooms')
-  return { ...actual, getAuctionRoom: vi.fn().mockRejectedValue(new Error('상세는 이 스펙 밖')) }
+  return {
+    ...actual,
+    getAuctionRoom: vi.fn().mockRejectedValue(new Error('상세는 이 스펙 밖')),
+    getCatchUpSummary: vi.fn().mockResolvedValue(null),
+  }
 })
 vi.mock('@/shared/api/wallets', async () => {
   const actual =
     await vi.importActual<typeof import('@/shared/api/wallets')>('@/shared/api/wallets')
   return { ...actual, getMyWallets: vi.fn().mockRejectedValue(new Error('지갑은 이 스펙 밖')) }
+})
+vi.mock('@/shared/api/mock', async () => {
+  const actual = await vi.importActual<typeof import('@/shared/api/mock')>('@/shared/api/mock')
+  return { ...actual, isMockApi: () => false }
 })
 
 // LiveLayout은 `#action` 슬롯에 입찰·예측 dock을 받는다. 기본 스텁은 슬롯을 렌더하지 않아
@@ -56,8 +65,68 @@ const mountView = () =>
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  vi.mocked(getCatchUpSummary).mockReset().mockResolvedValue(null)
 })
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const catchUpSummary: CatchUpSummary = {
+  auctionId: 7,
+  generatedAt: '2026-07-31T09:00:00Z',
+  expiresAt: '2026-07-31T09:02:00Z',
+  bidSummary: { bidCount: 1, participantCount: 1 },
+  extensionSummary: { extensionCount: 0, extendedMinutes: 0 },
+  sellerMentions: ['구성품은 케이블과 박스를 포함합니다'],
+  serverTime: '2026-07-31T09:00:12Z',
+  endAt: '2026-07-31T09:15:00Z',
+  sourceType: 'STT_AND_ROOM_EVENT',
+}
+
+describe('LiveView 중간 입장 요약 갱신', () => {
+  it('15초마다 새 발화 요약을 다시 조회한다', async () => {
+    vi.useFakeTimers()
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+    vi.mocked(getCatchUpSummary)
+      .mockResolvedValueOnce(catchUpSummary)
+      .mockResolvedValueOnce({
+        ...catchUpSummary,
+        sellerMentions: [...catchUpSummary.sellerMentions, '새 발언이 반영됐습니다'],
+      })
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(getCatchUpSummary).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    await flushPromises()
+
+    expect(getCatchUpSummary).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('새 발언이 반영됐습니다')
+    wrapper.unmount()
+  })
+
+  it('웹소켓의 최신 입찰 집계를 AI 문장보다 먼저 카드에 반영한다', async () => {
+    const live = useLiveStore()
+    vi.spyOn(live, 'connect').mockResolvedValue()
+    vi.spyOn(live, 'disconnect').mockResolvedValue()
+    vi.mocked(getCatchUpSummary).mockResolvedValue(catchUpSummary)
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).toContain('입찰 1건 · 참여 1명')
+
+    live.bidCount = 4
+    live.participantCount = 3
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('입찰 4건 · 참여 3명')
+    wrapper.unmount()
+  })
+})
 
 describe('LiveView 퇴장 정리 (S15P11A704-546)', () => {
   it('언마운트하면 예측 스토어를 비운다 — 다음 화면이 먼저 입장 번호를 올려도', async () => {

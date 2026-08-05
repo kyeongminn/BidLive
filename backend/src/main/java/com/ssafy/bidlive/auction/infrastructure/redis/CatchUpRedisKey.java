@@ -20,6 +20,18 @@ final class CatchUpRedisKey {
 		return prefix(auctionId) + "summary";
 	}
 
+	static String transcriptRevision(long auctionId) {
+		return prefix(auctionId) + "transcript-revision";
+	}
+
+	static String summaryRevision(long auctionId) {
+		return prefix(auctionId) + "summary-revision";
+	}
+
+	static String summaryRefreshLock(long auctionId) {
+		return prefix(auctionId) + "summary-refresh-lock";
+	}
+
 	static String audioClaim(long auctionId, long sequence) {
 		if (sequence < 0) {
 			throw new IllegalArgumentException("sequence must not be negative");

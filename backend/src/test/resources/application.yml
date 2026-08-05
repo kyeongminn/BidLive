@@ -67,6 +67,8 @@ app:
     refresh-token-ttl: 14d
   catch-up-summary:
     cache-ttl: 2m
+    min-refresh-interval: 30s
+    refresh-lock-ttl: 1m
     source-ttl: 6h
     max-audio-chunk-bytes: 2097152
     allowed-audio-types: audio/webm,audio/ogg,audio/wav,audio/x-wav
