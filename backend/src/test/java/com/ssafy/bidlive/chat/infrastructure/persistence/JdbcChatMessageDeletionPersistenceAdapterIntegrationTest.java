@@ -136,6 +136,32 @@ class JdbcChatMessageDeletionPersistenceAdapterIntegrationTest {
 	}
 
 	@Test
+	void questionFilteringDeletesChatWithoutMarkingItBlocked() {
+		ChatMessageDeletionResult result = persistence.delete(command(
+			QUESTION_ID,
+			null,
+			ChatMessageDeletionReason.QUESTION_FILTERED
+		));
+
+		assertThat(result).isEqualTo(
+			ChatMessageDeletionResult.deleted(true, true)
+		);
+		assertThat(jdbcTemplate.queryForMap("""
+			SELECT
+				is_deleted,
+				moderation_status,
+				question_queue_status,
+				deletion_reason
+			FROM chat_message
+			WHERE message_id = ?
+			""", QUESTION_ID.value()))
+			.containsEntry("is_deleted", true)
+			.containsEntry("moderation_status", "PASSED")
+			.containsEntry("question_queue_status", "FILTERED")
+			.containsEntry("deletion_reason", "QUESTION_FILTERED");
+	}
+
+	@Test
 	void distinguishesUnknownAndOtherAuctionMessage() {
 		assertThat(persistence.delete(command(
 			new ChatMessageId("01J8W3P2N9KQ4T123456789ABN"),

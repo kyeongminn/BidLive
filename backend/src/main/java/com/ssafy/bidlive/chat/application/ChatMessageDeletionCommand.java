@@ -27,17 +27,21 @@ public record ChatMessageDeletionCommand(
 				"deletedByMemberId must be positive"
 			);
 		}
-		if (reason == ChatMessageDeletionReason.MODERATION_BLOCKED
-			&& deletedByMemberId != null) {
+		if (isSystemDeletion(reason) && deletedByMemberId != null) {
 			throw new IllegalArgumentException(
-				"moderation deletion must not have member actor"
+				"system deletion must not have member actor"
 			);
 		}
-		if (reason != ChatMessageDeletionReason.MODERATION_BLOCKED
+		if (!isSystemDeletion(reason)
 			&& deletedByMemberId == null) {
 			throw new IllegalArgumentException(
 				"member deletion must have actor"
 			);
 		}
+	}
+
+	private static boolean isSystemDeletion(ChatMessageDeletionReason reason) {
+		return reason == ChatMessageDeletionReason.MODERATION_BLOCKED
+			|| reason == ChatMessageDeletionReason.QUESTION_FILTERED;
 	}
 }

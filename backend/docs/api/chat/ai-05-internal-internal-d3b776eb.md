@@ -60,7 +60,7 @@ messageId 멱등 판정; timeout·지수 백오프·최대 3회·DLQ 정책
 - 레거시 `WARNING` 응답은 일반 채팅 정책의 기본 판정으로 사용하지 않음
 - 누적 기준 초과: Redis `bidlive:chat:{auctionId}:mute:{memberId}` TTL 설정 후 `CHAT_MUTED`
 - 질문 중복·비질문·상품과 무관한 질문: `PENDING→FILTERED`, 호스트에게
-  `QUESTION_REMOVED(reason=FILTERED)`
+  `QUESTION_REMOVED(reason=FILTERED)`와 채팅창 갱신용 `CHAT_DELETED` 발행
 ## 실패 코드
 <table>
 <tr>
