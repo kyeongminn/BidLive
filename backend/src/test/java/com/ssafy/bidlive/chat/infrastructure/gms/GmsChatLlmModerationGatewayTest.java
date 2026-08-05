@@ -92,6 +92,9 @@ class GmsChatLlmModerationGatewayTest {
 			.contains("use ALLOW only when the question is substantively related")
 			.contains("QUESTION_FILTERED with reason")
 			.contains("OFF_TOPIC_QUESTION")
-			.contains("weather, politics, general trivia, personal advice");
+			.contains("weather, politics, general trivia, personal advice")
+			.contains("오늘 저녁에 배그 어떤가요?")
+			.contains("relationship must be explicit in the message itself")
+			.contains("Do not infer relevance");
 	}
 }
