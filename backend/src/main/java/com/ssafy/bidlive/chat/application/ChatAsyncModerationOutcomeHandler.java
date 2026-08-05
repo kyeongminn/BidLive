@@ -72,7 +72,8 @@ public class ChatAsyncModerationOutcomeHandler
 		ChatModerationJob job,
 		ChatModerationJudgement judgement
 	) {
-		if (judgement.decision() == ChatModerationDecision.BLOCKED) {
+		if (judgement.decision() == ChatModerationDecision.BLOCKED
+			|| shouldBlockWarning(job, judgement)) {
 			applyBlocked(job, judgement.reason());
 			return;
 		}
@@ -93,6 +94,23 @@ public class ChatAsyncModerationOutcomeHandler
 		if (judgement.decision() == ChatModerationDecision.WARNING) {
 			publishPenalty(job, judgement.reason());
 		}
+	}
+
+	private static boolean shouldBlockWarning(
+		ChatModerationJob job,
+		ChatModerationJudgement judgement
+	) {
+		if (job.question() || judgement.decision() != ChatModerationDecision.WARNING) {
+			return false;
+		}
+		return switch (judgement.reason()) {
+			case OFF_PLATFORM_TRADE,
+				TOXIC_CONTENT,
+				PROHIBITED_GOODS,
+				AUCTION_MANIPULATION,
+				ADVERTISING_SPAM -> true;
+			default -> false;
+		};
 	}
 
 	private void applyBlocked(

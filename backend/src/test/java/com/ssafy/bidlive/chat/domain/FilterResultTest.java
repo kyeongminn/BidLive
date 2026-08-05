@@ -38,6 +38,26 @@ class FilterResultTest {
 	}
 
 	@Test
+	void treatsMaskedSensitiveContentAsBlocked() {
+		FilterResult result = new FilterResult(
+			"연락처 *************",
+			Set.of(MaskingCategory.CONTACT)
+		);
+
+		assertThat(result.blocked()).isTrue();
+	}
+
+	@Test
+	void treatsNormalContentAsNotBlocked() {
+		FilterResult result = new FilterResult(
+			"일반 채팅입니다.",
+			Set.of()
+		);
+
+		assertThat(result.blocked()).isFalse();
+	}
+
+	@Test
 	void copiesMaskedFieldsDefensively() {
 		Set<MaskingCategory> categories =
 			EnumSet.of(MaskingCategory.CONTACT);

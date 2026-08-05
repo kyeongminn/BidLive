@@ -83,6 +83,25 @@ class ChatAsyncModerationOutcomeHandlerTest {
 	}
 
 	@Test
+	void treatsNormalChatPolicyWarningAsBlocked() {
+		ChatModerationJob job = job(false);
+		when(deletionPersistence.delete(any())).thenReturn(
+			ChatMessageDeletionResult.deleted(false, false)
+		);
+		when(penaltyPort.recordViolation(42L, 7L, NOW)).thenReturn(
+			new ModerationPenaltyResult(1L, Optional.empty())
+		);
+
+		handler.apply(job, new ChatModerationJudgement(
+			ChatModerationDecision.WARNING,
+			ChatModerationReason.AUCTION_MANIPULATION
+		));
+
+		verify(deletionPersistence).delete(any());
+		verify(outcomePersistence, never()).apply(any(), any());
+	}
+
+	@Test
 	void filtersQuestionAndSkipsEventsOnDuplicateOutcome() {
 		ChatModerationJob job = job(true);
 		when(outcomePersistence.apply(

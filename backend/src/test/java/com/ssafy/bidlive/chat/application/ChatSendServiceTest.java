@@ -34,7 +34,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -99,7 +98,7 @@ class ChatSendServiceTest {
 		value = AuctionStatus.class,
 		names = {"WAITING", "LIVE"}
 	)
-	void storesMaskedMessageForChatOpenAuctionAndPublishesCreatedEvent(
+	void rejectsContactDetailsForChatOpenAuction(
 		AuctionStatus status
 	) {
 		givenOpenAuction(status);
@@ -113,9 +112,6 @@ class ChatSendServiceTest {
 					Set.of(MaskingCategory.CONTACT)
 				)
 			);
-		when(messageIdGenerator.nextId()).thenReturn(MESSAGE_ID);
-		when(messagePersistence.saveIfAbsent(any(ChatMessage.class)))
-			.thenReturn(ChatMessagePersistenceResult.created(MESSAGE_ID));
 		when(muteReader.findMutedUntil(AUCTION_ID, MEMBER_ID))
 			.thenReturn(Optional.empty());
 		when(
@@ -126,37 +122,15 @@ class ChatSendServiceTest {
 			)
 		).thenReturn(ChatSlowModeResult.permit());
 
-		ChatSendResult result = service.send(command("연락은 010-1234-5678"));
-
-		assertThat(result).isEqualTo(ChatSendResult.created(MESSAGE_ID));
-		ArgumentCaptor<ChatMessage> savedMessage =
-			ArgumentCaptor.forClass(ChatMessage.class);
-		verify(messagePersistence).saveIfAbsent(savedMessage.capture());
-		assertThat(savedMessage.getValue().content().value())
-			.isEqualTo("연락은 *************");
-		assertThat(savedMessage.getValue().maskedFields())
-			.containsExactly(MaskingCategory.CONTACT);
-		assertThat(savedMessage.getValue().createdAt())
-			.isEqualTo(REQUESTED_AT);
-
-		ArgumentCaptor<ChatMessageCreatedEvent> event =
-			ArgumentCaptor.forClass(ChatMessageCreatedEvent.class);
-		verify(eventPublisher).publishEvent(event.capture());
-		assertThat(event.getValue().message())
-			.isEqualTo(savedMessage.getValue());
-
-		ArgumentCaptor<ChatModerationAuditRequestedEvent> auditEvent =
-			ArgumentCaptor.forClass(ChatModerationAuditRequestedEvent.class);
-		verify(eventPublisher).publishEvent(auditEvent.capture());
-		assertThat(auditEvent.getValue().context()).isEqualTo(
-			new ChatModerationAuditContext(MESSAGE_ID, AUCTION_ID, MEMBER_ID)
+		ChatSendException exception = catchThrowableOfType(
+			() -> service.send(command("연락은 010-1234-5678")),
+			ChatSendException.class
 		);
-		assertThat(auditEvent.getValue().originalContent())
-			.isEqualTo("연락은 010-1234-5678");
-		assertThat(auditEvent.getValue().maskedFields())
-			.containsExactly(MaskingCategory.CONTACT);
-		assertThat(auditEvent.getValue().toString())
-			.doesNotContain("010-1234-5678");
+
+		assertThat(exception.errorCode())
+			.isEqualTo(ChatSendErrorCode.CHAT_CONTENT_INVALID);
+		verify(messagePersistence, never()).saveIfAbsent(any(ChatMessage.class));
+		verify(eventPublisher, never()).publishEvent(any(Object.class));
 	}
 
 	@Test
