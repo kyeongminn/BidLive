@@ -71,4 +71,12 @@ class GmsChatLlmModerationGatewayTest {
 			.containsEntry("productDescription", "스위치 윤활 상품입니다.")
 			.containsEntry("productCategoryCode", "ELECTRONICS");
 	}
+
+	@Test
+	void keepsOrdinaryChatModerationLenient() {
+		assertThat(GmsChatLlmModerationGateway.SYSTEM_PROMPT)
+			.contains("For question=false (ordinary chat), default to ALLOW")
+			.contains("When the evidence is ambiguous or incomplete, use ALLOW")
+			.contains("use WARNING only for a clear, direct off-platform trade");
+	}
 }
