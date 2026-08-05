@@ -28,6 +28,11 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 	/**
 	 * 비공개·삭제된 방은 아예 안 잡힌다 — 결과 조회에서도 방의 존재를 감춘다.
 	 * ({@code JpaAuctionRoomListQueryAdapter}의 {@code PUBLIC_ROOM}과 같은 조건이다.)
+	 *
+	 * <p><b>{@code live_snapshot}은 media 도메인 소유지만 여기서 직접 조인한다</b> —
+	 * MEM-02 낙찰 이력({@code JpaWonAuctionHistoryQueryAdapter})이 이미 같은 방식이라 관례를 따랐다.
+	 * 별도 조회로 빼면 결과 한 건에 쿼리가 하나 더 붙고, 그 조회가 죽으면 결과 화면까지 같이 죽는다.
+	 * {@code auction_id}가 UNIQUE라 조인해도 행이 늘지 않는다(경매당 스냅샷 1건, V9).
 	 */
 	private static final String SELECT_HEADER = """
 		SELECT
@@ -37,13 +42,15 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			res.termination_reason,
 			res.final_price,
 			res.winner_participant_id,
-			winner.nickname
+			winner.nickname,
+			snap.image_url
 		FROM auction_room ar
 		JOIN product p ON p.product_id = ar.product_id
 		LEFT JOIN auction_result res ON res.auction_room_id = ar.auction_room_id
 		LEFT JOIN auction_participant wp
 			ON wp.auction_participant_id = res.winner_participant_id
 		LEFT JOIN member winner ON winner.member_id = wp.member_id
+		LEFT JOIN live_snapshot snap ON snap.auction_id = ar.auction_room_id
 		WHERE ar.auction_room_id = :auctionId
 		  AND ar.visibility = 'PUBLIC'
 		  AND ar.deleted_at IS NULL
@@ -150,7 +157,8 @@ public class JpaAuctionResultQueryAdapter implements AuctionResultQueryPersisten
 			(String) row[3],
 			row[4] == null ? null : toLong(row[4]),
 			row[5] == null ? null : toLong(row[5]),
-			(String) row[6]
+			(String) row[6],
+			(String) row[7]
 		));
 	}
 

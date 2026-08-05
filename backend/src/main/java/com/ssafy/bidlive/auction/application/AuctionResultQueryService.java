@@ -83,7 +83,9 @@ public class AuctionResultQueryService {
 			myBid.map(bid -> settleBid(bid, header.finalPrice())).orElse(null),
 			myPrediction.flatMap(AuctionResultQueryService::settlePrediction).orElse(null),
 			maskedBids(auctionId, viewerMemberId),
-			PredictionBands.fill(persistence.findPredictionBands(auctionId))
+			PredictionBands.fill(persistence.findPredictionBands(auctionId)),
+			// LIVE-06 낙찰 순간 스냅샷. 판매자가 안 올렸으면 null이고 화면은 플레이스홀더로 남는다
+			header.snapshotUrl()
 		);
 	}
 
