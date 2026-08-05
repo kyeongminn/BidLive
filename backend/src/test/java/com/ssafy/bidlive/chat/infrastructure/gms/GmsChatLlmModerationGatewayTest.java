@@ -4,13 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.bidlive.chat.application.ChatLlmFailureCode;
 import com.ssafy.bidlive.chat.application.ChatLlmModerationException;
 import com.ssafy.bidlive.chat.application.ChatModerationDecision;
 import com.ssafy.bidlive.chat.application.ChatModerationJudgement;
+import com.ssafy.bidlive.chat.application.ChatModerationJob;
 import com.ssafy.bidlive.chat.application.ChatModerationReason;
+import com.ssafy.bidlive.chat.domain.ChatMessageId;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -47,5 +50,25 @@ class GmsChatLlmModerationGatewayTest {
 				((ChatLlmModerationException) exception).failureCode()
 			).isEqualTo(ChatLlmFailureCode.LLM_RESPONSE_INVALID))
 			.hasMessage("LLM_RESPONSE_INVALID");
+	}
+
+	@Test
+	void includesAuctionRoomContextForQuestionModeration() {
+		ChatModerationJob job = new ChatModerationJob(
+			42L,
+			new ChatMessageId("01J8W3P2N9KQ4T123456789ABC"),
+			7L,
+			"이거 스위치 교체됐나요?",
+			true,
+			"키보드 경매",
+			"스위치 윤활 상품입니다.",
+			"ELECTRONICS",
+			Instant.parse("2026-08-02T01:00:00Z")
+		);
+
+		assertThat(gateway.buildInput(job))
+			.containsEntry("roomTitle", "키보드 경매")
+			.containsEntry("productDescription", "스위치 윤활 상품입니다.")
+			.containsEntry("productCategoryCode", "ELECTRONICS");
 	}
 }

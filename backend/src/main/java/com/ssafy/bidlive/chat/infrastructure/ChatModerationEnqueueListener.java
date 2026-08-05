@@ -1,5 +1,7 @@
 package com.ssafy.bidlive.chat.infrastructure;
 
+import com.ssafy.bidlive.auction.application.AuctionRoomDetailPersistence;
+import com.ssafy.bidlive.auction.application.AuctionRoomDetailRow;
 import com.ssafy.bidlive.chat.application.ChatModerationJob;
 import com.ssafy.bidlive.chat.application.ChatModerationJobQueue;
 import com.ssafy.bidlive.chat.domain.ChatMessage;
@@ -18,21 +20,35 @@ public class ChatModerationEnqueueListener {
 		ChatModerationEnqueueListener.class
 	);
 	private final ChatModerationJobQueue jobQueue;
+	private final AuctionRoomDetailPersistence auctionPersistence;
 
-	public ChatModerationEnqueueListener(ChatModerationJobQueue jobQueue) {
+	public ChatModerationEnqueueListener(
+		ChatModerationJobQueue jobQueue,
+		AuctionRoomDetailPersistence auctionPersistence
+	) {
 		this.jobQueue = jobQueue;
+		this.auctionPersistence = auctionPersistence;
 	}
 
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void onCreated(ChatMessageCreatedEvent event) {
 		ChatMessage message = event.message();
 		try {
+			AuctionRoomDetailRow auction = message.isQuestion()
+				? auctionPersistence.findByAuctionId(message.auctionId())
+					.orElseThrow(() -> new IllegalStateException(
+						"auction room context not found"
+					))
+				: null;
 			jobQueue.enqueue(new ChatModerationJob(
 				message.auctionId(),
 				message.messageId(),
 				message.memberId(),
 				message.content().value(),
 				message.isQuestion(),
+				auction == null ? null : auction.title(),
+				auction == null ? null : auction.productDescription(),
+				auction == null ? null : auction.productCategoryCode(),
 				message.createdAt()
 			));
 		} catch (RuntimeException exception) {

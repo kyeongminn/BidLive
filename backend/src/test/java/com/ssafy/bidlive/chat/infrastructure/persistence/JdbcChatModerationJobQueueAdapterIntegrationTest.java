@@ -103,6 +103,11 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 			3
 		).orElseThrow();
 		assertThat(first.attemptCount()).isEqualTo(1);
+		assertThat(first.job().roomTitle()).isEqualTo("검열 상품 경매");
+		assertThat(first.job().productDescription())
+			.isEqualTo("상품 설명과 사용 상태");
+		assertThat(first.job().productCategoryCode())
+			.isEqualTo("TEST_ASYNC_MODERATION");
 		assertThat(queue.claimDue(
 			now.plusSeconds(30),
 			Duration.ofMinutes(1),
@@ -220,7 +225,10 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 			new ChatMessageId(MESSAGE_ID),
 			MEMBER_ID,
 			"마스킹된 본문",
-			false,
+			true,
+			"검열 상품 경매",
+			"상품 설명과 사용 상태",
+			"TEST_ASYNC_MODERATION",
 			Instant.parse("2026-08-02T01:00:00Z")
 		);
 	}
@@ -230,7 +238,8 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 		int attemptCount
 	) {
 		assertThat(jdbcTemplate.queryForMap("""
-			SELECT message_id, member_id, filtered_content, status,
+			SELECT message_id, member_id, filtered_content,
+				room_title, product_description, product_category_code, status,
 				attempt_count, last_error_code
 			FROM chat_moderation_job
 			WHERE message_id = ?
@@ -238,6 +247,9 @@ class JdbcChatModerationJobQueueAdapterIntegrationTest {
 			.containsEntry("message_id", MESSAGE_ID)
 			.containsEntry("member_id", null)
 			.containsEntry("filtered_content", null)
+			.containsEntry("room_title", null)
+			.containsEntry("product_description", null)
+			.containsEntry("product_category_code", null)
 			.containsEntry("status", "DEAD_LETTER")
 			.containsEntry("attempt_count", attemptCount)
 			.containsEntry("last_error_code", errorCode);

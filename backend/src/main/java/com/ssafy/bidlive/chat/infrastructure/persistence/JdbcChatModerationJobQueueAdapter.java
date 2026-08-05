@@ -26,11 +26,14 @@ public class JdbcChatModerationJobQueueAdapter
 			member_id,
 			filtered_content,
 			is_question,
+			room_title,
+			product_description,
+			product_category_code,
 			next_attempt_at,
 			created_at,
 			updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (message_id) DO NOTHING
 		""";
 	private static final String CLAIM_DUE = """
@@ -55,6 +58,7 @@ public class JdbcChatModerationJobQueueAdapter
 		WHERE job.job_id = candidate.job_id
 		RETURNING job.job_id, job.auction_room_id, job.message_id,
 			job.member_id, job.filtered_content, job.is_question,
+			job.room_title, job.product_description, job.product_category_code,
 			job.created_at, job.attempt_count
 		""";
 	private static final String SUCCEED = """
@@ -73,6 +77,8 @@ public class JdbcChatModerationJobQueueAdapter
 		UPDATE chat_moderation_job
 		SET status = 'DEAD_LETTER', locked_at = NULL,
 			member_id = NULL, filtered_content = NULL,
+			room_title = NULL, product_description = NULL,
+			product_category_code = NULL,
 			last_error_code = ?, updated_at = ?
 		WHERE job_id = ? AND status = 'PROCESSING'
 		""";
@@ -80,6 +86,8 @@ public class JdbcChatModerationJobQueueAdapter
 		UPDATE chat_moderation_job
 		SET status = 'DEAD_LETTER', locked_at = NULL,
 			member_id = NULL, filtered_content = NULL,
+			room_title = NULL, product_description = NULL,
+			product_category_code = NULL,
 			last_error_code = 'LLM_RETRY_EXHAUSTED', updated_at = ?
 		WHERE status = 'PROCESSING'
 			AND attempt_count >= ?
@@ -102,6 +110,9 @@ public class JdbcChatModerationJobQueueAdapter
 			job.memberId(),
 			job.filteredContent(),
 			job.question(),
+			job.roomTitle(),
+			job.productDescription(),
+			job.productCategoryCode(),
 			createdAt,
 			createdAt,
 			createdAt
@@ -125,6 +136,9 @@ public class JdbcChatModerationJobQueueAdapter
 					resultSet.getLong("member_id"),
 					resultSet.getString("filtered_content"),
 					resultSet.getBoolean("is_question"),
+					resultSet.getString("room_title"),
+					resultSet.getString("product_description"),
+					resultSet.getString("product_category_code"),
 					resultSet.getTimestamp("created_at").toInstant()
 				),
 				resultSet.getInt("attempt_count")
