@@ -228,6 +228,40 @@ describe('ResultView — 밴드 미공개 시 수동 재조회', () => {
 //
 // 세대 가드(라이브 언마운트의 늦은 꼬리가 이 화면의 연결을 끊는 경합)는 스토어 쪽 관심사라
 // `stores/live.spec.ts`가 잠근다 — 실 모드 경합은 그 파일에 적힌 이유로 이 하네스에서 재현되지 않는다.
+// LIVE-06 낙찰 순간 스냅샷 (S15P11A704-705).
+//
+// 판매자가 종료 시점 프레임을 올리고(704) 결과 응답의 `snapshotUrl`로 내려오는데, 그전까지 이 화면은
+// 「스냅샷 준비 중」에 하드코딩돼 있었다. 안 올라온 경매도 정상이라 두 분기 다 잠근다 —
+// 없을 때 `<img :src="undefined">`를 그리면 깨진 이미지 아이콘이 무대 한가운데에 뜬다.
+describe('ResultView — 낙찰 순간 스냅샷', () => {
+  const snapshotImage = (wrapper: ReturnType<typeof mountView>) =>
+    wrapper.findAll('img').filter((img) => img.attributes('alt') === '낙찰 순간 스냅샷')
+
+  it('URL이 오면 스냅샷을 그리고 플레이스홀더를 치운다', async () => {
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    auctionResultMock.mockResolvedValue({
+      ...soldResult,
+      snapshotUrl: 'https://cdn.example.com/snapshots/7.jpg',
+    })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const image = snapshotImage(wrapper)
+    expect(image).toHaveLength(1)
+    expect(image[0].attributes('src')).toBe('https://cdn.example.com/snapshots/7.jpg')
+    expect(wrapper.text()).not.toContain('스냅샷 준비 중')
+  })
+
+  it('스냅샷이 없으면 플레이스홀더가 남는다 — 빈 `<img>`를 그리지 않는다', async () => {
+    predictionResultsMock.mockResolvedValue(bandsResponse)
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(snapshotImage(wrapper)).toHaveLength(0)
+    expect(wrapper.text()).toContain('스냅샷 준비 중')
+  })
+})
+
 describe('ResultView — 메인 토픽 구독 (S15P11A704-546)', () => {
   it('실 모드는 마운트에서 붙고 언마운트에서 끊는다', async () => {
     mockApi.value = false

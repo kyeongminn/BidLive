@@ -172,11 +172,23 @@ function buttonLabel(item: { dealId: Id | null; actionLabel: string | null }): s
           class="border-line bg-surface rounded-2xl border px-4.5 py-4"
         >
           <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
-              <p class="text-ink truncate text-[14px] font-semibold">{{ item.productTitle }}</p>
-              <p class="text-faint mt-1 text-[11.5px]">
-                판매자 {{ item.sellerNickname }} · {{ fmtDate(item.endedAt) }} 종료
-              </p>
+            <div class="flex min-w-0 items-start gap-3">
+              <!--
+                LIVE-06 낙찰 순간 스냅샷. 판매자가 캡처를 못 올린 낙찰 건도 정상이라 **있을 때만**
+                얹는다 — 빈 자리를 만들면 대부분의 카드가 회색 상자를 달고 있게 된다.
+              -->
+              <img
+                v-if="item.snapshotUrl"
+                :src="item.snapshotUrl"
+                alt="낙찰 순간 스냅샷"
+                class="bg-line h-12 w-12 flex-none rounded-xl object-cover"
+              />
+              <div class="min-w-0">
+                <p class="text-ink truncate text-[14px] font-semibold">{{ item.productTitle }}</p>
+                <p class="text-faint mt-1 text-[11.5px]">
+                  판매자 {{ item.sellerNickname }} · {{ fmtDate(item.endedAt) }} 종료
+                </p>
+              </div>
             </div>
             <button
               v-if="actionable(item)"
