@@ -3,7 +3,7 @@
 //
 // props 계약: docs/03-역할-경계-합의.md §5. 데이터는 live 스토어(handlers가 갱신), 전송은 sendChat(204).
 // 슬롯 부모(LiveLayout #chat)를 100% 채우고 자체 크기·위치는 잡지 않는다(docs/02). 색·폰트는 토큰만(규칙 1).
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLiveStore, CHAT_MAX_LENGTH, type ChatMessage } from '@/stores/live'
 import { useAuthStore } from '@/stores/auth'
@@ -253,13 +253,25 @@ const charCountShown = computed(() => CHAT_MAX_LENGTH - draft.value.length <= 20
 // AI-05 개인 검열 경고(MODERATION_WARNING) — 발신자에게만 보이는 안내. 입력 잠금은 CHAT_MUTED(locked) 담당.
 // 스토어의 moderationWarning.id가 바뀔 때마다(같은 사유 반복 포함) 다시 띄운다.
 //
-// **자동으로 사라지지 않는다(S15P11A704-428).** 6초 자동 소멸 + 한 줄 말줄임이던 동안엔 사유가 길면 읽기 전에
-// 사라지고 다시 불러올 방법이 없었다 — 이유를 모른 채 같은 이유로 재차 경고·뮤트를 받게 된다. 이 안내의 목적이
-// "왜 걸렸는지"를 전달하는 것이므로 사용자가 닫을 때까지 남긴다(그래서 타이머가 없다).
+// **10초 뒤 자동으로 사라진다 + X로 조기 종료(S15P11A704-703).** 표시 정책이 두 번 바뀐 자리라 경위를 남긴다:
+//  1. 처음엔 6초 자동 소멸 + 한 줄 말줄임이었다 — 사유가 길면 읽기 전에 사라지고 다시 불러올 방법이 없어,
+//     이유를 모른 채 같은 이유로 재차 경고·뮤트를 받았다.
+//  2. 428이 그 둘을 함께 걷어내 **닫기 전까지 상주**로 바꿨다. 말줄임이 사라진 것으로 "못 읽는다"는 이미
+//     해소됐는데, 상주까지 겹치니 안내가 메시지 목록을 계속 덮고 있어 닫기 전엔 채팅을 못 읽는다.
+//  3. 지금은 **10초 자동 소멸 + X 병행**이다. 6초라 못 읽던 문제는 10초 + 여러 줄 렌더로 덮이고,
+//     조기에 치우고 싶은 사람은 X로 걷는다(자동 소멸이 유일한 수단이 아니다).
+// 같은 사유가 연속으로 오면 타이머를 리셋한다 — 새로 뜬 안내에 옛 카운트다운이 남으면 순식간에 사라진다.
+const WARNING_TOAST_MS = 10_000
 const warningText = ref<string | null>(null)
+let warningTimer: ReturnType<typeof setTimeout> | null = null
+function clearWarningTimer() {
+  if (warningTimer !== null) clearTimeout(warningTimer)
+  warningTimer = null
+}
 watch(
   () => live.moderationWarning,
   (w) => {
+    clearWarningTimer()
     if (!w) {
       // 스토어에서 경고가 지워지면($reset·방 재입장) 떠 있던 안내도 즉시 내린다(리뷰 3).
       warningText.value = null
@@ -269,11 +281,19 @@ watch(
     // 사용자에게 노출하지 않고 콘솔로만 남긴다(356 해소). message가 비어 오면 안전한 폴백 문구로 대체한다.
     if (w.reason) console.warn('[chat] MODERATION_WARNING reason:', w.reason)
     warningText.value = w.message || '부적절한 내용으로 검열 경고를 받았어요'
+    // 스토어(live.moderationWarning)는 건드리지 않는다 — 표시 수명만 이 컴포넌트 것이고, 스토어 값을
+    // 지우면 같은 경고를 보는 다른 소비자가 생겼을 때 그쪽 수명까지 이 타이머가 정하게 된다.
+    warningTimer = setTimeout(() => {
+      warningText.value = null
+    }, WARNING_TOAST_MS)
   },
 )
 function dismissWarning() {
+  clearWarningTimer()
   warningText.value = null
 }
+// 언마운트 후 발화하는 타이머는 사라진 컴포넌트의 ref를 만진다(방 전환·라우팅에서 실제로 걸린다).
+onUnmounted(clearWarningTimer)
 
 // 검열 표시 정책 (CHAT-03, 최종 명세 정합 S15P11A704-413).
 // 구 per-message moderationStatus(FLAGGED/BLOCKED) 모델은 폐기됐다. 최종 명세는:
@@ -682,9 +702,10 @@ function demoDuplicateMessage() {
       {{ title }}
     </div>
 
-    <!-- AI-05 개인 검열 경고 — 발신자에게만. 닫을 때까지 남는다(S15P11A704-428): 이유를 읽는 것이 목적이라
-         자동 소멸·말줄임을 걷어냈다. 여러 줄로 늘어나므로 rounded-full 대신 각을 죽인 박스이고, 아이콘은
-         첫 줄에 맞춘다(items-start). 레드=라이브·입찰 기능색이라 중립 다크 톤(규칙 1). -->
+    <!-- AI-05 개인 검열 경고 — 발신자에게만. 10초 뒤 자동으로 사라지고 X로 조기에도 걷는다(S15P11A704-703).
+         428이 말줄임과 함께 걷어냈던 자동 소멸을, 못 읽던 원인이던 6초가 아니라 10초로 되살린 것이다
+         (경위는 스크립트 warningText 주석). 여러 줄로 늘어나므로 rounded-full 대신 각을 죽인 박스이고,
+         아이콘은 첫 줄에 맞춘다(items-start). 레드=라이브·입찰 기능색이라 중립 다크 톤(규칙 1). -->
     <div
       v-if="warningText"
       class="text-on-dark bg-ink/90 absolute top-14 left-1/2 z-[2] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-start gap-2 rounded-[12px] px-3.5 py-2 text-[12px] shadow-lg backdrop-blur-md"
@@ -706,10 +727,11 @@ function demoDuplicateMessage() {
         <path d="M12 9v4" />
         <path d="M12 17h.01" />
       </svg>
-      <span class="min-w-0 flex-1 leading-relaxed">{{ warningText }}</span>
+      <!-- text-balance는 두 줄 이상일 때 줄 길이를 고르게 나눈다 — 마지막 줄에 두 글자만 남는 모양을 막는다. -->
+      <span class="min-w-0 flex-1 leading-relaxed text-balance">{{ warningText }}</span>
       <!-- p-1.5는 미관이 아니라 타깃 크기다 — 14px 아이콘 + 좌우 6px = 26×26으로 WCAG 2.5.8(AA) 최소 24를 넘긴다.
-           자동 소멸을 없앤 뒤로 이 버튼이 경고를 걷는 **유일한** 수단이고, 그동안 안내가 메시지 목록을 덮고
-           있어 못 맞히면 채팅을 못 읽는다. 더 줄이지 말 것(!142 리뷰 1). -->
+           10초 자동 소멸이 돌아온 뒤로도(703) 이 버튼은 남는다 — 안내가 메시지 목록을 덮는 동안 기다리지 않고
+           치우는 수단이고, 못 맞히면 그 10초 내내 채팅을 못 읽는다. 더 줄이지 말 것(!142 리뷰 1). -->
       <button
         type="button"
         class="text-on-dark-dim hover:text-on-dark -mr-1 flex-none rounded p-1.5 transition-colors motion-reduce:transition-none"
