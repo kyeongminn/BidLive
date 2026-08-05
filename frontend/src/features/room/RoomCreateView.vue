@@ -46,8 +46,14 @@ const IMAGE_MAX = 10
 const step = ref<1 | 2>(1)
 const step1Attempted = ref(false)
 const step2Attempted = ref(false)
-/** 버튼 바로 위 한 줄. 개설 실패와 AI-04 검열 차단이 같은 자리를 쓴다 — 둘 다 "여기서 막혔다"이고 동시에 나지 않는다 */
+/** 2단계 개설 실패 한 줄. 버튼 바로 위 — 방금 누른 그 버튼이 실패한 것이라 여기가 맞다 */
 const submitError = ref('')
+/**
+ * 1단계 AI-04 검열 차단 한 줄. **버튼 옆이 아니라 Step1의 사진 카드 아래에 그린다**
+ * (S15P11A704-712) — 사유가 「n번째 사진」을 가리키는데 문구만 화면 밑에 있으면 어디를 고칠지 모른다.
+ * 그래서 개설 실패와 상태를 나눠 둔다. 자리가 다르니 한 ref로는 섞인다.
+ */
+const inspectionError = ref('')
 /** AI-04 사전 검열 대기 — 「다음」을 잠근다 */
 const inspecting = ref(false)
 
@@ -168,7 +174,7 @@ async function goStep2() {
   step1Attempted.value = true
   if (!step1Valid.value || inspecting.value) return
 
-  submitError.value = ''
+  inspectionError.value = ''
   inspecting.value = true
   const input = inspectionInput()
   const requested = JSON.stringify(input)
@@ -182,7 +188,7 @@ async function goStep2() {
     //    사용자는 바꾼 내용으로 「다음」을 다시 누르면 된다.
     if (JSON.stringify(inspectionInput()) !== requested) return
     if (rejection !== null) {
-      submitError.value = rejection
+      inspectionError.value = rejection
       return
     }
   } finally {
@@ -202,7 +208,7 @@ async function goStep2() {
  * 그 경로는 아래 watch 가드가 이미 1단계로 replace해서 이 함수까지 오지 않지만, 방어로 남긴다.
  */
 function goStep1() {
-  // 2단계 개설 실패 문구를 들고 내려가면 1단계에서 AI-04 검열 차단 문구 자리에 그대로 남는다
+  // 개설 실패 문구는 버튼 위 한 자리를 단계와 무관하게 쓴다 — 들고 내려가면 1단계 「다음」 위에 남는다
   submitError.value = ''
   const previous = window.history.state?.back
   if (typeof previous === 'string' && previous.startsWith('/rooms/new')) {
@@ -326,6 +332,7 @@ async function submit() {
         v-model:images="images"
         :categories="categoryStore.categories"
         :errors="shownStep1Errors"
+        :inspection-error="inspectionError"
       />
       <p v-if="step === 1 && imageUploading" class="text-dim mt-2 text-[11.5px]">사진 올리는 중…</p>
       <p v-else-if="step === 1 && imageError" class="text-red mt-2 text-[11.5px]" role="alert">

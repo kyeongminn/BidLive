@@ -5,7 +5,7 @@
 //  - condition_status는 nullable → "선택 안 함"이 유효하다
 //  - product_image: sort_order 1부터 연속, 대표 이미지는 최대 1장(라디오)
 //  - moderation_status는 서버가 정하므로 폼에 노출하지 않는다
-import { onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { AuctionCategory } from '@/stores/category'
 import type { ConditionStatus, ProductImageDraft } from '@/stores/room'
 
@@ -15,10 +15,32 @@ const categoryCode = defineModel<string>('categoryCode', { required: true })
 const conditionStatus = defineModel<ConditionStatus | ''>('conditionStatus', { required: true })
 const images = defineModel<ProductImageDraft[]>('images', { required: true })
 
-defineProps<{
+const props = defineProps<{
   categories: AuctionCategory[]
   errors: Partial<Record<'title' | 'description' | 'categoryCode' | 'images', string>>
+  /**
+   * AI-04 사전 검열이 차단한 사유. 사유는 대개 「n번째 사진」을 가리키므로
+   * 버튼 옆이 아니라 **사진 카드 바로 아래**에 붙인다 — 고쳐야 할 것 옆에 있어야 읽힌다.
+   */
+  inspectionError?: string
 }>()
+
+const inspectionAlert = ref<HTMLElement | null>(null)
+
+// 「다음」은 화면 맨 아래에 있고 이 문구는 위에 뜬다 — 스크롤해 주지 않으면
+// 누른 사람 눈에는 아무 일도 일어나지 않은 것처럼 보인다.
+watch(
+  () => props.inspectionError,
+  async (message) => {
+    if (!message) return
+    await nextTick()
+    inspectionAlert.value?.scrollIntoView({
+      block: 'center',
+      // motion-reduce 사용자에게는 순간 이동. 다른 화면의 `motion-reduce:` 클래스와 같은 기준이다
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  },
+)
 
 const TITLE_MAX = 100
 /**
@@ -194,6 +216,15 @@ onBeforeUnmount(() => {
           </li>
         </ul>
       </section>
+
+      <p
+        v-if="inspectionError"
+        ref="inspectionAlert"
+        class="text-red text-[12px] leading-relaxed"
+        role="alert"
+      >
+        {{ inspectionError }}
+      </p>
     </div>
 
     <div class="flex flex-col gap-3.5">
