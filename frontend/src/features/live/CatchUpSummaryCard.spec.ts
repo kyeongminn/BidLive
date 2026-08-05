@@ -19,8 +19,9 @@ describe('중간 입장 요약 카드', () => {
     const wrapper = mount(CatchUpSummaryCard, { props: { summary } })
 
     expect(wrapper.text()).toContain('지금까지의 방송')
-    expect(wrapper.text()).toContain('입찰 7건 · 참여 5명')
-    expect(wrapper.text()).toContain('5분 연장')
+    expect(wrapper.text()).toContain('입찰 7건')
+    expect(wrapper.text()).toContain('참여 5명')
+    expect(wrapper.text()).toContain('1회 (+5분)')
     expect(wrapper.text()).toContain('키캡 하나에 하자가 있습니다')
     expect(wrapper.text()).toContain('AI 요약')
   })
