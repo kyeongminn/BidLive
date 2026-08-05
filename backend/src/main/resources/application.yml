@@ -102,6 +102,17 @@ ai:
     reject-threshold: "${AI_INSPECTION_REJECT_THRESHOLD:0.8}"
     review-threshold: "${AI_INSPECTION_REVIEW_THRESHOLD:0.4}"
 
+# 채팅 비동기 LLM 검열 (AI-05). ai.gms와 같은 GMS 계정을 쓰므로 접속 env를 재사용한다 —
+# 설정 prefix만 다르고(코드가 chat.moderation.*로 읽는다) 자격 증명은 하나다.
+# 로컬 더미 GMS에서는 검열 잡이 재시도 끝에 DLQ로 빠질 뿐 채팅 자체는 정상 동작한다(.env 주석과 같은 운용).
+chat:
+  moderation:
+    enabled: "${CHAT_MODERATION_ENABLED:true}"
+    base-url: "${GMS_BASE_URL}"
+    api-key: "${GMS_API_KEY}"
+    # 추론 계열(gpt-5·o3)은 게이트웨이가 보내는 temperature:0을 거절하므로 4.1 계열을 쓴다.
+    model: "${CHAT_MODERATION_MODEL:gpt-4.1-mini}"
+
 aws:
   s3:
     bucket: "${AWS_S3_BUCKET}"
@@ -142,3 +153,7 @@ app:
     transcription-model: "${GMS_TRANSCRIPTION_MODEL:whisper-1}"
     ai-summary-enabled: "${GMS_CATCH_UP_SUMMARY_ENABLED:true}"
     summary-model: "${GMS_CATCH_UP_SUMMARY_MODEL:gpt-4o-mini}"
+  chat:
+    slow-mode:
+      # 코드 기본값 3초는 연속 채팅이 바로 「전송 실패」로 떨어져 체감이 나빠 1초로 줄인다.
+      interval: "${CHAT_SLOW_MODE_INTERVAL:1s}"
