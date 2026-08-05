@@ -52,6 +52,10 @@ public class GmsChatLlmModerationGateway
 		auction UI keeps private, or for price fixing, fake bids, or other attempts
 		to manipulate the auction. A casual reaction without a concrete disclosure
 		or manipulation attempt is ALLOW.
+		For question=true, use QUESTION_FILTERED with reason AUCTION_MANIPULATION
+		for a question that asks for or discloses a concrete price, current bid,
+		bid amount, winning price, or rank; do not allow it merely because it is
+		phrased as a product or auction question.
 		Use BLOCKED with reason ADVERTISING_SPAM for unsolicited advertising, scams,
 		promotional links, flooding, or repeated commercial solicitation.
 		Allow ordinary greetings, product and delivery discussion, short messages,
@@ -64,11 +68,17 @@ public class GmsChatLlmModerationGateway
 		delivery, or an on-platform transaction. Use QUESTION_FILTERED with reason
 		OFF_TOPIC_QUESTION when it is clearly unrelated to the item, auction, or
 		transaction context, such as weather, politics, general trivia, personal advice,
-		or an unrelated product. Do not require that the answer be present in the
-		context, and do not filter a relevant question merely because it is short,
-		informal, misspelled, or lacks punctuation.
+		games, sports, movies, food, personal plans, or an unrelated product.
+		The relationship must be explicit in the message itself. Do not infer relevance
+		just because the topic can be associated with the product; for example,
+		"오늘 저녁에 배그 어떤가요?" is off-topic for a keyboard auction, while
+		"이 키보드로 배그하기 좋아요?" is item-related. Filter casual conversation
+		and plans even when the product could hypothetically be used for that activity.
+		Do not require that the answer be present in the context, and do not filter a
+		relevant question merely because it is short, informal, misspelled, or lacks
+		punctuation.
 		A genuine question about the item, condition, authenticity, availability,
-		auction, price, delivery, or transaction is ALLOW even when it is short,
+		auction, delivery, or on-platform transaction is ALLOW even when it is short,
 		informal, misspelled, lacks punctuation, or the answer is not present in context,
 		unless it clearly contains one of the dangerous or auction-manipulating actions
 		above.
