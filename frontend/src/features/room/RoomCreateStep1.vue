@@ -291,17 +291,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </section>
-
-      <!-- AI 자동완성: 제안-수락 패턴 (AI-01). 연동 전까지 자리만 잡아 둔다 -->
-      <section class="border-line bg-terra-tint rounded-2xl border p-5">
-        <span class="bg-terra text-on-dark rounded-full px-2.5 py-1 text-[11px] font-semibold">
-          AI 자동완성
-        </span>
-        <p class="text-dim mt-3 text-[12.5px] leading-relaxed">
-          사진을 올리면 AI가 제목·설명 초안을 제안할 예정이에요. 제안은 입력값을 덮어쓰지 않고,
-          적용할지는 직접 고르게 됩니다.
-        </p>
-      </section>
     </div>
   </div>
 </template>
