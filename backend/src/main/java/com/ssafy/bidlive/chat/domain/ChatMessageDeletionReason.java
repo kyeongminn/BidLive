@@ -4,5 +4,6 @@ package com.ssafy.bidlive.chat.domain;
 public enum ChatMessageDeletionReason {
 	SELLER_DELETED,
 	ADMIN_DELETED,
-	MODERATION_BLOCKED
+	MODERATION_BLOCKED,
+	QUESTION_FILTERED
 }

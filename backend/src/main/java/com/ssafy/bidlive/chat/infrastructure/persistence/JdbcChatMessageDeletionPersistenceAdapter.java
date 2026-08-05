@@ -38,10 +38,11 @@ public class JdbcChatMessageDeletionPersistenceAdapter
 			deletion_reason = ?,
 			moderation_status = CASE
 				WHEN ? = 'MODERATION_BLOCKED' THEN 'BLOCKED'
+				WHEN ? = 'QUESTION_FILTERED' THEN 'PASSED'
 				ELSE moderation_status
 			END,
 			question_queue_status = CASE
-				WHEN ? = 'MODERATION_BLOCKED'
+				WHEN ? IN ('MODERATION_BLOCKED', 'QUESTION_FILTERED')
 					AND message_type = 'QUESTION'
 					AND question_queue_status = 'PENDING'
 				THEN 'FILTERED'
@@ -92,6 +93,7 @@ public class JdbcChatMessageDeletionPersistenceAdapter
 			DELETE_MESSAGE,
 			Timestamp.from(command.deletedAt()),
 			command.deletedByMemberId(),
+			reason,
 			reason,
 			reason,
 			reason,

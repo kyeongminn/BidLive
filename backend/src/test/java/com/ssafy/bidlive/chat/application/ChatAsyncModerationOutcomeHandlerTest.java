@@ -104,6 +104,9 @@ class ChatAsyncModerationOutcomeHandlerTest {
 	@Test
 	void filtersQuestionAndSkipsEventsOnDuplicateOutcome() {
 		ChatModerationJob job = job(true);
+		when(deletionPersistence.delete(any())).thenReturn(
+			ChatMessageDeletionResult.deleted(false, true)
+		);
 		when(outcomePersistence.apply(
 			job,
 			ChatModerationDecision.QUESTION_FILTERED
@@ -126,6 +129,14 @@ class ChatAsyncModerationOutcomeHandlerTest {
 			job.messageId(),
 			QuestionRemovalReason.FILTERED
 		));
+		verify(eventPublisher).publishEvent(
+			new ChatDeletedEvent(42L, job.messageId())
+		);
+		ArgumentCaptor<ChatMessageDeletionCommand> command =
+			ArgumentCaptor.forClass(ChatMessageDeletionCommand.class);
+		verify(deletionPersistence).delete(command.capture());
+		org.assertj.core.api.Assertions.assertThat(command.getValue().reason())
+			.isEqualTo(ChatMessageDeletionReason.QUESTION_FILTERED);
 		verify(penaltyPort, never()).recordViolation(any(Long.class), any(Long.class), any());
 	}
 

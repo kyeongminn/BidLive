@@ -85,15 +85,39 @@ public class ChatAsyncModerationOutcomeHandler
 			return;
 		}
 		if (result.questionFiltered()) {
-			eventPublisher.publishEvent(new QuestionRemovedEvent(
-				job.auctionId(),
-				job.messageId(),
-				QuestionRemovalReason.FILTERED
-			));
+			applyQuestionFiltered(job);
+			return;
 		}
 		if (judgement.decision() == ChatModerationDecision.WARNING) {
 			publishPenalty(job, judgement.reason());
 		}
+	}
+
+	private void applyQuestionFiltered(ChatModerationJob job) {
+		ChatMessageDeletionResult result = deletionPersistence.delete(
+			new ChatMessageDeletionCommand(
+				job.auctionId(),
+				job.messageId(),
+				null,
+				ChatMessageDeletionReason.QUESTION_FILTERED,
+				clock.instant()
+			)
+		);
+		if (!result.deleted()) {
+			return;
+		}
+		eventPublisher.publishEvent(new ChatDeletedEvent(
+			job.auctionId(),
+			job.messageId()
+		));
+		if (result.pinned()) {
+			eventPublisher.publishEvent(new NoticeUnpinnedEvent(job.auctionId()));
+		}
+		eventPublisher.publishEvent(new QuestionRemovedEvent(
+			job.auctionId(),
+			job.messageId(),
+			QuestionRemovalReason.FILTERED
+		));
 	}
 
 	private static boolean shouldBlockWarning(
