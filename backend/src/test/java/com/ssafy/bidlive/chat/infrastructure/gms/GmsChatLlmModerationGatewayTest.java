@@ -81,7 +81,17 @@ class GmsChatLlmModerationGatewayTest {
 			.contains("Use BLOCKED with reason OFF_PLATFORM_TRADE")
 			.contains("Use BLOCKED with reason AUCTION_MANIPULATION")
 			.contains("Use BLOCKED with reason ADVERTISING_SPAM")
+			.contains("OFF_TOPIC_QUESTION")
 			.contains("If the evidence is")
 			.contains("ambiguous or incomplete, use ALLOW");
+	}
+
+	@Test
+	void filtersClearlyOffTopicQuestions() {
+		assertThat(GmsChatLlmModerationGateway.SYSTEM_PROMPT)
+			.contains("use ALLOW only when the question is substantively related")
+			.contains("QUESTION_FILTERED with reason")
+			.contains("OFF_TOPIC_QUESTION")
+			.contains("weather, politics, general trivia, personal advice");
 	}
 }
