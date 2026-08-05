@@ -13,7 +13,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { OpenVidu, Publisher, Session } from 'openvidu-browser'
 import { isMockApi } from '@/shared/api/mock'
 import { useLiveStore } from '@/stores/live'
-import { issuePublisherToken, uploadCatchUpAudioChunk } from './api'
+import { issuePublisherToken, uploadCatchUpAudioChunk, uploadLiveSnapshot } from './api'
 import type { FaceMosaic } from './useFaceMosaic'
 
 type PreviewStatus = 'starting' | 'ready' | 'denied'
@@ -348,6 +348,63 @@ function retryBroadcast(): void {
   void startBroadcast()
 }
 
+/** 명세 상한 5MB. 넘으면 품질을 낮춰 한 번만 다시 뜬다(413 IMAGE_TOO_LARGE 회피). */
+const SNAPSHOT_MAX_BYTES = 5 * 1024 * 1024
+/** 스냅샷을 이미 뜬 경매 id — 경매당 1회 가드(LIVE-06 무결성 규칙: 경매당 스냅샷은 하나). */
+let snapshotTakenFor: number | null = null
+
+/**
+ * 지금 프리뷰에 보이는 프레임을 jpeg Blob으로 뜬다.
+ *
+ * 소스가 `<video>`인 것이 핵심이다 — 모자이크가 켜져 있으면 publisher의 MediaStream 비디오 트랙이
+ * 이미 캔버스 트랙으로 갈려 있고(swapVideoTrack), 이 `<video>`는 그 스트림을 그대로 물고 있다.
+ * 즉 **시청자가 실제로 본 화면**이 떠진다. 원본 카메라 트랙에서 뜨면 가린 얼굴이 증빙에 남아
+ * 모자이크(699)가 무의미해진다.
+ */
+async function captureFrame(video: HTMLVideoElement): Promise<Blob | null> {
+  // 첫 프레임 전이면 0이다 — 0×0 캔버스는 toBlob이 null을 주거나 빈 이미지가 된다.
+  if (video.videoWidth === 0 || video.videoHeight === 0) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth
+  canvas.height = video.videoHeight
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  const encode = (quality: number): Promise<Blob | null> =>
+    new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+  const blob = await encode(0.85)
+  return blob !== null && blob.size > SNAPSHOT_MAX_BYTES ? encode(0.5) : blob
+}
+
+/**
+ * LIVE-06 낙찰 스냅샷 캡처·업로드 (S15P11A704-704).
+ *
+ * 트리거를 이 컴포넌트에 둔 이유는 둘이다 — ① 떠야 할 프레임이 **여기가 들고 있는 `<video>`**뿐이고
+ * (콘솔은 그 요소에 손이 닿지 않는다), ② 이 컴포넌트는 판매자 콘솔에서만 마운트되므로
+ * 「판매자가 아니면 무동작」이 구조적으로 성립한다.
+ *
+ * `broadcasting`을 조건에 넣는 것은 목 모드(서버 없음)·프리뷰만(송출 전)·송출 실패를 한 번에 거르기
+ * 위해서다 — 시청자에게 나간 적 없는 화면은 증빙이 아니다.
+ *
+ * 실패는 콘솔 경고로 끝낸다. 증빙은 best-effort고, 여기서 던지면 낙찰 오버레이·방송 종료 흐름이 막힌다.
+ */
+async function captureWinningSnapshot(): Promise<void> {
+  const auctionId = live.roomId
+  const video = videoRef.value
+  if (!broadcasting || disposed || auctionId === null || video === null) return
+  // 재진입 가드는 **await 앞에** 세운다. 실패해도 다시 찍지 않는다 — 재시도 경로가 없고,
+  // 종료 이벤트가 재전달되는 경우(재접속 등) 같은 프레임을 또 올릴 이유도 없다.
+  if (snapshotTakenFor === auctionId) return
+  snapshotTakenFor = auctionId
+  try {
+    const image = await captureFrame(video)
+    if (image === null) throw new Error('캡처할 프레임이 없습니다')
+    await uploadLiveSnapshot(auctionId, image)
+  } catch (error) {
+    console.warn('[live/media] 낙찰 스냅샷 업로드 실패:', error)
+  }
+}
+
 onMounted(startPreview)
 
 // 방이 라이브로 전환(auctionStatus='LIVE')되고 프리뷰가 준비되면 실제 송출을 시작한다(실 모드).
@@ -360,8 +417,16 @@ watch(
   },
 )
 
-// LIVE-06 낙찰 스냅샷은 여기서 트리거하지 않는다 — BE 명세상 서버가 OpenVidu에서 직접 캡처·저장하는 내부 흐름이다
-// (S15P11A704-369). 214의 클라 캡처 트리거(useAuctionSnapshot)는 명세와 반대라 제거했다.
+// LIVE-06 낙찰 순간 증빙 스냅샷 (S15P11A704-704) — 소켓 종료 이벤트가 오면 한 번 뜬다.
+watch(
+  () => live.endEvent,
+  (event) => {
+    // **낙찰(AUCTION_SETTLED)만** 찍는다. 명세가 「낙찰 시점」이라 유찰(NO_SALE)·강제 종료(CANCELED)는
+    // 대상이 아니고, AUCTION_ENDED는 아직 집계 시작 신호라 낙찰자가 정해지지 않았다.
+    // (서버도 낙찰 아닌 경매를 409 AUCTION_NOT_SETTLED로 막지만, 안 찍을 것을 올려 보고 받을 이유가 없다.)
+    if (event?.type === 'AUCTION_SETTLED') void captureWinningSnapshot()
+  },
+)
 
 onUnmounted(() => {
   disposed = true

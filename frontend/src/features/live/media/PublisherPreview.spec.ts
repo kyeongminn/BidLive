@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import PublisherPreview from './PublisherPreview.vue'
+import type { AuctionEndEvent } from '@/features/live/socket/types'
 import { useLiveStore } from '@/stores/live'
 
 // 얼굴 모자이크 토글의 **트랙 교체 경로** (S15P11A704-699).
@@ -49,6 +50,7 @@ function fakeStream(initial: FakeTrack) {
 const h = vi.hoisted(() => ({
   isMock: { value: true },
   createFaceMosaic: vi.fn(),
+  uploadLiveSnapshot: vi.fn(),
   publisher: null as unknown,
   session: {
     connect: () => Promise.resolve(),
@@ -58,7 +60,10 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('@/shared/api/mock', () => ({ isMockApi: () => h.isMock.value }))
-vi.mock('./api', () => ({ issuePublisherToken: () => Promise.resolve({ token: 't' }) }))
+vi.mock('./api', () => ({
+  issuePublisherToken: () => Promise.resolve({ token: 't' }),
+  uploadLiveSnapshot: h.uploadLiveSnapshot,
+}))
 vi.mock('openvidu-browser', () => ({
   OpenVidu: class {
     initPublisherAsync() {
@@ -78,10 +83,28 @@ let mosaicTrack: FakeTrack
 let dispose: ReturnType<typeof vi.fn>
 let replaceTrack: ReturnType<typeof vi.fn>
 
+// jsdom엔 2D 컨텍스트도 toBlob도 없다(네이티브 canvas 바인딩이 빠져 있다). 「어떤 픽셀이 떠지는가」는
+// 어차피 실기기에서만 확인되는 것이라, 인코딩 대역만 최소로 세워 두고 그 위의 **트리거 가드**를 잠근다.
+beforeAll(() => {
+  Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', {
+    configurable: true,
+    get: () => 640,
+  })
+  Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', {
+    configurable: true,
+    get: () => 480,
+  })
+  HTMLCanvasElement.prototype.getContext = (() => ({ drawImage: () => {} })) as never
+  HTMLCanvasElement.prototype.toBlob = function toBlob(callback: BlobCallback) {
+    callback(new Blob(['jpeg'], { type: 'image/jpeg' }))
+  }
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
   setActivePinia(createPinia())
   h.isMock.value = true
+  h.uploadLiveSnapshot.mockResolvedValue(undefined)
   camera = fakeTrack('camera')
   stream = fakeStream(camera)
   mosaicTrack = fakeTrack('mosaic')
@@ -100,6 +123,17 @@ beforeEach(() => {
 /** 프리뷰를 준비 완료(status='ready') 상태까지 띄운다. */
 async function ready() {
   const wrapper = mount(PublisherPreview)
+  await flushPromises()
+  return wrapper
+}
+
+/** 실 모드에서 라이브 전환 → startBroadcast가 connect+publish까지 끝낸 상태를 만든다. */
+async function broadcasting() {
+  h.isMock.value = false
+  const live = useLiveStore()
+  live.roomId = 1
+  const wrapper = await ready()
+  live.auctionStatus = 'LIVE'
   await flushPromises()
   return wrapper
 }
@@ -171,17 +205,6 @@ describe('PublisherPreview 모자이크 토글 — 세션 없는 프리뷰 (S15P
 })
 
 describe('PublisherPreview 모자이크 토글 — 방송 중 (S15P11A704-699)', () => {
-  /** 실 모드에서 라이브 전환 → startBroadcast가 connect+publish까지 끝낸 상태를 만든다. */
-  async function broadcasting() {
-    h.isMock.value = false
-    const live = useLiveStore()
-    live.roomId = 1
-    const wrapper = await ready()
-    live.auctionStatus = 'LIVE'
-    await flushPromises()
-    return wrapper
-  }
-
   it('세션이 있으면 replaceTrack으로 간다 — 발행 중 교체는 재협상 없는 그 경로다', async () => {
     const wrapper = await broadcasting()
 
@@ -211,5 +234,88 @@ describe('PublisherPreview 모자이크 토글 — 방송 중 (S15P11A704-699)',
     expect(dispose).toHaveBeenCalledOnce() // 쓰지 못한 파이프라인은 정리한다
     expect(mosaicButton(wrapper).attributes('aria-pressed')).toBe('false')
     expect(mosaicButton(wrapper).attributes('title')).toBe('모자이크를 사용할 수 없어요')
+  })
+})
+
+// LIVE-06 낙찰 스냅샷 트리거 (S15P11A704-704).
+//
+// 잠그는 것은 **언제 찍고 언제 안 찍는가**다. 캡처 자체(어떤 픽셀이 뜨는가)는 jsdom에 캔버스가 없어
+// 확인할 수 없고, 정작 조용히 틀어지는 쪽은 가드다 — 유찰인데 올리면 서버가 409로 막아 주지만
+// 실패는 삼켜지므로 아무 흔적이 없고, 반대로 중복이면 같은 S3 key를 덮어써서 이것도 티가 안 난다.
+describe('PublisherPreview 낙찰 스냅샷 (S15P11A704-704)', () => {
+  const settled = (): AuctionEndEvent => ({
+    type: 'AUCTION_SETTLED',
+    data: {
+      winner: '입찰자',
+      highestBidAmount: 120_000,
+      secondHighestBidAmount: 100_000,
+      finalPrice: 100_000,
+      resultType: 'SECOND_PRICE',
+    },
+  })
+
+  it('낙찰이 확정되면 그 경매 id로 한 번 올린다', async () => {
+    await broadcasting()
+    const live = useLiveStore()
+
+    live.endEvent = settled()
+    await flushPromises()
+
+    expect(h.uploadLiveSnapshot).toHaveBeenCalledOnce()
+    // 경로의 roomId도 폼의 auctionId도 이 한 값이다 — 콘솔이 경매 id로 방에 붙기 때문이다.
+    expect(h.uploadLiveSnapshot.mock.calls[0][0]).toBe(1)
+    expect(h.uploadLiveSnapshot.mock.calls[0][1]).toBeInstanceOf(Blob)
+  })
+
+  it('같은 경매의 종료 이벤트가 다시 와도 두 번 올리지 않는다', async () => {
+    await broadcasting()
+    const live = useLiveStore()
+
+    live.endEvent = settled()
+    await flushPromises()
+    live.endEvent = settled() // 재접속 스냅샷 등으로 같은 사실이 다시 실릴 수 있다
+    await flushPromises()
+
+    expect(h.uploadLiveSnapshot).toHaveBeenCalledOnce()
+  })
+
+  it('유찰·강제 종료·집계 시작에는 찍지 않는다 — 명세가 「낙찰 시점」이다', async () => {
+    await broadcasting()
+    const live = useLiveStore()
+    const endedAt = '2026-08-05T12:00:00+09:00'
+
+    live.endEvent = { type: 'AUCTION_ENDED', data: { endedAt, status: 'ENDED' } }
+    await flushPromises()
+    live.endEvent = { type: 'AUCTION_NO_SALE', data: { reason: 'NO_BID', endedAt } }
+    await flushPromises()
+    live.endEvent = {
+      type: 'AUCTION_CANCELED',
+      data: { reason: 'HOST_LEFT', endedAt, resultPath: '/nosale/1' },
+    }
+    await flushPromises()
+
+    expect(h.uploadLiveSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('송출 중이 아니면 무동작 — 시청자에게 나간 적 없는 화면은 증빙이 아니다', async () => {
+    await ready() // 목 모드 프리뷰: 세션도 서버도 없다
+    const live = useLiveStore()
+
+    live.endEvent = settled()
+    await flushPromises()
+
+    expect(h.uploadLiveSnapshot).not.toHaveBeenCalled()
+  })
+
+  it('업로드가 실패해도 삼킨다 — 증빙이 낙찰 오버레이·방송 종료를 막으면 안 된다', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    h.uploadLiveSnapshot.mockRejectedValue(new Error('502 SNAPSHOT_STORAGE_ERROR'))
+    await broadcasting()
+    const live = useLiveStore()
+
+    live.endEvent = settled()
+    await flushPromises() // 여기서 거절이 새면 unhandled rejection으로 이 줄이 터진다
+
+    expect(warn).toHaveBeenCalled()
   })
 })

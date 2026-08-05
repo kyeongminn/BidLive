@@ -92,7 +92,15 @@ OpenVidu 미디어 서버·실 WS(STOMP) 서버가 붙은 뒤, FE2가 구현한 
 
 ## 4. 미디어 — 낙찰 스냅샷 (LIVE-06)
 
-- ℹ️ **FE 검증 항목 없음** — BE 명세(`POST /rooms/{roomId}/live/snapshot`, body `{ dealId }`)상 **서버가 OpenVidu에서 직접 프레임을 캡처·S3 저장**하는 내부 흐름이다(S15P11A704-369). 214의 FE 클라 canvas 캡처·multipart 업로드(`snapshot.ts`·`uploadLiveSnapshot`)는 명세와 반대라 제거됐다 — FE는 이 엔드포인트를 호출하지 않는다. 스냅샷 캡처·저장 검증은 BE(S15P11A704-196) 소관.
+`features/live/media/PublisherPreview.vue` · `features/live/media/api.ts`
+
+- ℹ️ **캡처 주체는 프론트다**(명세 A안 확정, 704). 판매자 브라우저가 `<video>` 프레임을 canvas로 떠서
+  `POST /rooms/{roomId}/live/snapshot`에 multipart(`image` + `auctionId`)로 올린다. 서버가 OpenVidu에서
+  직접 캡처한다던 구명세(body `{ dealId }`, 369) 기준 서술은 폐기됐다.
+- [ ] 판매자 콘솔에서 `AUCTION_SETTLED` 수신 → 스냅샷 1건 업로드(201). 유찰·강제 종료에선 요청이 나가지 않는다.
+- [ ] 모자이크(699)를 켠 채 낙찰 → 저장된 이미지에 **가려진 얼굴**이 찍혀 있다(원본 프레임이면 회귀).
+- [ ] 업로드 실패(403·409·502)가 낙찰 오버레이·방송 종료를 막지 않는다 — 콘솔 경고만 남는다.
+- ℹ️ 개발 환경에선 `app.media.snapshot.skip-auction-verification=true`가 아니면 409 `AUCTION_NOT_SETTLED`로 막힌다.
 
 ## 5. 소켓 — STOMP 연결 계층 (WS-01·02·04, S15P11A704-207)
 

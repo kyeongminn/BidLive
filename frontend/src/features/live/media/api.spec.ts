@@ -5,6 +5,7 @@ import {
   issuePublisherToken,
   issueSubscriberToken,
   uploadCatchUpAudioChunk,
+  uploadLiveSnapshot,
   type LiveTokenEnvelope,
 } from './api'
 
@@ -116,5 +117,27 @@ describe('방송 요약 음성 청크', () => {
     expect(form.get('startedAt')).toBe('2026-07-31T09:00:00.000Z')
     expect(form.get('endedAt')).toBe('2026-07-31T09:00:15.000Z')
     expect(form.get('audio')).toBeInstanceOf(Blob)
+  })
+})
+
+// LIVE-06 낙찰 스냅샷 (S15P11A704-704) — **파트 이름과 경로가 계약의 전부다.**
+// 이 엔드포인트는 한 번 「서버가 직접 캡처한다」로 잘못 읽혀 FE 구현이 통째로 지워진 적이 있다.
+// 파트 이름이 어긋나면 서버는 400 INVALID_SNAPSHOT_REQUEST만 주고, 그 실패는 호출부가 삼키므로
+// 화면상 아무 일도 안 일어난다 — 조용히 증빙만 안 남는 종류라 여기서 잠근다.
+describe('낙찰 스냅샷 업로드', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('image·auctionId 파트로 /rooms/{id}/live/snapshot에 올린다', async () => {
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ status: 201, data: undefined })
+
+    await uploadLiveSnapshot(7, new Blob(['jpeg'], { type: 'image/jpeg' }))
+
+    expect(post.mock.calls[0][0]).toBe('/rooms/7/live/snapshot')
+    const form = post.mock.calls[0][1] as FormData
+    expect(form.get('image')).toBeInstanceOf(Blob)
+    // 숫자가 아니라 form field 문자열이다 — 명세가 number라고 적은 건 파싱 후 타입이다.
+    expect(form.get('auctionId')).toBe('7')
   })
 })
