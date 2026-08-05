@@ -226,6 +226,16 @@ function buttonLabel(item: { dealId: Id | null; actionLabel: string | null }): s
               </dd>
             </div>
           </dl>
+
+          <!-- 낙찰 목록은 전부 끝난 경매다 — 결과 화면으로 갈 자리를 항상 둔다 (DEAL-06) -->
+          <div class="mt-2.5 text-right">
+            <RouterLink
+              :to="{ name: 'result', params: { id: item.auctionId } }"
+              class="text-terra-d text-[12px] font-semibold"
+            >
+              결과 보기 →
+            </RouterLink>
+          </div>
         </li>
       </ul>
 
@@ -286,17 +296,27 @@ function buttonLabel(item: { dealId: Id | null; actionLabel: string | null }): s
               <template v-else>{{ fmtDate(item.scheduledAt) }} 시작 예정</template>
             </span>
 
-            <span v-if="item.finalPrice !== null" class="text-terra-d font-bold tabular-nums">
-              {{ formatPoint(item.finalPrice) }}
-            </span>
-            <!-- 끝나지 않은 내 방은 진행 콘솔로 바로 갈 수 있어야 한다 (대기·진행 중 모두 콘솔이 받는다) -->
-            <RouterLink
-              v-else-if="item.roomStatus !== 'ENDED'"
-              :to="{ name: 'console', params: { id: item.auctionId } }"
-              class="text-terra-d font-semibold"
-            >
-              콘솔 열기 →
-            </RouterLink>
+            <!-- SOLD는 금액과 링크가 함께 선다 — 낙찰가를 지우고 링크로 바꾸면 목록에서 값이 사라진다 -->
+            <div class="flex flex-none items-center gap-2.5">
+              <span v-if="item.finalPrice !== null" class="text-terra-d font-bold tabular-nums">
+                {{ formatPoint(item.finalPrice) }}
+              </span>
+              <!-- 끝난 방은 결과 화면, 끝나지 않은 방은 진행 콘솔 (대기·진행 중 모두 콘솔이 받는다) -->
+              <RouterLink
+                v-if="item.roomStatus === 'ENDED'"
+                :to="{ name: 'result', params: { id: item.auctionId } }"
+                class="text-terra-d font-semibold"
+              >
+                결과 보기 →
+              </RouterLink>
+              <RouterLink
+                v-else
+                :to="{ name: 'console', params: { id: item.auctionId } }"
+                class="text-terra-d font-semibold"
+              >
+                콘솔 열기 →
+              </RouterLink>
+            </div>
           </div>
         </li>
       </ul>
@@ -330,19 +350,28 @@ function buttonLabel(item: { dealId: Id | null; actionLabel: string | null }): s
           >
             <span class="text-dim">{{ item.resultLabel }}</span>
 
-            <!-- 입찰: 내 입찰가와 해제된 보류액 -->
-            <span v-if="item.participationType === 'BID'" class="text-dim tabular-nums">
-              내 입찰 {{ item.myFinalBid === null ? '—' : formatPoint(item.myFinalBid) }}
-            </span>
-            <!-- 예측: 스테이크 대비 지급액. 오차율은 서버 계산값을 그대로 쓴다 -->
-            <span
-              v-else
-              class="tabular-nums"
-              :class="item.payoutAmount ? 'text-success' : 'text-dim'"
-            >
-              {{ formatPoint(item.stakeAmount ?? 0, 'BETTING') }} →
-              {{ formatPoint(item.payoutAmount ?? 0, 'BETTING') }}
-            </span>
+            <div class="flex flex-none items-center gap-2.5">
+              <!-- 입찰: 내 입찰가와 해제된 보류액 -->
+              <span v-if="item.participationType === 'BID'" class="text-dim tabular-nums">
+                내 입찰 {{ item.myFinalBid === null ? '—' : formatPoint(item.myFinalBid) }}
+              </span>
+              <!-- 예측: 스테이크 대비 지급액. 오차율은 서버 계산값을 그대로 쓴다 -->
+              <span
+                v-else
+                class="tabular-nums"
+                :class="item.payoutAmount ? 'text-success' : 'text-dim'"
+              >
+                {{ formatPoint(item.stakeAmount ?? 0, 'BETTING') }} →
+                {{ formatPoint(item.payoutAmount ?? 0, 'BETTING') }}
+              </span>
+              <!-- 참여 목록도 전부 끝난 경매다 -->
+              <RouterLink
+                :to="{ name: 'result', params: { id: item.auctionId } }"
+                class="text-terra-d font-semibold"
+              >
+                결과 보기 →
+              </RouterLink>
+            </div>
           </div>
         </li>
       </ul>
