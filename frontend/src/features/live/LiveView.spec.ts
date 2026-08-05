@@ -49,13 +49,16 @@ vi.mock('@/shared/api/mock', async () => {
   return { ...actual, isMockApi: () => false }
 })
 
-// LiveLayout은 `#action` 슬롯에 입찰·예측 dock을 받는다. 기본 스텁은 슬롯을 렌더하지 않아
-// 마감 잠금(`inert`)이 걸렸는지 볼 수 없으므로, 그 슬롯만 흘려보내는 스텁으로 바꾼다.
+// LiveLayout은 `#action`에 입찰·예측 dock을, `#video`에 스테이지와 그 위 오버레이(따라잡기 요약,
+// S15P11A704-706)를 받는다. 기본 스텁은 슬롯을 렌더하지 않아 마감 잠금(`inert`)도 요약 카드도 볼 수
+// 없으므로, 두 슬롯을 흘려보내는 스텁으로 바꾼다. 스테이지 자체(LiveStage·VibeOverlay)는 이 스펙 밖이다.
 const mountView = () =>
   mount(LiveView, {
     global: {
       stubs: {
-        LiveLayout: { template: '<div><slot name="action" /></div>' },
+        LiveLayout: { template: '<div><slot name="video" /><slot name="action" /></div>' },
+        LiveStage: true,
+        VibeOverlay: true,
         RevealOverlay: true,
         ReportModal: true,
       },
@@ -85,27 +88,32 @@ const catchUpSummary: CatchUpSummary = {
 }
 
 describe('LiveView 중간 입장 요약 갱신', () => {
-  it('15초마다 새 발화 요약을 다시 조회한다', async () => {
+  // 와이어프레임대로 11초 뒤 스스로 접힌다(S15P11A704-706). 스테이지 위 오버레이라 계속 떠 있으면
+  // 영상을 가린다.
+  //
+  // ⚠️ 그 결과 **15초 주기 재조회(S15P11A704-700)는 사실상 발화하지 않는다** — 주기 조건에
+  // `catchUpSummaryVisible`이 있어 첫 15초 전에 카드가 접히고, 다시 켜는 경로가 없다.
+  // 조용히 죽는 종류라 여기서 잠가 둔다: 접힘 이후 호출 수가 늘지 않는 것이 지금의 계약이다.
+  it('11초 뒤 자동으로 접히고 주기 재조회도 함께 멈춘다', async () => {
     vi.useFakeTimers()
     const live = useLiveStore()
     vi.spyOn(live, 'connect').mockResolvedValue()
     vi.spyOn(live, 'disconnect').mockResolvedValue()
-    vi.mocked(getCatchUpSummary)
-      .mockResolvedValueOnce(catchUpSummary)
-      .mockResolvedValueOnce({
-        ...catchUpSummary,
-        sellerMentions: [...catchUpSummary.sellerMentions, '새 발언이 반영됐습니다'],
-      })
+    vi.mocked(getCatchUpSummary).mockResolvedValue(catchUpSummary)
 
     const wrapper = mountView()
     await flushPromises()
     expect(getCatchUpSummary).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent({ name: 'CatchUpSummaryCard' }).exists()).toBe(true)
 
-    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.advanceTimersByTimeAsync(11_000)
+    await flushPromises()
+    // 퇴장 트랜지션이 끝나고 주기 타이머가 두 번 더 지나갈 만큼 흘린다
+    await vi.advanceTimersByTimeAsync(30_000)
     await flushPromises()
 
-    expect(getCatchUpSummary).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('새 발언이 반영됐습니다')
+    expect(wrapper.findComponent({ name: 'CatchUpSummaryCard' }).exists()).toBe(false)
+    expect(getCatchUpSummary).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -117,13 +125,16 @@ describe('LiveView 중간 입장 요약 갱신', () => {
 
     const wrapper = mountView()
     await flushPromises()
-    expect(wrapper.text()).toContain('입찰 1건 · 참여 1명')
+    // 레일 집계는 아직 '—'이므로 이 문구는 요약 카드에서만 나온다
+    expect(wrapper.text()).toContain('입찰 1건')
+    expect(wrapper.text()).toContain('참여 1명')
 
     live.bidCount = 4
     live.participantCount = 3
     await flushPromises()
 
-    expect(wrapper.text()).toContain('입찰 4건 · 참여 3명')
+    expect(wrapper.text()).toContain('입찰 4건')
+    expect(wrapper.text()).toContain('참여 3명')
     wrapper.unmount()
   })
 })

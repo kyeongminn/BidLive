@@ -48,8 +48,11 @@ const auctionId = computed(() => Number(route.params.id) || 0)
 const catchUpSummary = ref<CatchUpSummary | null>(null)
 const catchUpSummaryVisible = ref(true)
 const CATCH_UP_REFRESH_INTERVAL_MS = 15_000
+/** 와이어프레임 `init.live` — 입장 700ms 뒤 뜨고 11초 뒤 스스로 접힌다 (S15P11A704-706) */
+const CATCH_UP_AUTO_HIDE_MS = 11_000
 let catchUpRequestInFlight = false
 let catchUpRefreshTimer: number | null = null
+let catchUpHideTimer: number | null = null
 
 /** 입찰 집계는 소켓이 가장 빠른 소스다. AI 문장은 주기 조회 결과를 유지한다. */
 const displayedCatchUpSummary = computed<CatchUpSummary | null>(() => {
@@ -77,6 +80,18 @@ async function loadCatchUpSummary(): Promise<void> {
     catchUpRequestInFlight = false
   }
 }
+
+// 요약이 처음 도착한 시점부터 11초를 센다 — 스테이지를 계속 덮고 있으면 영상을 가린다.
+// 한 번만 건다(타이머 가드). 15초 주기 재조회는 `catchUpSummaryVisible` 조건이 있어 접히면 함께 멈춘다.
+watch(
+  () => catchUpSummary.value !== null,
+  (hasSummary) => {
+    if (!hasSummary || catchUpHideTimer !== null) return
+    catchUpHideTimer = window.setTimeout(() => {
+      catchUpSummaryVisible.value = false
+    }, CATCH_UP_AUTO_HIDE_MS)
+  },
+)
 
 /** 레일 상단 토글 — **역할 확정 여부와 무관하게** 항상 동작한다 (docs/03 §4-1) */
 const mode = ref<'bid' | 'bet'>('bid')
@@ -323,6 +338,10 @@ onUnmounted(() => {
     window.clearInterval(catchUpRefreshTimer)
     catchUpRefreshTimer = null
   }
+  if (catchUpHideTimer !== null) {
+    window.clearTimeout(catchUpHideTimer)
+    catchUpHideTimer = null
+  }
   stopRevealFeed?.()
   stopRevealFeed = null
   // 예측 스토어는 아래 세대 가드 **밖**에서, 즉시 비운다. 이 스토어는 다음 화면에 넘겨줄 값이 없어
@@ -397,17 +416,26 @@ function onBack() {
       <LiveStage :room-id="auctionId" :fullscreen-target="fullscreenTarget" />
       <!-- FE2 — BID-04 Vibe 오버레이. 스테이지 위로 "지금 벌어지는 일" 칩이 떠오른다(S15P11A704-357) -->
       <VibeOverlay />
-    </template>
-
-    <!-- FE1 — 입찰↔예측 토글 + dock -->
-    <template #action>
-      <div class="flex flex-col gap-3">
+      <!-- AI-03 따라잡기 요약. 와이어프레임 `.catchup`이 원래 스테이지 오버레이다(S15P11A704-706) —
+           레일에 있던 동안에는 이 카드가 레일 높이를 먹어 데스크톱 채팅 패널이 잘렸다.
+           등장 지연 700ms·0.35s 페이드는 와이어프레임 그대로. 모션 최소화 선호 시 트랜지션 없이 즉시 뜬다. -->
+      <Transition
+        enter-active-class="transition duration-350 ease-out-quint delay-700 motion-reduce:transition-none"
+        enter-from-class="-translate-y-1.5 opacity-0"
+        leave-active-class="transition duration-350 ease-out-quint motion-reduce:transition-none"
+        leave-to-class="-translate-y-1.5 opacity-0"
+      >
         <CatchUpSummaryCard
           v-if="displayedCatchUpSummary !== null && catchUpSummaryVisible"
           :summary="displayedCatchUpSummary"
           @close="catchUpSummaryVisible = false"
         />
+      </Transition>
+    </template>
 
+    <!-- FE1 — 입찰↔예측 토글 + dock -->
+    <template #action>
+      <div class="flex flex-col gap-3">
         <!-- 모드 토글: 보는 건 자유. 잠기는 것은 제출뿐이라 여기엔 disabled가 없다. -->
         <div class="bg-line/50 flex flex-none gap-1 rounded-xl p-1">
           <button
