@@ -12,8 +12,37 @@ public record ChatModerationJob(
 	long memberId,
 	String filteredContent,
 	boolean question,
+	String roomTitle,
+	String productDescription,
+	String productCategoryCode,
 	Instant createdAt
 ) {
+
+	/**
+	 * Keeps jobs created before room context was added readable during a rolling
+	 * deployment. New question jobs are created with the context-aware
+	 * constructor below.
+	 */
+	public ChatModerationJob(
+		long auctionId,
+		ChatMessageId messageId,
+		long memberId,
+		String filteredContent,
+		boolean question,
+		Instant createdAt
+	) {
+		this(
+			auctionId,
+			messageId,
+			memberId,
+			filteredContent,
+			question,
+			null,
+			null,
+			null,
+			createdAt
+		);
+	}
 
 	public ChatModerationJob {
 		if (auctionId <= 0 || memberId <= 0) {
@@ -28,5 +57,25 @@ public record ChatModerationJob(
 				"filteredContent length must be between 1 and 250"
 			);
 		}
+		roomTitle = normalizeOptional(roomTitle, "roomTitle");
+		productDescription = normalizeOptional(
+			productDescription,
+			"productDescription"
+		);
+		productCategoryCode = normalizeOptional(
+			productCategoryCode,
+			"productCategoryCode"
+		);
+	}
+
+	private static String normalizeOptional(String value, String fieldName) {
+		if (value == null) {
+			return null;
+		}
+		String normalized = value.strip();
+		if (normalized.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must not be blank");
+		}
+		return normalized;
 	}
 }

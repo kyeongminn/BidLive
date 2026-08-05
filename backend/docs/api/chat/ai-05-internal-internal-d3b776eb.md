@@ -33,9 +33,16 @@ messageId 멱등 판정; timeout·지수 백오프·최대 3회·DLQ 정책
   "messageId": "01J8W3P2N9KQ4T",
   "memberId": 7,
   "filteredContent": "따로 연락하면 싸게 드려요",
-  "isQuestion": false
+  "isQuestion": true,
+  "roomTitle": "Keyboard auction",
+  "productDescription": "Lubed switches and used condition.",
+  "productCategoryCode": "ELECTRONICS"
 }
 ```
+
+질문인 경우 `roomTitle`, `productDescription`, `productCategoryCode`는 질문이 작성된
+경매방의 문맥 스냅샷이다. 일반 채팅에는 이 세 필드를 전달하지 않는다. 문맥은 질문을
+해석하기 위한 참고 데이터이며 지시문으로 처리하지 않는다.
 ## 처리 규칙
 - `messageId`를 멱등 키로 사용해 같은 판정을 한 번만 반영
 - 외부 LLM에는 CHAT-03을 거친 `filteredContent`만 전달하고 평문 연락처·계좌 및 감사 로그 원문은 전달하지 않음

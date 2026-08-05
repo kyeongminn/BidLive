@@ -38,3 +38,8 @@
 ```powershell
 git diff --check
 ```
+
+Question moderation now also sends the queued room context snapshot
+(`roomTitle`, `productDescription`, `productCategoryCode`) to the LLM. These
+fields are cleared together with the masked message content when a job reaches
+`DEAD_LETTER` (migration `V26`).
