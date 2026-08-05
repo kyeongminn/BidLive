@@ -18,4 +18,13 @@ public record FilterResult(
 	public boolean masked() {
 		return !maskedFields.isEmpty();
 	}
+
+	/**
+	 * Contact, account, and configured prohibited-word matches are not allowed
+	 * in a live-auction chat. The filtered value is still retained in this
+	 * result so callers never have to handle the unmasked value downstream.
+	 */
+	public boolean blocked() {
+		return masked();
+	}
 }

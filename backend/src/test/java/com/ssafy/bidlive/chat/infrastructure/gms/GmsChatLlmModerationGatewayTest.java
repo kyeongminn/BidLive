@@ -75,8 +75,13 @@ class GmsChatLlmModerationGatewayTest {
 	@Test
 	void keepsOrdinaryChatModerationLenient() {
 		assertThat(GmsChatLlmModerationGateway.SYSTEM_PROMPT)
-			.contains("For question=false (ordinary chat), default to ALLOW")
-			.contains("When the evidence is ambiguous or incomplete, use ALLOW")
-			.contains("use WARNING only for a clear, direct off-platform trade");
+			.contains("For question=false (ordinary chat), use only ALLOW or BLOCKED")
+			.contains("Use BLOCKED with reason TOXIC_CONTENT")
+			.contains("Use BLOCKED with reason PROHIBITED_GOODS")
+			.contains("Use BLOCKED with reason OFF_PLATFORM_TRADE")
+			.contains("Use BLOCKED with reason AUCTION_MANIPULATION")
+			.contains("Use BLOCKED with reason ADVERTISING_SPAM")
+			.contains("If the evidence is")
+			.contains("ambiguous or incomplete, use ALLOW");
 	}
 }

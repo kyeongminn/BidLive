@@ -210,6 +210,9 @@ public class ChatSendService {
 			contentFilter.filter(validated.content().value()),
 			"contentFilter result"
 		);
+		if (filtered.blocked()) {
+			throw new ChatSendException(ChatSendErrorCode.CHAT_CONTENT_INVALID);
+		}
 		return new ChatMessage(
 			messageIdGenerator.nextId(),
 			validated.clientMessageId(),

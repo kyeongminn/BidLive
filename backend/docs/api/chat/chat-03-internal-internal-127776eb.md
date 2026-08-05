@@ -33,14 +33,16 @@ FilterResult filter(String content)
 ## 처리 규칙
 - 금칙어는 5분 주기 인메모리 캐시에서 매칭
 - 전화번호·메신저 ID·계좌 패턴은 설정된 규칙으로 탐지
-- 탐지 구간만 `*`로 치환하고 `maskedFields`에 유형 기록
+- 탐지 구간은 `*`로 치환하고 `maskedFields`에 유형을 기록한 뒤 `CHAT_CONTENT_INVALID`로 즉시 거부
+- 금칙어·연락처·계좌가 포함된 메시지는 저장·송출하지 않음
 - 캐시 갱신 실패 시 마지막 정상 캐시 유지
 - 필터·감사 로그 실패가 채팅 전송 트랜잭션을 롤백하지 않음
 ## 결과 예시
 ```json
 {
   "filteredContent": "카톡 ******으로 연락 주세요",
-  "maskedFields": ["CONTACT"]
+  "maskedFields": ["CONTACT"],
+  "blocked": true
 }
 ```
 ## 감사 로그 보안
@@ -66,6 +68,7 @@ FilterResult filter(String content)
 </table>
 ## 필수 테스트
 - 금칙어·전화번호·메신저·계좌 및 겹치는 패턴
+- 민감정보·금칙어 탐지 시 저장·송출 전 즉시 거부
 - 정상 문장 무변경
 - 캐시 무중단 교체
 - DB·애플리케이션 로그의 평문 원문 미노출

@@ -43,3 +43,8 @@ Question moderation now also sends the queued room context snapshot
 (`roomTitle`, `productDescription`, `productCategoryCode`) to the LLM. These
 fields are cleared together with the masked message content when a job reaches
 `DEAD_LETTER` (migration `V26`).
+
+The chat send path now rejects messages when the synchronous filter detects a
+configured prohibited word, phone number, messenger ID, or account number.
+Those messages are not persisted or broadcast; the masked representation is
+kept only as an in-process filtering result.
