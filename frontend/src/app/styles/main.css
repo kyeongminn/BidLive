@@ -52,3 +52,12 @@
 body {
   @apply bg-cream text-ink font-sans antialiased;
 }
+
+/* Tailwind v4는 버튼 기본 커서가 default(화살표)다 — 클릭 가능 여부가 안 보인다.
+   공식 업그레이드 가이드의 전역 보정 스니펫. disabled는 각자 not-allowed를 유지한다. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
