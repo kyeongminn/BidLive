@@ -13,7 +13,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { OpenVidu, Publisher, Session } from 'openvidu-browser'
 import { isMockApi } from '@/shared/api/mock'
 import { useLiveStore } from '@/stores/live'
-import { issuePublisherToken } from './api'
+import { issuePublisherToken, uploadCatchUpAudioChunk } from './api'
 import type { FaceMosaic } from './useFaceMosaic'
 
 type PreviewStatus = 'starting' | 'ready' | 'denied'
@@ -41,6 +41,16 @@ let disposed = false
 // 모자이크 파이프라인과, 그 입력으로 쓰는 카메라 트랙 클론(끌 때 원본으로 되돌릴 트랙이기도 하다).
 let mosaic: FaceMosaic | null = null
 let mosaicSource: MediaStreamTrack | null = null
+
+// AI-03 STT 입력. MediaRecorder의 timeslice 조각은 단독 재생이 불가능한 브라우저가 있어,
+// 짧게 start→stop한 **완결 파일**을 순서대로 보낸다. 마이크 수집과 Credit 사용을 승인한 환경에서만 켠다.
+const sttCaptureEnabled = import.meta.env.VITE_STT_CAPTURE_ENABLED === 'true'
+const STT_CHUNK_DURATION_MS = 15_000
+const STT_MIME_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+let sttRecorder: MediaRecorder | null = null
+let sttStopTimer: ReturnType<typeof setTimeout> | null = null
+let sttSequence = 0
+let discardSttChunk = false
 
 const overlayText = computed(() => {
   if (status.value === 'starting') return '카메라 준비 중…'
@@ -82,6 +92,81 @@ function toggleCamera(): void {
 function toggleMic(): void {
   micOn.value = !micOn.value
   publisher?.publishAudio(micOn.value)
+  if (micOn.value) startSttCapture()
+  else stopSttCapture(false)
+}
+
+function supportedSttMimeType(): string | undefined {
+  if (typeof MediaRecorder === 'undefined') return undefined
+  return STT_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type))
+}
+
+/** 방송 중인 판매자 마이크 트랙을 15초 단위 파일로 순차 수집한다. */
+function startSttCapture(): void {
+  if (
+    !sttCaptureEnabled ||
+    disposed ||
+    !broadcasting ||
+    live.auctionStatus !== 'LIVE' ||
+    !micOn.value ||
+    sttRecorder !== null ||
+    typeof MediaRecorder === 'undefined'
+  ) {
+    return
+  }
+  const roomId = live.roomId
+  const track = publisher?.stream?.getMediaStream?.()?.getAudioTracks()[0]
+  if (roomId === null || !track || track.readyState !== 'live') return
+
+  const mimeType = supportedSttMimeType()
+  const inputStream = new MediaStream([track])
+  const recorder = new MediaRecorder(inputStream, mimeType ? { mimeType } : undefined)
+  const parts: BlobPart[] = []
+  const startedAt = new Date()
+  discardSttChunk = false
+  sttRecorder = recorder
+
+  recorder.addEventListener('dataavailable', (event) => {
+    if (event.data.size > 0) parts.push(event.data)
+  })
+  recorder.addEventListener('stop', () => {
+    if (sttStopTimer !== null) clearTimeout(sttStopTimer)
+    sttStopTimer = null
+    sttRecorder = null
+
+    if (!discardSttChunk && parts.length > 0) {
+      const sequence = sttSequence++
+      const audio = new Blob(parts, { type: recorder.mimeType || mimeType || 'audio/webm' })
+      void uploadCatchUpAudioChunk(roomId, {
+        sequence,
+        startedAt: startedAt.toISOString(),
+        endedAt: new Date().toISOString(),
+        audio,
+      }).catch((error) => {
+        // 요약 보조 기능 실패는 송출을 막지 않는다. 바이너리·발화 내용은 로그에 남기지 않는다.
+        console.warn('[live/media] 방송 요약용 음성 청크 전송 실패:', error)
+      })
+    }
+
+    if (!disposed && broadcasting && live.auctionStatus === 'LIVE' && micOn.value) {
+      queueMicrotask(startSttCapture)
+    }
+  })
+  recorder.addEventListener('error', (event) => {
+    console.warn('[live/media] 방송 요약용 음성 수집 실패:', event)
+  })
+  recorder.start()
+  sttStopTimer = setTimeout(() => {
+    if (recorder.state !== 'inactive') recorder.stop()
+  }, STT_CHUNK_DURATION_MS)
+}
+
+/** 현재 파일을 닫는다. discard=true는 화면 이탈처럼 전송할 필요가 없는 경우다. */
+function stopSttCapture(discard: boolean): void {
+  if (sttStopTimer !== null) clearTimeout(sttStopTimer)
+  sttStopTimer = null
+  discardSttChunk = discard
+  if (sttRecorder?.state !== 'inactive') sttRecorder?.stop()
 }
 
 /**
@@ -246,6 +331,7 @@ async function startBroadcast(): Promise<void> {
     }
     await session.publish(publisher)
     broadcastError.value = false
+    startSttCapture()
   } catch (error) {
     console.warn('[live/media] 송출 시작 실패:', error)
     session?.disconnect()
@@ -270,6 +356,7 @@ watch(
   () => [live.auctionStatus, status.value] as const,
   ([auctionStatus, previewStatus]) => {
     if (auctionStatus === 'LIVE' && previewStatus === 'ready') void startBroadcast()
+    if (auctionStatus !== 'LIVE') stopSttCapture(false)
   },
 )
 
@@ -278,6 +365,7 @@ watch(
 
 onUnmounted(() => {
   disposed = true
+  stopSttCapture(true)
   session?.disconnect() // 송출 세션 종료(연결됐던 경우)
   session = null
   stopTracks() // 로컬 트랙 해제 — 세션이 없던(프리뷰만) 경우에도 장치를 푼다

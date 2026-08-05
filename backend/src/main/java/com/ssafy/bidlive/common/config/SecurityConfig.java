@@ -155,7 +155,12 @@ public class SecurityConfig {
 				.requestMatchers(
 					HttpMethod.POST,
 					"/api/v1/auction-rooms/*/start",
-					"/api/v1/auction-rooms/*/join"
+					"/api/v1/auction-rooms/*/join",
+					"/api/v1/auction-rooms/*/stt/chunks"
+				).authenticated()
+				.requestMatchers(
+					HttpMethod.GET,
+					"/api/v1/auction-rooms/*/catch-up-summary"
 				).authenticated()
 				.requestMatchers(
 					HttpMethod.GET,
@@ -215,6 +220,7 @@ public class SecurityConfig {
 					// (ROOM-05 방송 시작 · ROOM-07 대기방 입장)
 					"/api/v1/auction-rooms/*/start",
 					"/api/v1/auction-rooms/*/join",
+					"/api/v1/auction-rooms/*/stt/chunks",
 					"/api/v1/auctions/*/bids",
 					"/api/v1/auctions/*/extensions",
 					"/api/v1/auctions/*/chat/pin",

@@ -32,15 +32,18 @@ class AuctionRoomJoinServiceTest {
 
 	private AuctionRoomJoinPersistence persistence;
 	private MemberPersistence memberPersistence;
+	private CatchUpSummaryAvailability catchUpSummaryAvailability;
 	private AuctionRoomJoinService service;
 
 	@BeforeEach
 	void setUp() {
 		persistence = mock(AuctionRoomJoinPersistence.class);
 		memberPersistence = mock(MemberPersistence.class);
+		catchUpSummaryAvailability = mock(CatchUpSummaryAvailability.class);
 		service = new AuctionRoomJoinService(
 			persistence,
 			memberPersistence,
+			catchUpSummaryAvailability,
 			Clock.fixed(NOW, ZoneOffset.UTC)
 		);
 		givenMemberStatus(MemberStatus.ACTIVE);
@@ -77,8 +80,17 @@ class AuctionRoomJoinServiceTest {
 		assertThat(result.predictionAllowed()).isTrue();
 		assertThat(result.scheduledAt()).isNull();
 		assertThat(result.roomDestination()).isNull();
-		// AI-03이 아직 없다 — 조회할 수 없는데 true를 주면 프론트가 없는 요약을 부르러 간다
+		// 아직 이벤트·STT 소스가 없으면 조회 버튼을 열지 않는다.
 		assertThat(result.catchUpSummaryAvailable()).isFalse();
+	}
+
+	@Test
+	void announcesCatchUpSummaryWhenRoomHasSummarySource() {
+		givenTarget(target("LIVE", "PUBLIC", false));
+		when(catchUpSummaryAvailability.isAvailable(AUCTION_ID)).thenReturn(true);
+
+		assertThat(service.joinRoom(AUCTION_ID, VIEWER_ID).catchUpSummaryAvailable())
+			.isTrue();
 	}
 
 	@Test

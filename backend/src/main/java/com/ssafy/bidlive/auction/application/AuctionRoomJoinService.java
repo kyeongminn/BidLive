@@ -26,31 +26,43 @@ public class AuctionRoomJoinService {
 	private static final String CHAT_DESTINATION_PATTERN = "/topic/auctions/%d/chat";
 	private static final String VIEWERS_DESTINATION_PATTERN = "/topic/auctions/%d/viewers";
 
-	/**
-	 * AI-03(중간 입장 요약 조회)이 아직 구현되지 않았다. 조회할 수 없는데 `true`를 주면 프론트가
-	 * 없는 요약을 부르러 간다.
-	 */
-	private static final boolean CATCH_UP_SUMMARY_AVAILABLE = false;
-
 	private final AuctionRoomJoinPersistence joinPersistence;
 	private final MemberPersistence memberPersistence;
+	private final CatchUpSummaryAvailability catchUpSummaryAvailability;
 	private final Clock clock;
 
 	@Autowired
 	public AuctionRoomJoinService(
 		AuctionRoomJoinPersistence joinPersistence,
-		MemberPersistence memberPersistence
+		MemberPersistence memberPersistence,
+		CatchUpSummaryAvailability catchUpSummaryAvailability
 	) {
-		this(joinPersistence, memberPersistence, Clock.systemUTC());
+		this(
+			joinPersistence,
+			memberPersistence,
+			catchUpSummaryAvailability,
+			Clock.systemUTC()
+		);
 	}
 
+	/** 기존 단위 테스트와 기술 독립 생성 경로는 요약 소스가 없는 상태를 기본으로 둔다. */
 	AuctionRoomJoinService(
 		AuctionRoomJoinPersistence joinPersistence,
 		MemberPersistence memberPersistence,
 		Clock clock
 	) {
+		this(joinPersistence, memberPersistence, auctionId -> false, clock);
+	}
+
+	AuctionRoomJoinService(
+		AuctionRoomJoinPersistence joinPersistence,
+		MemberPersistence memberPersistence,
+		CatchUpSummaryAvailability catchUpSummaryAvailability,
+		Clock clock
+	) {
 		this.joinPersistence = joinPersistence;
 		this.memberPersistence = memberPersistence;
+		this.catchUpSummaryAvailability = catchUpSummaryAvailability;
 		this.clock = clock;
 	}
 
@@ -135,7 +147,7 @@ public class AuctionRoomJoinService {
 			null,
 			null,
 			null,
-			CATCH_UP_SUMMARY_AVAILABLE
+			catchUpSummaryAvailability.isAvailable(auctionId)
 		);
 	}
 }

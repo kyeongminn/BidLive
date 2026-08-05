@@ -65,3 +65,13 @@ app:
     secret-base64: dGVzdC1qd3Qtc2VjcmV0LW11c3QtYmUtYXQtbGVhc3QtMzItYnl0ZXMtbG9uZw==
     access-token-ttl: 30m
     refresh-token-ttl: 14d
+  catch-up-summary:
+    cache-ttl: 2m
+    source-ttl: 6h
+    max-audio-chunk-bytes: 2097152
+    allowed-audio-types: audio/webm,audio/ogg,audio/wav,audio/x-wav
+    stt-enabled: false
+    transcription-path: /audio/transcriptions
+    transcription-model: test-transcription-model
+    ai-summary-enabled: true
+    summary-model: test-summary-model

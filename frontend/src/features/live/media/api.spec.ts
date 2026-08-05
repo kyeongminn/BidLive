@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '@/shared/api/http'
 import { API_ERROR_CODE, hasErrorCode } from '@/shared/api/errors'
-import { issuePublisherToken, issueSubscriberToken, type LiveTokenEnvelope } from './api'
+import {
+  issuePublisherToken,
+  issueSubscriberToken,
+  uploadCatchUpAudioChunk,
+  type LiveTokenEnvelope,
+} from './api'
 
 // LIVE-01 미디어 토큰 봉투를 잠근다 (S15P11A704-521).
 //
@@ -87,5 +92,29 @@ describe('미디어 토큰 발급', () => {
     vi.spyOn(http, 'post').mockResolvedValue(envelope('SUBSCRIBER', ''))
 
     await expect(issueSubscriberToken(7)).rejects.toSatisfy(isShapeError)
+  })
+})
+
+describe('방송 요약 음성 청크', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('완결된 음성 파일과 순서·구간 시각을 multipart로 보낸다', async () => {
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ status: 202, data: undefined })
+
+    await uploadCatchUpAudioChunk(7, {
+      sequence: 3,
+      startedAt: '2026-07-31T09:00:00.000Z',
+      endedAt: '2026-07-31T09:00:15.000Z',
+      audio: new Blob(['audio'], { type: 'audio/webm' }),
+    })
+
+    expect(post.mock.calls[0][0]).toBe('/auction-rooms/7/stt/chunks')
+    const form = post.mock.calls[0][1] as FormData
+    expect(form.get('sequence')).toBe('3')
+    expect(form.get('startedAt')).toBe('2026-07-31T09:00:00.000Z')
+    expect(form.get('endedAt')).toBe('2026-07-31T09:00:15.000Z')
+    expect(form.get('audio')).toBeInstanceOf(Blob)
   })
 })

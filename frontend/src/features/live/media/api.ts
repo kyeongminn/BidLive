@@ -18,6 +18,13 @@ import { http } from '@/shared/api/http'
 import { isMockApi, mockDelay } from '@/shared/api/mock'
 import type { IsoDateTime } from '@/shared/api/types'
 
+export interface CatchUpAudioChunk {
+  sequence: number
+  startedAt: IsoDateTime
+  endedAt: IsoDateTime
+  audio: Blob
+}
+
 /**
  * 호출부 계약 — `LiveStage`·`PublisherPreview`가 `const { token } = await ...`로 받는 모양이다.
  * 서버 응답이 봉투로 바뀌어도 **이 계약은 유지**한다(S15P11A704-521).
@@ -111,6 +118,22 @@ export async function endLiveStream(roomId: number): Promise<void> {
     return
   }
   await http.post<void>(`${liveBasePath(roomId)}/end`)
+}
+
+/**
+ * AI-03 판매자 음성 청크 접수. 서버는 202만 반환하고 STT는 별도 실행기에서 처리한다.
+ * 브라우저가 만든 완결된 Blob만 보내며 원본 음성을 DB에 영구 저장하지 않는다.
+ */
+export async function uploadCatchUpAudioChunk(
+  auctionId: number,
+  chunk: CatchUpAudioChunk,
+): Promise<void> {
+  const form = new FormData()
+  form.append('sequence', String(chunk.sequence))
+  form.append('startedAt', chunk.startedAt)
+  form.append('endedAt', chunk.endedAt)
+  form.append('audio', chunk.audio, `chunk-${chunk.sequence}.webm`)
+  await http.post<void>(`/auction-rooms/${auctionId}/stt/chunks`, form)
 }
 
 // LIVE-06 낙찰 스냅샷은 FE가 올리지 않는다 — BE 명세(POST /rooms/{roomId}/live/snapshot, body `{ dealId }`)상

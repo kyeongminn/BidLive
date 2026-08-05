@@ -26,11 +26,13 @@ import { useRevealState } from '@/features/result/revealState'
 import type { PlaceBidResponse } from '@/shared/api/bids'
 import { asRevealScenario, startMockRevealFeed } from '@/mocks/resultReveal'
 import { isMockApi } from '@/shared/api/mock'
+import { getCatchUpSummary, type CatchUpSummary } from '@/shared/api/rooms'
 import LiveStage from '@/features/live/media/LiveStage.vue'
 import VibeOverlay from '@/features/live/media/VibeOverlay.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
 import ReportModal from '@/features/report/ReportModal.vue'
 import { useAuctionReport } from '@/features/report/useAuctionReport'
+import CatchUpSummaryCard from './CatchUpSummaryCard.vue'
 import LiveLayout from './LiveLayout.vue'
 
 const route = useRoute()
@@ -43,6 +45,19 @@ const room = useRoomStore()
 const prediction = usePredictionStore()
 
 const auctionId = computed(() => Number(route.params.id) || 0)
+const catchUpSummary = ref<CatchUpSummary | null>(null)
+const catchUpSummaryVisible = ref(true)
+
+/** AI-03은 보조 기능이다. 204·호출 실패 모두 라이브 입장과 거래 흐름에 영향을 주지 않는다. */
+async function loadCatchUpSummary(): Promise<void> {
+  if (isMockApi() || auctionId.value <= 0) return
+  try {
+    catchUpSummary.value = await getCatchUpSummary(auctionId.value)
+  } catch (error) {
+    console.warn('[live] 중간 입장 요약을 불러오지 못했습니다:', error)
+    catchUpSummary.value = null
+  }
+}
 
 /** 레일 상단 토글 — **역할 확정 여부와 무관하게** 항상 동작한다 (docs/03 §4-1) */
 const mode = ref<'bid' | 'bet'>('bid')
@@ -265,6 +280,7 @@ onMounted(() => {
   //   실: connectLiveSocket(토픽 구독 + WS-03 스냅샷 복원 + 채팅 SEND 주입)
   // 이로써 집계·Vibe·채팅·시청자 수·잠금 복원이 모두 live 스토어를 단일 소스로 흐른다.
   void live.connect(auctionId.value)
+  void loadCatchUpSummary()
 
   // `?reveal=sold|nosale|canceled` 딥링크는 **목 전용 시연 경로**다 — 경매를 실제로 끝내지 않고
   // 연출만 확인한다. 실서버는 위 `live.endEvent` watch가 같은 자리를 채운다.
@@ -354,6 +370,12 @@ function onBack() {
     <!-- FE1 — 입찰↔예측 토글 + dock -->
     <template #action>
       <div class="flex flex-col gap-3">
+        <CatchUpSummaryCard
+          v-if="catchUpSummary !== null && catchUpSummaryVisible"
+          :summary="catchUpSummary"
+          @close="catchUpSummaryVisible = false"
+        />
+
         <!-- 모드 토글: 보는 건 자유. 잠기는 것은 제출뿐이라 여기엔 disabled가 없다. -->
         <div class="bg-line/50 flex flex-none gap-1 rounded-xl p-1">
           <button

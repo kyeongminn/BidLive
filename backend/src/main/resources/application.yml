@@ -129,3 +129,16 @@ app:
     max-size: "${PRODUCT_IMAGE_MAX_SIZE:5MB}"
     allowed-content-types: "${PRODUCT_IMAGE_ALLOWED_CONTENT_TYPES:image/jpeg,image/png,image/webp}"
     key-prefix: "${PRODUCT_IMAGE_KEY_PREFIX:products}"
+  catch-up-summary:
+    # 조회마다 AI를 다시 부르지 않고 방별 최신 요약을 최대 2분 재사용한다.
+    cache-ttl: "${CATCH_UP_SUMMARY_CACHE_TTL:2m}"
+    # 방송 중 재접속을 고려해 공개 집계와 STT 문장은 방송보다 길게, 영구 저장은 하지 않는다.
+    source-ttl: "${CATCH_UP_SUMMARY_SOURCE_TTL:6h}"
+    max-audio-chunk-bytes: "${CATCH_UP_MAX_AUDIO_CHUNK_BYTES:2097152}"
+    allowed-audio-types: "${CATCH_UP_ALLOWED_AUDIO_TYPES:audio/webm,audio/ogg,audio/wav,audio/x-wav}"
+    # GMS Whisper 호출은 지원된다. 마이크 수집과 Credit 사용을 승인한 환경에서만 명시적으로 켠다.
+    stt-enabled: "${GMS_STT_ENABLED:false}"
+    transcription-path: "${GMS_TRANSCRIPTION_PATH:/audio/transcriptions}"
+    transcription-model: "${GMS_TRANSCRIPTION_MODEL:whisper-1}"
+    ai-summary-enabled: "${GMS_CATCH_UP_SUMMARY_ENABLED:true}"
+    summary-model: "${GMS_CATCH_UP_SUMMARY_MODEL:gpt-4o-mini}"
