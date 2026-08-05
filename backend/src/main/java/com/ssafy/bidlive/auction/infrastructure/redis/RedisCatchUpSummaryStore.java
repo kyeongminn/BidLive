@@ -44,12 +44,47 @@ public class RedisCatchUpSummaryStore implements CatchUpSummaryStore {
 	}
 
 	@Override
-	public void saveSummary(long auctionId, CatchUpSummaryResult summary, Duration ttl) {
+	public void saveSummary(
+		long auctionId,
+		CatchUpSummaryResult summary,
+		long transcriptRevision,
+		Duration ttl
+	) {
 		redisTemplate.opsForValue().set(
 			CatchUpRedisKey.summary(auctionId),
 			write(summary),
 			ttl
 		);
+		redisTemplate.opsForValue().set(
+			CatchUpRedisKey.summaryRevision(auctionId),
+			Long.toString(transcriptRevision),
+			ttl
+		);
+	}
+
+	@Override
+	public long findTranscriptRevision(long auctionId) {
+		return revision(CatchUpRedisKey.transcriptRevision(auctionId));
+	}
+
+	@Override
+	public long findSummaryRevision(long auctionId) {
+		return revision(CatchUpRedisKey.summaryRevision(auctionId));
+	}
+
+	@Override
+	public boolean claimSummaryRefresh(long auctionId, Duration ttl) {
+		Boolean claimed = redisTemplate.opsForValue().setIfAbsent(
+			CatchUpRedisKey.summaryRefreshLock(auctionId),
+			"1",
+			ttl
+		);
+		return Boolean.TRUE.equals(claimed);
+	}
+
+	@Override
+	public void releaseSummaryRefresh(long auctionId) {
+		redisTemplate.delete(CatchUpRedisKey.summaryRefreshLock(auctionId));
 	}
 
 	@Override
@@ -154,12 +189,17 @@ public class RedisCatchUpSummaryStore implements CatchUpSummaryStore {
 		Duration ttl
 	) {
 		String key = CatchUpRedisKey.transcripts(auctionId);
-		redisTemplate.opsForHash().putIfAbsent(
+		Boolean added = redisTemplate.opsForHash().putIfAbsent(
 			key,
 			Long.toString(segment.sequence()),
 			write(segment)
 		);
 		redisTemplate.expire(key, ttl);
+		if (Boolean.TRUE.equals(added)) {
+			String revisionKey = CatchUpRedisKey.transcriptRevision(auctionId);
+			redisTemplate.opsForValue().increment(revisionKey);
+			redisTemplate.expire(revisionKey, ttl);
+		}
 	}
 
 	private void putState(long auctionId, Map<String, String> values, Duration ttl) {
@@ -170,6 +210,11 @@ public class RedisCatchUpSummaryStore implements CatchUpSummaryStore {
 
 	private boolean hasKey(String key) {
 		return Boolean.TRUE.equals(redisTemplate.hasKey(key));
+	}
+
+	private long revision(String key) {
+		String value = redisTemplate.opsForValue().get(key);
+		return value == null ? 0 : Long.parseLong(value);
 	}
 
 	private String write(Object value) {

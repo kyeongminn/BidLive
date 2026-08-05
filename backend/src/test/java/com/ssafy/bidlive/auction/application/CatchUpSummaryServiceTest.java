@@ -3,8 +3,10 @@ package com.ssafy.bidlive.auction.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -59,6 +61,7 @@ class CatchUpSummaryServiceTest {
 		when(member.getStatus()).thenReturn(MemberStatus.ACTIVE);
 		when(memberPersistence.findById(VIEWER_ID)).thenReturn(Optional.of(member));
 		when(store.findSummary(AUCTION_ID)).thenReturn(Optional.empty());
+		when(store.claimSummaryRefresh(AUCTION_ID, Duration.ofMinutes(1))).thenReturn(true);
 	}
 
 	@Test
@@ -84,7 +87,110 @@ class CatchUpSummaryServiceTest {
 		verify(aiGateway).summarize(org.mockito.ArgumentMatchers.argThat(
 			segments -> !segments.getFirst().text().contains("seller@example.com")
 		));
-		verify(store).saveSummary(eq(AUCTION_ID), eq(result), eq(Duration.ofMinutes(2)));
+		verify(store).saveSummary(
+			eq(AUCTION_ID),
+			eq(result),
+			eq(0L),
+			eq(Duration.ofMinutes(2))
+		);
+		verify(store).releaseSummaryRefresh(AUCTION_ID);
+	}
+
+	@Test
+	void overlaysLatestBidCountsWithoutRegeneratingCachedAiSummary() {
+		CatchUpSummaryResult cached = cachedSummary(0, 0, List.of("구성품은 모두 포함됩니다"));
+		when(store.findSummary(AUCTION_ID)).thenReturn(Optional.of(cached));
+		when(store.findSummaryRevision(AUCTION_ID)).thenReturn(3L);
+		when(store.findTranscriptRevision(AUCTION_ID)).thenReturn(3L);
+		when(store.findRoomEvents(AUCTION_ID)).thenReturn(Optional.of(
+			new CatchUpRoomEventState(4, 3, 1, 5, NOW.minusSeconds(480), END_AT)
+		));
+
+		CatchUpSummaryResult result = service.getSummary(AUCTION_ID, VIEWER_ID).orElseThrow();
+
+		assertThat(result.bidCount()).isEqualTo(4);
+		assertThat(result.participantCount()).isEqualTo(3);
+		assertThat(result.extensionCount()).isEqualTo(1);
+		assertThat(result.sellerMentions()).containsExactly("구성품은 모두 포함됩니다");
+		verify(aiGateway, never()).summarize(any());
+	}
+
+	@Test
+	void regeneratesAiSummaryWhenANewerTranscriptRevisionExists() {
+		CatchUpSummaryResult cached = cachedSummary(1, 1, List.of("기존 요약"));
+		when(store.findSummary(AUCTION_ID)).thenReturn(Optional.of(cached));
+		when(store.findSummaryRevision(AUCTION_ID)).thenReturn(1L);
+		when(store.findTranscriptRevision(AUCTION_ID)).thenReturn(2L);
+		when(store.findRoomEvents(AUCTION_ID)).thenReturn(Optional.of(
+			new CatchUpRoomEventState(2, 2, 0, 0, NOW.minusSeconds(480), END_AT)
+		));
+		when(store.findTranscripts(AUCTION_ID)).thenReturn(List.of(
+			new CatchUpTranscriptSegment(2, "새로운 구성품 설명", NOW.minusSeconds(20), NOW)
+		));
+		when(aiGateway.summarize(any())).thenReturn(List.of("새로운 구성품 설명"));
+
+		CatchUpSummaryResult result = service.getSummary(AUCTION_ID, VIEWER_ID).orElseThrow();
+
+		assertThat(result.sellerMentions()).containsExactly("새로운 구성품 설명");
+		verify(store).saveSummary(
+			eq(AUCTION_ID),
+			eq(result),
+			eq(2L),
+			eq(Duration.ofMinutes(2))
+		);
+	}
+
+	@Test
+	void reusesAiTextDuringMinimumRefreshIntervalButStillUpdatesCounts() {
+		CatchUpSummaryResult cached = new CatchUpSummaryResult(
+			AUCTION_ID,
+			NOW.minusSeconds(10),
+			NOW.plusSeconds(110),
+			0,
+			0,
+			0,
+			0,
+			List.of("기존 요약"),
+			NOW.minusSeconds(10),
+			END_AT,
+			CatchUpSummarySourceType.STT_AND_ROOM_EVENT
+		);
+		when(store.findSummary(AUCTION_ID)).thenReturn(Optional.of(cached));
+		when(store.findSummaryRevision(AUCTION_ID)).thenReturn(1L);
+		when(store.findTranscriptRevision(AUCTION_ID)).thenReturn(2L);
+		when(store.findRoomEvents(AUCTION_ID)).thenReturn(Optional.of(
+			new CatchUpRoomEventState(3, 2, 0, 0, NOW.minusSeconds(480), END_AT)
+		));
+
+		CatchUpSummaryResult result = service.getSummary(AUCTION_ID, VIEWER_ID).orElseThrow();
+
+		assertThat(result.sellerMentions()).containsExactly("기존 요약");
+		assertThat(result.bidCount()).isEqualTo(3);
+		assertThat(result.participantCount()).isEqualTo(2);
+		verify(aiGateway, never()).summarize(any());
+		verify(store, never()).claimSummaryRefresh(anyLong(), any());
+	}
+
+	@Test
+	void returnsStaleTextWithLatestCountsWhileAnotherRequestRefreshesIt() {
+		CatchUpSummaryResult cached = cachedSummary(0, 0, List.of("기존 요약"));
+		when(store.findSummary(AUCTION_ID)).thenReturn(Optional.of(cached));
+		when(store.findSummaryRevision(AUCTION_ID)).thenReturn(1L);
+		when(store.findTranscriptRevision(AUCTION_ID)).thenReturn(2L);
+		when(store.findRoomEvents(AUCTION_ID)).thenReturn(Optional.of(
+			new CatchUpRoomEventState(5, 4, 0, 0, NOW.minusSeconds(480), END_AT)
+		));
+		when(store.findTranscripts(AUCTION_ID)).thenReturn(List.of(
+			new CatchUpTranscriptSegment(2, "새 발언", NOW.minusSeconds(20), NOW)
+		));
+		when(store.claimSummaryRefresh(AUCTION_ID, Duration.ofMinutes(1))).thenReturn(false);
+
+		CatchUpSummaryResult result = service.getSummary(AUCTION_ID, VIEWER_ID).orElseThrow();
+
+		assertThat(result.sellerMentions()).containsExactly("기존 요약");
+		assertThat(result.bidCount()).isEqualTo(5);
+		assertThat(result.participantCount()).isEqualTo(4);
+		verify(aiGateway, never()).summarize(any());
 	}
 
 	@Test
@@ -122,5 +228,25 @@ class CatchUpSummaryServiceTest {
 			.isInstanceOfSatisfying(CatchUpSummaryException.class, exception ->
 				assertThat(exception.code()).isEqualTo(CatchUpSummaryErrorCode.AUCTION_NOT_STARTED)
 			);
+	}
+
+	private static CatchUpSummaryResult cachedSummary(
+		long bidCount,
+		long participantCount,
+		List<String> sellerMentions
+	) {
+		return new CatchUpSummaryResult(
+			AUCTION_ID,
+			NOW.minusSeconds(30),
+			NOW.plusSeconds(90),
+			bidCount,
+			participantCount,
+			0,
+			0,
+			sellerMentions,
+			NOW.minusSeconds(30),
+			END_AT,
+			CatchUpSummarySourceType.STT_AND_ROOM_EVENT
+		);
 	}
 }

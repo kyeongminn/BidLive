@@ -47,15 +47,34 @@ const prediction = usePredictionStore()
 const auctionId = computed(() => Number(route.params.id) || 0)
 const catchUpSummary = ref<CatchUpSummary | null>(null)
 const catchUpSummaryVisible = ref(true)
+const CATCH_UP_REFRESH_INTERVAL_MS = 15_000
+let catchUpRequestInFlight = false
+let catchUpRefreshTimer: number | null = null
+
+/** 입찰 집계는 소켓이 가장 빠른 소스다. AI 문장은 주기 조회 결과를 유지한다. */
+const displayedCatchUpSummary = computed<CatchUpSummary | null>(() => {
+  const summary = catchUpSummary.value
+  if (summary === null) return null
+  return {
+    ...summary,
+    bidSummary: {
+      bidCount: live.bidCount ?? summary.bidSummary.bidCount,
+      participantCount: live.participantCount ?? summary.bidSummary.participantCount,
+    },
+  }
+})
 
 /** AI-03은 보조 기능이다. 204·호출 실패 모두 라이브 입장과 거래 흐름에 영향을 주지 않는다. */
 async function loadCatchUpSummary(): Promise<void> {
-  if (isMockApi() || auctionId.value <= 0) return
+  if (isMockApi() || auctionId.value <= 0 || catchUpRequestInFlight) return
+  catchUpRequestInFlight = true
   try {
     catchUpSummary.value = await getCatchUpSummary(auctionId.value)
   } catch (error) {
     console.warn('[live] 중간 입장 요약을 불러오지 못했습니다:', error)
-    catchUpSummary.value = null
+    // 일시적인 요약 실패로 이미 표시 중인 카드까지 지우지 않는다.
+  } finally {
+    catchUpRequestInFlight = false
   }
 }
 
@@ -281,6 +300,15 @@ onMounted(() => {
   // 이로써 집계·Vibe·채팅·시청자 수·잠금 복원이 모두 live 스토어를 단일 소스로 흐른다.
   void live.connect(auctionId.value)
   void loadCatchUpSummary()
+  catchUpRefreshTimer = window.setInterval(() => {
+    if (
+      document.visibilityState === 'visible' &&
+      catchUpSummaryVisible.value &&
+      !auctionEnded.value
+    ) {
+      void loadCatchUpSummary()
+    }
+  }, CATCH_UP_REFRESH_INTERVAL_MS)
 
   // `?reveal=sold|nosale|canceled` 딥링크는 **목 전용 시연 경로**다 — 경매를 실제로 끝내지 않고
   // 연출만 확인한다. 실서버는 위 `live.endEvent` watch가 같은 자리를 채운다.
@@ -291,6 +319,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (catchUpRefreshTimer !== null) {
+    window.clearInterval(catchUpRefreshTimer)
+    catchUpRefreshTimer = null
+  }
   stopRevealFeed?.()
   stopRevealFeed = null
   // 예측 스토어는 아래 세대 가드 **밖**에서, 즉시 비운다. 이 스토어는 다음 화면에 넘겨줄 값이 없어
@@ -371,8 +403,8 @@ function onBack() {
     <template #action>
       <div class="flex flex-col gap-3">
         <CatchUpSummaryCard
-          v-if="catchUpSummary !== null && catchUpSummaryVisible"
-          :summary="catchUpSummary"
+          v-if="displayedCatchUpSummary !== null && catchUpSummaryVisible"
+          :summary="displayedCatchUpSummary"
           @close="catchUpSummaryVisible = false"
         />
 

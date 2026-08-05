@@ -62,43 +62,82 @@ public class CatchUpSummaryService implements CatchUpSummaryAvailability {
 		CatchUpRoomAccess access = verifyViewerAccess(auctionId, memberId);
 		Instant now = clock.instant();
 		Optional<CatchUpSummaryResult> cached = store.findSummary(auctionId);
-		if (cached.isPresent()) {
-			return cached.map(summary -> withRequestTime(summary, now));
+		Optional<CatchUpRoomEventState> eventState = store.findRoomEvents(auctionId);
+		long transcriptRevision = store.findTranscriptRevision(auctionId);
+		if (cached.isPresent()
+			&& store.findSummaryRevision(auctionId) >= transcriptRevision) {
+			return Optional.of(withLatestState(cached.get(), eventState, access, now));
+		}
+		if (cached.isPresent()
+			&& now.isBefore(cached.get().generatedAt().plus(properties.getMinRefreshInterval()))) {
+			return Optional.of(withLatestState(cached.get(), eventState, access, now));
 		}
 
-		Optional<CatchUpRoomEventState> eventState = store.findRoomEvents(auctionId);
 		List<CatchUpTranscriptSegment> transcripts = store.findTranscripts(auctionId);
 		if (eventState.isEmpty() && transcripts.isEmpty()) {
-			return Optional.empty();
+			return cached.isEmpty()
+				? Optional.empty()
+				: Optional.of(withLatestState(cached.get(), eventState, access, now));
+		}
+		if (!store.claimSummaryRefresh(auctionId, properties.getRefreshLockTtl())) {
+			if (cached.isPresent()) {
+				return Optional.of(withLatestState(cached.get(), eventState, access, now));
+			}
+			return eventState.map(events -> buildResult(
+				auctionId,
+				events,
+				List.of(),
+				access,
+				now
+			));
 		}
 
-		CatchUpRoomEventState events = eventState.orElseGet(
-			() -> new CatchUpRoomEventState(0, 0, 0, 0, null, access.endAt())
-		);
-		List<String> sellerMentions = summarizeSafely(auctionId, transcripts);
-		CatchUpSummarySourceType sourceType = sellerMentions.isEmpty()
-			? CatchUpSummarySourceType.ROOM_EVENT_ONLY
-			: CatchUpSummarySourceType.STT_AND_ROOM_EVENT;
-		if (eventState.isEmpty() && sellerMentions.isEmpty()) {
-			return Optional.empty();
-		}
+		try {
+			long sourceRevision = store.findTranscriptRevision(auctionId);
+			eventState = store.findRoomEvents(auctionId);
+			transcripts = store.findTranscripts(auctionId);
+			Optional<List<String>> summarized = summarizeSafely(auctionId, transcripts);
+			if (summarized.isEmpty()) {
+				if (cached.isPresent()) {
+					return Optional.of(withLatestState(cached.get(), eventState, access, now));
+				}
+				return eventState.map(events -> buildResult(
+					auctionId,
+					events,
+					List.of(),
+					access,
+					now
+				));
+			}
 
-		Instant expiresAt = now.plus(properties.getCacheTtl());
-		CatchUpSummaryResult result = new CatchUpSummaryResult(
-			auctionId,
-			now,
-			expiresAt,
-			events.bidCount(),
-			events.participantCount(),
-			events.extensionCount(),
-			events.extendedMinutes(),
-			sellerMentions,
-			now,
-			events.endAt() == null ? access.endAt() : events.endAt(),
-			sourceType
-		);
-		store.saveSummary(auctionId, result, properties.getCacheTtl());
-		return Optional.of(result);
+			List<String> sellerMentions = summarized.get();
+			if (sellerMentions.isEmpty() && cached.isPresent()) {
+				sellerMentions = cached.get().sellerMentions();
+			}
+			if (eventState.isEmpty() && sellerMentions.isEmpty()) {
+				return Optional.empty();
+			}
+
+			CatchUpRoomEventState events = eventState.orElseGet(
+				() -> emptyEventState(access)
+			);
+			CatchUpSummaryResult result = buildResult(
+				auctionId,
+				events,
+				sellerMentions,
+				access,
+				now
+			);
+			store.saveSummary(
+				auctionId,
+				result,
+				sourceRevision,
+				properties.getCacheTtl()
+			);
+			return Optional.of(result);
+		} finally {
+			store.releaseSummaryRefresh(auctionId);
+		}
 	}
 
 	@Override
@@ -130,22 +169,24 @@ public class CatchUpSummaryService implements CatchUpSummaryAvailability {
 		return access;
 	}
 
-	private List<String> summarizeSafely(
+	private Optional<List<String>> summarizeSafely(
 		long auctionId,
 		List<CatchUpTranscriptSegment> transcripts
 	) {
 		if (transcripts.isEmpty()) {
-			return List.of();
+			return Optional.of(List.of());
 		}
 		try {
 			List<CatchUpTranscriptSegment> sanitized = transcripts.stream()
 				.map(CatchUpSummaryService::sanitize)
 				.flatMap(Optional::stream)
 				.toList();
-			return sanitized.isEmpty() ? List.of() : aiSummaryGateway.summarize(sanitized);
+			return Optional.of(
+				sanitized.isEmpty() ? List.of() : aiSummaryGateway.summarize(sanitized)
+			);
 		} catch (RuntimeException exception) {
 			log.warn("catch-up AI summary failed: auctionId={}", auctionId, exception);
-			return List.of();
+			return Optional.empty();
 		}
 	}
 
@@ -164,21 +205,55 @@ public class CatchUpSummaryService implements CatchUpSummaryAvailability {
 		));
 	}
 
-	private static CatchUpSummaryResult withRequestTime(
+	private CatchUpSummaryResult buildResult(
+		long auctionId,
+		CatchUpRoomEventState events,
+		List<String> sellerMentions,
+		CatchUpRoomAccess access,
+		Instant now
+	) {
+		CatchUpSummarySourceType sourceType = sellerMentions.isEmpty()
+			? CatchUpSummarySourceType.ROOM_EVENT_ONLY
+			: CatchUpSummarySourceType.STT_AND_ROOM_EVENT;
+		return new CatchUpSummaryResult(
+			auctionId,
+			now,
+			now.plus(properties.getCacheTtl()),
+			events.bidCount(),
+			events.participantCount(),
+			events.extensionCount(),
+			events.extendedMinutes(),
+			sellerMentions,
+			now,
+			events.endAt() == null ? access.endAt() : events.endAt(),
+			sourceType
+		);
+	}
+
+	private static CatchUpRoomEventState emptyEventState(CatchUpRoomAccess access) {
+		return new CatchUpRoomEventState(0, 0, 0, 0, null, access.endAt());
+	}
+
+	private static CatchUpSummaryResult withLatestState(
 		CatchUpSummaryResult summary,
+		Optional<CatchUpRoomEventState> eventState,
+		CatchUpRoomAccess access,
 		Instant serverTime
 	) {
+		CatchUpRoomEventState events = eventState.orElse(null);
 		return new CatchUpSummaryResult(
 			summary.auctionId(),
 			summary.generatedAt(),
 			summary.expiresAt(),
-			summary.bidCount(),
-			summary.participantCount(),
-			summary.extensionCount(),
-			summary.extendedMinutes(),
+			events == null ? summary.bidCount() : events.bidCount(),
+			events == null ? summary.participantCount() : events.participantCount(),
+			events == null ? summary.extensionCount() : events.extensionCount(),
+			events == null ? summary.extendedMinutes() : events.extendedMinutes(),
 			summary.sellerMentions(),
 			serverTime,
-			summary.endAt(),
+			events == null || events.endAt() == null
+				? (summary.endAt() == null ? access.endAt() : summary.endAt())
+				: events.endAt(),
 			summary.sourceType()
 		);
 	}

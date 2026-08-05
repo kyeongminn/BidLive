@@ -143,6 +143,10 @@ app:
   catch-up-summary:
     # 조회마다 AI를 다시 부르지 않고 방별 최신 요약을 최대 2분 재사용한다.
     cache-ttl: "${CATCH_UP_SUMMARY_CACHE_TTL:2m}"
+    # 새 STT 문장이 연속 도착해도 이 간격 안에는 기존 AI 문장을 재사용한다. 실시간 집계는 즉시 병합된다.
+    min-refresh-interval: "${CATCH_UP_SUMMARY_MIN_REFRESH_INTERVAL:30s}"
+    # 여러 시청자의 동시 조회가 같은 발화를 중복 요약하지 않도록 방별 재생성을 직렬화한다.
+    refresh-lock-ttl: "${CATCH_UP_SUMMARY_REFRESH_LOCK_TTL:1m}"
     # 방송 중 재접속을 고려해 공개 집계와 STT 문장은 방송보다 길게, 영구 저장은 하지 않는다.
     source-ttl: "${CATCH_UP_SUMMARY_SOURCE_TTL:6h}"
     max-audio-chunk-bytes: "${CATCH_UP_MAX_AUDIO_CHUNK_BYTES:2097152}"
