@@ -84,6 +84,9 @@ const badge = computed(() => ROLE_BADGE[viewerRole.value] ?? ROLE_BADGE.SPECTATO
 /** 낙찰자 아바타 이니셜. 라벨은 이미 서버가 마스킹한 값이라 첫 글자만 써도 새로 드러나는 게 없다 */
 const winnerInitial = computed(() => result.value?.winnerLabel.trim().charAt(0) ?? '')
 
+/** LIVE-06 스냅샷. 판매자가 안 올린 경매도 정상이라 없으면 플레이스홀더로 남는다 */
+const snapshotUrl = computed(() => result.value?.snapshotUrl ?? null)
+
 /** 단독 입찰이면 낙찰가가 2등가가 아니라 하한가로 결정된다 — 문구가 갈린다 */
 const isSecondPrice = computed(() => result.value?.priceDecisionType === 'SECOND_PRICE')
 
@@ -367,13 +370,23 @@ function goShipping() {
         <div class="mt-5 grid gap-4 lg:grid-cols-[1.1fr_1fr]">
           <!-- ── 낙찰 요약 ── -->
           <section class="border-line bg-surface overflow-hidden rounded-[16px] border">
-            <!-- LIVE-04 낙찰 순간 스냅샷 자리. 캡처 URL이 결과 응답에 없어 지금은 플레이스홀더다 -->
+            <!--
+              LIVE-06 낙찰 순간 스냅샷. 판매자 브라우저가 종료 시점 프레임을 올리고(704)
+              결과 응답의 `snapshotUrl`로 내려온다(705). 안 올라온 경매도 정상이라 그때는
+              예전 플레이스홀더를 그대로 둔다.
+            -->
             <div class="bg-stage relative flex h-[190px] items-center justify-center">
+              <img
+                v-if="snapshotUrl"
+                :src="snapshotUrl"
+                alt="낙찰 순간 스냅샷"
+                class="absolute inset-0 h-full w-full object-cover"
+              />
               <span
                 class="text-on-dark-dim absolute bottom-3 left-3 rounded-full bg-white/10 px-3 py-1 text-[11px] backdrop-blur-sm"
                 >낙찰 순간 스냅샷</span
               >
-              <span class="text-on-dark-dim text-[13px]">스냅샷 준비 중</span>
+              <span v-if="!snapshotUrl" class="text-on-dark-dim text-[13px]">스냅샷 준비 중</span>
             </div>
 
             <div class="p-5">

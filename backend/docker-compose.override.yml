@@ -1,0 +1,7 @@
+# 로컬 전용 — 커밋하지 않는다.
+# .env의 DB_URL은 호스트 실행(gradle/IntelliJ)용 localhost라, 컨테이너 백엔드에서는
+# compose 서비스 이름(postgres)으로 덮는다 (REDIS_HOST와 같은 이유).
+services:
+  backend:
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/bidlive

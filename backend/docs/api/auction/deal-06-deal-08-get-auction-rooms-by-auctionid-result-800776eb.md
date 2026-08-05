@@ -39,6 +39,7 @@
   "winnerLabel": "김**",
   "finalPrice": 74000,
   "priceDecisionType": "SECOND_PRICE",
+  "snapshotUrl": "https://cdn.example.com/snapshots/100.jpg",
   "myBidSettlement": null,
   "myPredictionSettlement": {
     "predictionId": 701,
@@ -60,6 +61,7 @@
   "winnerLabel": "나",
   "finalPrice": 74000,
   "priceDecisionType": "SECOND_PRICE",
+  "snapshotUrl": "https://cdn.example.com/snapshots/100.jpg",
   "myBidSettlement": {
     "result": "WON",
     "submittedAmount": 82000,
@@ -80,6 +82,7 @@
   "winnerLabel": "김**",
   "finalPrice": 74000,
   "priceDecisionType": "SECOND_PRICE",
+  "snapshotUrl": "https://cdn.example.com/snapshots/100.jpg",
   "myBidSettlement": null,
   "myPredictionSettlement": {
     "predictionId": 701,
@@ -195,6 +198,8 @@
 - 예측 성공 여부, 베팅 금액, 지급 금액은 본인 정보만 반환한다.
 - `predictionBands`에는 종료 후 공개 가능한 집계 분포만 포함하고 다른 사용자의 개별 예측가는 반환하지 않는다.
 - `canRelist`는 판매자에게만 의미가 있으며, 일반 참여자에게는 `false`로 반환하거나 필드를 생략한다.
+- `snapshotUrl`은 LIVE-06 낙찰 순간 스냅샷 URL이며 낙찰(`SOLD`)에만 담는다. 스냅샷이 없거나
+  유찰이면 필드를 생략한다(위 「Spectator Response」가 그 경우다).
 ## 오류 응답
 <table>
 <tr>
@@ -280,6 +285,17 @@
 `auction_result`에 **INSERT하는 운영 코드가 없다**(테스트 픽스처만 넣는다). 비크리 낙찰 집계가
 붙기 전까지 이 엔드포인트는 **항상 409 `PREDICTION_RESULT_NOT_AVAILABLE`**을 돌려준다.
 읽기 계약과 마스킹·역할 판정을 먼저 고정해 두는 것이 이번 구현의 목적이다.
+
+### 갱신: `snapshotUrl` 추가 (2026-08-05, S15P11A704-705)
+
+- **응답에 `snapshotUrl`이 생겼다.** LIVE-06이 올린 낙찰 순간 캡처를 결과 화면(S-11)이 그리는데,
+  그전까지 결과 응답에 URL이 없어 화면이 「스냅샷 준비 중」 플레이스홀더에 굳어 있었다.
+  값은 `live_snapshot`에서 읽는다(`auction_id` UNIQUE라 경매당 1건, V9).
+- **`live_snapshot`은 media 도메인 소유지만 auction 쪽 헤더 조회가 직접 조인한다.**
+  MEM-02 낙찰 이력(`JpaWonAuctionHistoryQueryAdapter`)이 이미 같은 방식이라 관례를 따랐다.
+  포트를 하나 더 파면 조회가 한 번 더 나가고, 그 조회가 실패하면 결과 화면까지 같이 죽는다 —
+  LEFT JOIN이면 스냅샷이 없어도 결과는 그대로 나온다.
+- **유찰에는 담지 않는다.** 「낙찰 순간」 캡처라 낙찰이 없으면 가리킬 순간이 없다.
 
 ## 출처
 

@@ -23,6 +23,8 @@ public record AuctionResultResponse(
 	String winnerLabel,
 	Long finalPrice,
 	String priceDecisionType,
+	/** LIVE-06 낙찰 순간 스냅샷. 안 올라왔으면 필드가 통째로 빠진다(NON_NULL) */
+	String snapshotUrl,
 	String message,
 	MyBidSettlementResponse myBidSettlement,
 	MyPredictionSettlementResponse myPredictionSettlement,
@@ -49,6 +51,7 @@ public record AuctionResultResponse(
 				// TODO(S15P11A704-295): 집계가 붙으면 auction_result.second_highest_bid_amount가
 				//  null인 경우를 RESERVE_PRICE로 내린다 — 헤더 조회에 그 컬럼을 추가해야 한다.
 				"SECOND_PRICE",
+				result.snapshotUrl(),
 				null,
 				MyBidSettlementResponse.from(result.myBidSettlement()),
 				MyPredictionSettlementResponse.from(result.myPredictionSettlement()),
@@ -61,6 +64,7 @@ public record AuctionResultResponse(
 			result.auctionId(),
 			result.resultType(),
 			result.viewerRole().name(),
+			null,
 			null,
 			null,
 			null,

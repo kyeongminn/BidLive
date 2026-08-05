@@ -83,6 +83,12 @@ export interface SoldAuctionResult {
   /** 실제 낙찰가(2등가). 최고 입찰가와 다를 수 있다 — 합쳐 표기하면 비크리의 핵심이 사라진다 */
   finalPrice: number
   priceDecisionType: PriceDecisionType
+  /**
+   * 낙찰 순간 방송 스냅샷 (LIVE-06). 판매자가 캡처를 못 올렸으면 **필드 자체가 없다** —
+   * 서버가 null 필드를 지우고 보낸다(`AuctionResultResponse`의 `NON_NULL`).
+   * MEM-02 낙찰 목록(`myAuctions.ts`의 `snapshotUrl`)과 같은 값이다.
+   */
+  snapshotUrl?: string | null
   /** 입찰로 참여했을 때만 값이 있다. 예측 참여자·관전자는 null */
   myBidSettlement: MyBidSettlement | null
   /** 예측으로 참여했을 때만 값이 있다. 입찰 참여자·관전자는 null */

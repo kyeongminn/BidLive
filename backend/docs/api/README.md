@@ -205,7 +205,7 @@
 | ✅ | 🟡 | `LIVE-02` | `POST` | [/api/v1/rooms/{roomId}/live/end](./media/live-02-post-rooms-by-roomid-live-end-502776eb.md) | `LiveBroadcastEndController:22` / `media/api.ts:108` + `ConsoleView.vue:203`, 목 분기 `api.ts:109` |
 | ✅ | — | `LIVE-03` | `INTERNAL` | [내부 처리 (접속 세션 집계)](./media/live-03-internal-internal-3fa776eb.md) | `ViewerSessionStompEventListener` + `ViewerSessionTrackingService` + `RedisViewerSessionStore` |
 | ✅ | ✅ | `LIVE-03` | `WS` | [/topic/auctions/{auctionId}/viewers](./media/live-03-ws-topic-auctions-by-auctionid-viewers-f7f776eb.md) | `StompViewerCountPublisher:32` / `liveSocket.ts:191` → `handlers.ts:197` |
-| ✅ | ❌ | `LIVE-06` | `POST` | [/api/v1/rooms/{roomId}/live/snapshot](./media/live-06-post-rooms-by-roomid-live-snapshot-ef6776eb.md) | ⚠️ **명세 해석 충돌.** 명세는 A안(프론트가 캡처해 multipart 업로드)이고 `LiveSnapshotController:40`이 파트 이름(`image`·`auctionId`)까지 일치한다. 프론트는 `214`에서 「서버가 직접 캡처한다」로 판단해 업로드 코드를 지웠고, 그 근거를 적은 `media/api.ts:116` 주석이 낡았다 |
+| ✅ | ✅ | `LIVE-06` | `POST` | [/api/v1/rooms/{roomId}/live/snapshot](./media/live-06-post-rooms-by-roomid-live-snapshot-ef6776eb.md) | `LiveSnapshotController:40` / `media/api.ts:140` ← `PublisherPreview.vue:380` (`704`에서 A안 — 프론트가 캡처해 multipart 업로드 — 으로 정리됐다). 표시는 `705`: 결과 응답의 `snapshotUrl`을 `ResultView.vue`가, MEM-02의 같은 필드를 `MyAuctionsPanel.vue`가 그린다 |
 
 ### `member` — 10건
 
@@ -292,8 +292,9 @@
 
 숫자는 전부 **행 수**이고, 괄호 안은 표에서 그 묶음을 뽑는 조건이다.
 
-**① 서버에 붙었는데 화면이 안 쓴다 — 2행** (구현 ✅ · 연동 ❌).
-`DEAL-01` · `LIVE-06`. **프론트 작업만 남았다.**
+**① 서버에 붙었는데 화면이 안 쓴다 — 1행** (구현 ✅ · 연동 ❌).
+`DEAL-01`. **프론트 작업만 남았다.**
+`LIVE-06`은 업로드(`704`)와 표시(`705`)가 붙어 이 묶음에서 빠졌다.
 `PRED-04`(!300, `561`)와 `AI-04`(!297)는 그 사이 `dev`에 머지돼 이 묶음에서 빠졌다.
 
 ⚠️ **`LIVE_ENDED`는 여기 없다.** 예전에는 이 묶음이었지만 프론트 작업만으로 못 끝낸다 —

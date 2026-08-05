@@ -29,6 +29,7 @@ class AuctionResultQueryServiceTest {
 	private static final long WINNER_ID = 7L;
 	private static final long LOSER_ID = 8L;
 	private static final long PREDICTOR_ID = 9L;
+	private static final String SNAPSHOT_URL = "https://cdn.example.com/snapshots/100.jpg";
 
 	private AuctionResultQueryPersistence persistence;
 	private AuctionResultQueryService service;
@@ -44,14 +45,18 @@ class AuctionResultQueryServiceTest {
 	}
 
 	private void givenSold() {
+		givenSold(null);
+	}
+
+	private void givenSold(String snapshotUrl) {
 		when(persistence.findHeader(AUCTION_ID)).thenReturn(Optional.of(new AuctionResultHeaderRow(
-			AUCTION_ID, SELLER_ID, "SOLD", "SOLD", 74_000L, 501L, "김판매"
+			AUCTION_ID, SELLER_ID, "SOLD", "SOLD", 74_000L, 501L, "김판매", snapshotUrl
 		)));
 	}
 
 	private void givenNoSale(String reason) {
 		when(persistence.findHeader(AUCTION_ID)).thenReturn(Optional.of(new AuctionResultHeaderRow(
-			AUCTION_ID, SELLER_ID, "NO_SALE", reason, null, null, null
+			AUCTION_ID, SELLER_ID, "NO_SALE", reason, null, null, null, SNAPSHOT_URL
 		)));
 	}
 
@@ -69,7 +74,7 @@ class AuctionResultQueryServiceTest {
 	void 정산_전에는_409다() {
 		// 방은 있는데 auction_result가 아직 없다 — 집계 엔진이 붙기 전의 정상 상태다
 		when(persistence.findHeader(AUCTION_ID)).thenReturn(Optional.of(new AuctionResultHeaderRow(
-			AUCTION_ID, SELLER_ID, null, null, null, null, null
+			AUCTION_ID, SELLER_ID, null, null, null, null, null, null
 		)));
 
 		assertThatThrownBy(() -> service.getResult(AUCTION_ID, PREDICTOR_ID))
@@ -255,6 +260,33 @@ class AuctionResultQueryServiceTest {
 			.containsExactly("WITHIN_5", "WITHIN_10", "WITHIN_20", "MISS");
 		assertThat(bands.get(1).participantCount()).isZero();
 		assertThat(bands.get(1).multiplier()).isEqualByComparingTo("3");
+	}
+
+	@Test
+	void 낙찰이면_스냅샷_URL을_그대로_내려준다() {
+		// LIVE-06 캡처가 결과 화면의 「낙찰 순간」 자리에 그대로 들어간다
+		givenSold(SNAPSHOT_URL);
+
+		assertThat(service.getResult(AUCTION_ID, null).snapshotUrl()).isEqualTo(SNAPSHOT_URL);
+	}
+
+	@Test
+	void 스냅샷이_없어도_결과는_나온다() {
+		// 판매자가 캡처를 못 올린 경매가 정상 경로다 — 없다고 조회가 죽으면 결과 화면 전체가 막힌다
+		givenSold(null);
+
+		AuctionResultQueryResult result = service.getResult(AUCTION_ID, WINNER_ID);
+
+		assertThat(result.snapshotUrl()).isNull();
+		assertThat(result.sold()).isTrue();
+	}
+
+	@Test
+	void 유찰에는_스냅샷을_주지_않는다() {
+		// 「낙찰 순간」 캡처라 낙찰이 없으면 가리킬 순간도 없다. 행이 남아 있어도 내보내지 않는다
+		givenNoSale("HOST_LEFT");
+
+		assertThat(service.getResult(AUCTION_ID, SELLER_ID).snapshotUrl()).isNull();
 	}
 
 	@Test
