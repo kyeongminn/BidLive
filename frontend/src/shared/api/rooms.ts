@@ -301,6 +301,27 @@ export interface JoinAuctionRoomResponse {
   catchUpSummaryAvailable?: boolean
 }
 
+// ── 중간 입장 요약 (AI-03) ──
+
+export interface CatchUpSummary {
+  auctionId: Id
+  generatedAt: IsoDateTime
+  expiresAt: IsoDateTime
+  bidSummary: {
+    bidCount: number
+    participantCount: number
+  }
+  extensionSummary: {
+    extensionCount: number
+    extendedMinutes: number
+  }
+  /** STT가 확보됐을 때만 채워지는 판매자 발화 요약. RoomEvent 폴백이면 빈 배열이다. */
+  sellerMentions: string[]
+  serverTime: IsoDateTime
+  endAt: IsoDateTime | null
+  sourceType: 'ROOM_EVENT_ONLY' | 'STT_AND_ROOM_EVENT'
+}
+
 // ── 곧 시작 (ROOM-08) ──
 
 export interface UpcomingAuctionRoom {
@@ -423,4 +444,15 @@ export async function joinAuctionRoom(auctionId: Id): Promise<JoinAuctionRoomRes
     `${AUCTION_ROOMS_PATH}/${auctionId}/join`,
   )
   return data
+}
+
+/**
+ * AI-03 방송 중간 입장 요약. 생성 가능한 이벤트·발화가 없을 때 서버는 204를 반환하며,
+ * 핵심 시청 흐름은 그대로 계속된다.
+ */
+export async function getCatchUpSummary(auctionId: Id): Promise<CatchUpSummary | null> {
+  const response = await http.get<CatchUpSummary>(
+    `${AUCTION_ROOMS_PATH}/${auctionId}/catch-up-summary`,
+  )
+  return response.status === 204 ? null : response.data
 }

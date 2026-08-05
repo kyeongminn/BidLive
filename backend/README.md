@@ -65,6 +65,13 @@ Redis의 기본 연결 정보는 다음과 같습니다.
 | `AWS_S3_PUBLIC_BASE_URL` | 선택 | 없음 | 프론트에 반환할 이미지 공개 Base URL |
 | `AWS_ACCESS_KEY_ID` | 필수 | 없음 | 백엔드 전용 MinIO 또는 AWS Access Key |
 | `AWS_SECRET_ACCESS_KEY` | 필수 | 없음 | 백엔드 전용 MinIO 또는 AWS Secret Key |
+| `GMS_BASE_URL` | AI 사용 시 필수 | 없음 | OpenAI 호환 GMS Base URL. SSAFY GMS는 `https://gms.ssafy.io/gmsapi/api.openai.com/v1` |
+| `GMS_API_KEY` | AI 사용 시 필수 | 없음 | GMS 인증 키. 저장소와 로그에 기록하지 않음 |
+| `GMS_STT_ENABLED` | 선택 | `false` | GMS Whisper 음성 변환 활성화 여부. 마이크 수집과 Credit 사용 승인 후 활성화 |
+| `GMS_TRANSCRIPTION_PATH` | 선택 | `/audio/transcriptions` | OpenAI 호환 음성 변환 경로 |
+| `GMS_TRANSCRIPTION_MODEL` | 선택 | `whisper-1` | GMS에서 허용한 음성 변환 모델 |
+| `GMS_CATCH_UP_SUMMARY_ENABLED` | 선택 | `true` | 확정 STT 문장의 AI 요약 활성화 여부 |
+| `GMS_CATCH_UP_SUMMARY_MODEL` | 선택 | `gpt-4o-mini` | 중간 입장 요약에 사용할 텍스트 모델 |
 
 저장소의 `.env.example`을 복사하여 로컬 설정 파일을 만듭니다.
 
@@ -87,6 +94,23 @@ Environment variables에 직접 등록해야 합니다.
 `.env`는 Git에서 제외되며 실제 비밀번호, JWT Secret, OAuth Client Secret 등의
 비밀정보를 저장소에 커밋하면 안 됩니다. `.env.example`에는 변수명과 안전한 예시만
 작성합니다.
+
+## 방송 중간 입장 요약
+
+`GET /api/v1/auction-rooms/{auctionId}/catch-up-summary`는 공개 가능한 입찰·참여·연장
+집계를 Redis에서 읽고 최대 2분 캐시합니다. 판매자 발화가 있으면 GMS로 요약하고,
+GMS 또는 STT가 실패하면 RoomEvent 집계만 반환합니다. 아무 소스도 없으면 `204 No Content`이며
+방 입장, 시청, 입찰은 계속 동작합니다.
+
+SSAFY GMS는 OpenAI 호환 `whisper-1` 음성 변환을 지원합니다. 백엔드는
+`https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions`에
+`multipart/form-data`의 `file`, `model=whisper-1`을 전송합니다. 인증은
+`Authorization: Bearer {GMS_API_KEY}` 헤더를 사용합니다.
+
+기본값은 의도하지 않은 마이크 수집과 GMS Credit 사용을 막기 위해 비활성화되어 있습니다.
+배포 환경의 Secret에 `GMS_API_KEY`를 주입한 뒤 백엔드 `GMS_STT_ENABLED=true`와 프론트
+`VITE_STT_CAPTURE_ENABLED=true`를 모두 설정해야 실제 판매자 음성 청크가 수집·변환됩니다.
+`VITE_STT_CAPTURE_ENABLED`는 프론트 빌드 시점에 주입한 뒤 다시 빌드해야 반영됩니다.
 
 ## Redis 로컬 개발 환경
 

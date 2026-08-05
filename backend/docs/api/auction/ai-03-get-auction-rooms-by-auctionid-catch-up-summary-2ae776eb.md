@@ -16,7 +16,7 @@
 | 인증 | 필요 |
 | 공개 범위 | User |
 | 담당자 | 신희원 |
-| 구현 | ❌ **미구현** — 프론트는 `catchUpSummaryAvailable: false`로 카드를 감춘다 (ROOM-07 join 응답) (`2026-07-30` 확인) |
+| 구현 | ✅ **구현** — RoomEvent 집계, Redis 2분 캐시, 선택적 GMS STT·AI 요약과 프론트 카드 (`S15P11A704-700`) |
 | 우선순위 | Medium |
 | 연결 구분 | Front↔BE, BE↔AI, BE↔Redis |
 | 의존 대상 | Front, PostgreSQL, Redis, 경매, AI |
@@ -68,7 +68,7 @@ Authorization: Bearer {accessToken}
   ],
   "serverTime": "2026-07-20T21:08:12+09:00",
   "endAt": "2026-07-20T21:15:00+09:00",
-  "sourceType": "ROOM_EVENT_ONLY"
+  "sourceType": "STT_AND_ROOM_EVENT"
 }
 ```
 ### 204 No Content
@@ -79,6 +79,11 @@ Authorization: Bearer {accessToken}
 - 방별 최대 2분 주기로 요약을 갱신하고 Redis에 캐시한다.
 - 1단계는 입찰 건수 변화, 참여자 수, 연장, 상태 변경, 판매자 메모 등 RoomEvent를 사용한다.
 - 2단계에서는 STT 발화 텍스트를 비동기로 포함할 수 있다.
+- 판매자 브라우저는 방송 중 마이크를 15초 단위 완결 파일로 만들어 내부 접수 API에 전송한다.
+- SSAFY GMS의 OpenAI 호환 `POST /audio/transcriptions`와 `whisper-1`을 사용한다.
+- 기본값은 마이크 수집과 GMS Credit 사용을 막기 위해 비활성화하며, 배포 Secret에
+  `GMS_API_KEY`를 주입한 뒤 `GMS_STT_ENABLED=true`와
+  `VITE_STT_CAPTURE_ENABLED=true`를 함께 적용한다.
 - 진행 중인 입찰 금액·순위·회원 식별 정보는 요약에 포함하지 않는다.
 ## 오류 응답
 <table>
@@ -123,6 +128,26 @@ Authorization: Bearer {accessToken}
 - AI 또는 STT 처리가 실패하면 RoomEvent 기반 요약으로 폴백한다.
 - 생성 결과가 없으면 `204 No Content`를 반환한다.
 - 요약 실패가 방 입장이나 핵심 거래 흐름에 영향을 주지 않는다.
+
+## 판매자 음성 접수
+
+```http
+POST /api/v1/auction-rooms/{auctionId}/stt/chunks
+Authorization: Bearer {accessToken}
+Content-Type: multipart/form-data
+```
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `sequence` | Long | 방 안에서 단조 증가하는 청크 순서 |
+| `startedAt` | DateTime | 음성 구간 시작 시각 |
+| `endedAt` | DateTime | 음성 구간 종료 시각 |
+| `audio` | File | `webm`, `ogg`, `wav` 형식의 완결된 짧은 음성 파일 |
+
+- 판매자 본인이면서 경매가 `LIVE`일 때만 `202 Accepted`로 접수한다.
+- `(auctionId, sequence)`를 Redis에서 멱등하게 선점하고 별도 STT 실행기에서 처리한다.
+- 음성 바이너리는 DB에 저장하지 않으며, 확정 텍스트만 최대 6시간 Redis에 보관한다.
+- STT 실패 시 해당 요약 주기는 RoomEvent만 사용하며 방송 송출과 입찰을 중단하지 않는다.
 
 ## 출처
 
