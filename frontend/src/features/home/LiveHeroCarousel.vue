@@ -124,13 +124,13 @@ function enter(slide: HeroSlide) {
         </div>
 
         <!--
-          주 CTA는 실제 링크여야 한다 — `<span>`이면 마우스로만 입장할 수 있다.
-          바깥 `<article>`도 클릭을 받으므로 `.stop`으로 중복 내비게이션을 막는다.
+          주 CTA는 링크 의미를 유지하되, 카드 전체 클릭과 같은 진입 가드를 탄다.
+          `.prevent`는 RouterLink의 기본 이동이 더미 방 판정을 우회하지 않게 한다.
         -->
         <RouterLink
           :to="{ name: 'live', params: { id: String(slide.room.auctionId) } }"
           class="bg-terra hover:bg-terra-d absolute right-5 bottom-5 z-[3] rounded-[12px] px-5 py-3 text-[14px] font-semibold text-white transition"
-          @click.stop
+          @click.stop.prevent="enter(slide)"
         >
           지금 입장 →
         </RouterLink>
