@@ -90,7 +90,7 @@ describe('LiveHeroCarousel entry actions', () => {
       },
     })
 
-    await wrapper.find('a').trigger('click')
+    await wrapper.find('article button').trigger('click')
 
     expect(pushMock).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('시연용 더미 데이터입니다')
@@ -106,7 +106,7 @@ describe('LiveHeroCarousel entry actions', () => {
       },
     })
 
-    await wrapper.find('a').trigger('click')
+    await wrapper.find('article button').trigger('click')
 
     expect(pushMock).toHaveBeenCalledWith({ name: 'live', params: { id: '1' } })
     wrapper.unmount()
