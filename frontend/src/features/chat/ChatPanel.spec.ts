@@ -631,18 +631,20 @@ describe('ChatPanel — 비로그인 채팅 안내 (S15P11A704-430)', () => {
   })
 })
 
-// 채팅 상태 문구·검열 경고 표시 정합 (S15P11A704-428).
+// 채팅 상태 문구·검열 경고 표시 정합 (S15P11A704-428, 표시 수명은 703에서 갱신).
 // 경고는 6초 뒤 사라지고 한 줄로 잘려서, 왜 걸렸는지 못 읽은 채 같은 이유로 재차 뮤트될 수 있었다.
+// 428은 말줄임과 자동 소멸을 함께 걷었고, 703이 자동 소멸만 **10초로** 되살렸다 — 못 읽던 원인은 6초였지
+// 자동 소멸 자체가 아니었고, 상주하는 동안엔 안내가 메시지 목록을 덮는다. 말줄임 부재는 그대로 고정한다.
 // 빈 목록은 잠금 여부와 무관하게 "먼저 인사를 건네보세요"를 권해, 막힌 입력창과 모순됐다.
 describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', () => {
-  const warn = (message: string) => ({
-    id: 1,
+  const warn = (message: string, id = 1) => ({
+    id,
     reason: 'OFF_PLATFORM_TRADE',
     message,
     messageId: 'srv-1',
   })
 
-  it('경고는 시간이 지나도 사라지지 않는다 — 이유를 읽는 것이 목적이다', async () => {
+  it('경고는 10초 뒤 자동으로 사라진다 (S15P11A704-703)', async () => {
     vi.useFakeTimers()
     try {
       setAnchorSupport(false)
@@ -654,18 +656,50 @@ describe('ChatPanel — 상태 문구·검열 경고 정합 (S15P11A704-428)', (
       await flushPromises()
       expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.')
 
-      // 이전 구현은 6초 뒤 지웠다 — 그 자리로 돌아가면 여기서 걸린다
-      vi.advanceTimersByTime(60_000)
+      // 9초까지는 남아 있어야 한다 — 6초로 되돌아가면 여기서 걸린다
+      vi.advanceTimersByTime(9_000)
       await flushPromises()
-
       expect(wrapper.text()).toContain('외부 거래 유도는 제한됩니다.')
+
+      vi.advanceTimersByTime(1_000)
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('외부 거래 유도는 제한됩니다.')
       wrapper.unmount()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('닫기 버튼으로만 사라진다', async () => {
+  it('새 경고가 오면 타이머를 리셋한다 — 옛 카운트다운으로 순식간에 사라지지 않는다', async () => {
+    vi.useFakeTimers()
+    try {
+      setAnchorSupport(false)
+      const live = useLiveStore()
+      const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
+      await flushPromises()
+
+      live.moderationWarning = warn('첫 번째 경고입니다.')
+      await flushPromises()
+      vi.advanceTimersByTime(9_000)
+
+      // 같은 사유가 다시 와도 id가 달라 새로 발화한다 — 수명도 처음부터 다시 센다
+      live.moderationWarning = warn('두 번째 경고입니다.', 2)
+      await flushPromises()
+
+      vi.advanceTimersByTime(9_000) // 첫 경고 기준으론 18초 — 리셋이 없으면 이미 사라졌다
+      await flushPromises()
+      expect(wrapper.text()).toContain('두 번째 경고입니다.')
+
+      vi.advanceTimersByTime(1_000)
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('두 번째 경고입니다.')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('닫기 버튼으로 즉시 걷는다 — 자동 소멸을 기다리지 않는다', async () => {
     setAnchorSupport(false)
     const live = useLiveStore()
     const wrapper = mount(ChatPanel, { props: { roomId: 1 } })
