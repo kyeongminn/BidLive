@@ -48,7 +48,8 @@ messageId 멱등 판정; timeout·지수 백오프·최대 3회·DLQ 정책
 - 외부 LLM에는 CHAT-03을 거친 `filteredContent`만 전달하고 평문 연락처·계좌 및 감사 로그 원문은 전달하지 않음
 - 일반 채팅은 욕설·비방·심각한 공격성, 불법 물품, 외부 거래·연락·결제 유도,
   비공개 가격·입찰 정보 공개 및 경매 조작, 광고·스팸을 `BLOCKED`로 판정
-- 일반적인 잡담·농담·짧은 표현은 불확실하면 `ALLOW`하고, 질문은 중복·비질문을 추가 판정
+- 일반적인 잡담·농담·짧은 표현은 불확실하면 `ALLOW`하고, 질문은 상품·경매방 관련성,
+  중복·비질문을 추가 판정
 - 외부 API timeout은 설정값, 재시도는 최대 3회 지수 백오프+jitter
 - 재시도 종료 후 DLQ에 `messageId`, 오류 코드, 시도 횟수만 저장; 원문은 DLQ 로그에 남기지 않음
 - 동일 메시지의 늦은 응답은 이미 확정된 판정 상태를 덮어쓰지 않음
@@ -58,7 +59,8 @@ messageId 멱등 판정; timeout·지수 백오프·최대 3회·DLQ 정책
 - 명확한 일반 채팅 위반: `BLOCKED` 판정 후 `CHAT_DELETED`와 사용자 제재 이벤트 발행
 - 레거시 `WARNING` 응답은 일반 채팅 정책의 기본 판정으로 사용하지 않음
 - 누적 기준 초과: Redis `bidlive:chat:{auctionId}:mute:{memberId}` TTL 설정 후 `CHAT_MUTED`
-- 질문 중복·비질문: `PENDING→FILTERED`, 호스트에게 `QUESTION_REMOVED(reason=FILTERED)`
+- 질문 중복·비질문·상품과 무관한 질문: `PENDING→FILTERED`, 호스트에게
+  `QUESTION_REMOVED(reason=FILTERED)`
 ## 실패 코드
 <table>
 <tr>
