@@ -86,6 +86,13 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       AWS_S3_ENDPOINT: http://minio:9000
+      GMS_BASE_URL: "${GMS_BASE_URL}"
+      GMS_API_KEY: "${GMS_API_KEY}"
+      GMS_STT_ENABLED: "${GMS_STT_ENABLED:-false}"
+      GMS_TRANSCRIPTION_PATH: "${GMS_TRANSCRIPTION_PATH:-/audio/transcriptions}"
+      GMS_TRANSCRIPTION_MODEL: "${GMS_TRANSCRIPTION_MODEL:-whisper-1}"
+      GMS_CATCH_UP_SUMMARY_ENABLED: "${GMS_CATCH_UP_SUMMARY_ENABLED:-true}"
+      GMS_CATCH_UP_SUMMARY_MODEL: "${GMS_CATCH_UP_SUMMARY_MODEL:-gpt-4o-mini}"
 
 volumes:
   bidlive-postgres-data:
