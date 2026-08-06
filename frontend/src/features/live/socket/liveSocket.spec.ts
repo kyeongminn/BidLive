@@ -13,13 +13,15 @@ interface StompSub {
 interface MockStompClient {
   connected: boolean
   connectHeaders?: unknown
-  beforeConnect?: () => void
+  beforeConnect?: () => void | Promise<void>
   onConnect?: () => void
   onWebSocketClose?: () => void
   onStompError?: (frame: unknown) => void
   subs: StompSub[]
   receipts: Map<string, () => void>
   published: unknown[]
+  /** activate() 호출 횟수 — 재인증 실패 시 deactivate→activate로 다시 붙었는지 본다 */
+  activations: number
   emit(dest: string, obj: unknown): void
   fireReceipt(id: string): void
 }
@@ -32,13 +34,14 @@ vi.mock('@stomp/stompjs', () => {
   class Client implements MockStompClient {
     connected = false
     connectHeaders?: unknown
-    beforeConnect?: () => void
+    beforeConnect?: () => void | Promise<void>
     onConnect?: () => void
     onWebSocketClose?: () => void
     onStompError?: (frame: unknown) => void
     subs: StompSub[] = []
     receipts = new Map<string, () => void>()
     published: unknown[] = []
+    activations = 0
     constructor(config: unknown) {
       void config
       clients.push(this)
@@ -50,12 +53,21 @@ vi.mock('@stomp/stompjs', () => {
     watchForReceipt(id: string, cb: () => void) {
       this.receipts.set(id, cb)
     }
+    // 실물과 같은 순서: beforeConnect가 끝나야 CONNECT가 나간다(stompjs 7.3.0 `await this.beforeConnect(this)`).
+    // 토큰 재발급이 필요 없으면 beforeConnect가 Promise를 만들지 않아 여기도 동기로 끝난다.
     activate() {
-      this.connected = true
-      this.onConnect?.()
+      this.activations += 1
+      const connect = () => {
+        this.connected = true
+        this.onConnect?.()
+      }
+      const pending = this.beforeConnect?.()
+      if (pending) void pending.then(connect)
+      else connect()
     }
     deactivate() {
       this.connected = false
+      this.onWebSocketClose?.()
       return Promise.resolve()
     }
     publish(params: unknown) {
@@ -88,6 +100,7 @@ import { connectLiveSocket, disconnectLiveSocket, setChatDroppedHandler } from '
 import { fetchRealtimeState } from './realtimeState'
 import * as handlers from './handlers'
 import * as httpApi from '@/shared/api/http'
+import { setAccessToken } from '@/shared/api/authToken'
 
 const mockFetch = vi.mocked(fetchRealtimeState)
 const mockApply = vi.mocked(handlers.applySnapshot)
@@ -115,15 +128,23 @@ const dispatchedVersions = () =>
   mockDispatch.mock.calls.map((c) => (c[1].data as { stateVersion?: number }).stateVersion)
 const dispatchedTypes = () => mockDispatch.mock.calls.map((c) => c[1].type)
 
+/** 명세 예시와 같은 30분 TTL(초). 선제 재인증은 만료 5분 전 = 연결 후 25분에 돈다. */
+const TTL_SECONDS = 1800
+const RENEW_AT_MS = 25 * 60 * 1000
+
 beforeEach(() => {
   vi.useFakeTimers() // RECEIPT 폴백(3s setTimeout)이 실제로 안 뜨게 — 재생은 fireReceipt로 구동한다
   disconnectLiveSocket() // 이전 테스트의 active 정리
   vi.resetAllMocks()
   clients.length = 0
+  // 유효한 토큰을 쥔 상태가 기본이다 — 만료·부재는 beforeConnect에서 재발급을 태우므로(연결이 비동기가 된다)
+  // 그걸 보려는 테스트에서만 따로 만든다.
+  setAccessToken('access-token', TTL_SECONDS)
 })
 
 afterEach(() => {
   disconnectLiveSocket()
+  setAccessToken(null)
   vi.useRealTimers()
 })
 
@@ -387,6 +408,162 @@ describe('개인 에러 큐 — 채팅 거절만 실패 통지 (S15P11A704-558)'
     })
 
     expect(onFailed).not.toHaveBeenCalled()
+  })
+})
+
+// 토큰 만료 재인증 (WS-01). STOMP 세션은 CONNECT 때 한 번 인증하고 끝이라, 만료가 화면에 드러나지 않는다 —
+// 「연결됨」인 채로 입찰·채팅만 조용히 거절되는 상태가 제일 위험하다. 그래서 (1) 만료 전에 미리 갱신하고
+// (2) RECEIPT로 갱신을 확인하고 (3) 확인이 안 되면 재연결로 확정한다. 셋 다 조용히 깨지는 종류라 못 박는다.
+describe('토큰 재인증 (WS-01)', () => {
+  const ERRORS = '/user/queue/errors'
+  interface PublishParams {
+    destination: string
+    headers?: Record<string, string>
+    body: string
+  }
+  const renewsOf = (client: MockStompClient) =>
+    (client.published as PublishParams[]).filter((p) => p.destination === '/app/auth/renew')
+
+  /** 재발급이 실제로 새 토큰·새 만료를 심는 것까지 흉내낸다 — 다음 갱신 예약이 그 값을 읽는다. */
+  const stubRefresh = (token = 'renewed-token') =>
+    vi.spyOn(httpApi, 'refreshAccessToken').mockImplementation(async () => {
+      setAccessToken(token, TTL_SECONDS)
+      return token
+    })
+
+  const silenceWarn = () => vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+  // 여기선 시간을 분 단위로 흘리므로 RECEIPT 폴백(3초)이 실제로 떠 재생이 돈다 — 스냅샷을 채워 두지 않으면
+  // 재인증과 무관한 곳에서 터진다. 이 블록의 관심사는 재생이 아니라 재인증이다.
+  beforeEach(() => mockFetch.mockResolvedValue(snap(1)))
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('만료 전에 스스로 재인증을 보낸다 — receipt를 달아서', async () => {
+    const refresh = stubRefresh()
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    vi.advanceTimersByTime(RENEW_AT_MS - 1_000)
+    await flush()
+    expect(refresh).not.toHaveBeenCalled() // 아직 여유가 남았다 — 앵커
+
+    vi.advanceTimersByTime(1_000)
+    await flush()
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    const renews = renewsOf(client)
+    expect(renews).toHaveLength(1)
+    // receipt가 없으면 서버가 RECEIPT를 안 보내 갱신 성공을 확인할 방법이 사라진다(WS-01).
+    expect(renews[0].headers?.receipt).toEqual(expect.any(String))
+    expect(JSON.parse(renews[0].body)).toEqual({ accessToken: 'renewed-token' })
+  })
+
+  it('RECEIPT로 갱신이 확인되면 같은 세션에서 다음 갱신을 다시 예약한다', async () => {
+    stubRefresh()
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    vi.advanceTimersByTime(RENEW_AT_MS)
+    await flush()
+    client.fireReceipt(renewsOf(client)[0].headers!.receipt)
+
+    vi.advanceTimersByTime(RENEW_AT_MS)
+    await flush()
+
+    expect(renewsOf(client)).toHaveLength(2)
+    expect(client.activations).toBe(1) // 재연결 없이 이어진다 — RECEIPT 대기 타이머도 함께 접혔다는 뜻
+  })
+
+  it('RECEIPT가 안 오면 세션을 다시 연결한다 — 갱신 여부를 모르는 채로 두지 않는다', async () => {
+    silenceWarn()
+    stubRefresh()
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    vi.advanceTimersByTime(RENEW_AT_MS)
+    await flush()
+    expect(client.activations).toBe(1) // 아직 대기 중 — 앵커
+
+    vi.advanceTimersByTime(10_000) // RECEIPT 대기 만료
+    await flush()
+
+    expect(client.activations).toBe(2) // deactivate → activate로 CONNECT를 다시 태웠다
+    expect(client.connected).toBe(true)
+  })
+
+  it('AUTH_RENEW_* 거절이면 새 토큰으로 CONNECT부터 다시 한다', async () => {
+    silenceWarn()
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    client.emit(ERRORS, {
+      type: 'ERROR',
+      data: {
+        code: 'AUTH_RENEW_EXPIRED',
+        message: '재인증에 사용할 Access Token이 만료되었습니다.',
+        refDestination: '/app/auth/renew',
+        correlationId: 'auth-renew-1',
+      },
+    })
+    await flush()
+
+    expect(client.activations).toBe(2)
+  })
+
+  it('선제 타이머와 AUTH_EXPIRED가 겹쳐도 재발급·renew는 한 번만 나간다', async () => {
+    silenceWarn()
+    const refresh = stubRefresh()
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    vi.advanceTimersByTime(RENEW_AT_MS) // 선제 갱신이 RECEIPT를 기다리는 중
+    await flush()
+    client.emit(ERRORS, { type: 'ERROR', data: { code: 'AUTH_EXPIRED' } })
+    await flush()
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(renewsOf(client)).toHaveLength(1) // 둘이 겹쳐 쏘면 RECEIPT 짝이 엉킨다
+  })
+
+  it('방을 나가면 재인증 타이머도 접힌다 — 나간 뒤에 도는 유령 타이머 금지', async () => {
+    const refresh = stubRefresh()
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    disconnectLiveSocket()
+    vi.advanceTimersByTime(60 * 60 * 1000) // 한 시간을 흘려도
+    await flush()
+
+    expect(refresh).not.toHaveBeenCalled()
+    expect(renewsOf(client)).toHaveLength(0)
+    expect(client.activations).toBe(1) // 되살아나지도 않는다
+  })
+
+  // 재연결 경로의 실 버그: 만료된 토큰으로 CONNECT하면 서버가 거절하고 stompjs는 5초마다 **같은** 토큰으로
+  // 다시 두드린다 — 사용자는 「재연결 중」에서 영영 못 벗어난다.
+  it('토큰이 만료됐으면 CONNECT 전에 재발급받는다', async () => {
+    setAccessToken('stale-token', 1)
+    vi.advanceTimersByTime(2_000) // 만료됨
+    const refresh = stubRefresh('fresh-token')
+
+    connectLiveSocket(fakeStore(), 42)
+    const client = clients[0]
+
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(client.subs).toHaveLength(0) // 재발급을 기다리느라 아직 CONNECT 전 — 순서가 핵심이다
+    await flush()
+
+    expect(client.connectHeaders).toEqual({ Authorization: 'Bearer fresh-token' })
+    expect(client.subs.length).toBeGreaterThan(0)
+  })
+
+  it('토큰이 멀쩡하면 재연결마다 재발급을 부르지 않는다', () => {
+    const refresh = stubRefresh()
+    connectLiveSocket(fakeStore(), 42)
+
+    expect(refresh).not.toHaveBeenCalled()
+    expect(clients[0].connectHeaders).toEqual({ Authorization: 'Bearer access-token' })
   })
 })
 
