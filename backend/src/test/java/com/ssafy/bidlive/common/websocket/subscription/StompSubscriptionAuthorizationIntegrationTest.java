@@ -21,6 +21,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.bidlive.BidliveBackendApplication;
 import com.ssafy.bidlive.auction.application.AuctionOwnershipReader;
+import com.ssafy.bidlive.auction.application.CatchUpRoomAccess;
+import com.ssafy.bidlive.auction.application.CatchUpRoomAccessReader;
 import com.ssafy.bidlive.common.config.WebSocketProperties;
 import com.ssafy.bidlive.common.security.JwtProperties;
 import com.ssafy.bidlive.member.application.MemberPersistence;
@@ -41,7 +43,7 @@ import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.socket.messaging.SessionSubscribeEvent;
 
-/** 실제 STOMP 연결에서 판매자 구독 권한·개인 오류·연결 유지를 검증합니다. */
+/** 실제 STOMP 연결에서 판매자 구독 권한·방 공개 여부·개인 오류·연결 유지를 검증합니다. */
 @SpringBootTest(
 	classes = BidliveBackendApplication.class,
 	webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
@@ -81,6 +83,9 @@ class StompSubscriptionAuthorizationIntegrationTest {
 	@MockitoBean
 	private AuctionOwnershipReader auctionOwnershipReader;
 
+	@MockitoBean
+	private CatchUpRoomAccessReader roomAccessReader;
+
 	@BeforeEach
 	void setUp() {
 		subscriptionCollector.clear();
@@ -94,6 +99,54 @@ class StompSubscriptionAuthorizationIntegrationTest {
 			.thenReturn(true);
 		when(auctionOwnershipReader.isSeller(AUCTION_ID, OTHER_MEMBER_ID))
 			.thenReturn(false);
+		stubRoomVisibility("PUBLIC");
+	}
+
+	@Test
+	void deniesNonSellerPublicTopicOnPrivateRoomAndKeepsConnectionOpen() throws Exception {
+		stubRoomVisibility("PRIVATE");
+		try (TestStompClient client = connect(OTHER_MEMBER_ID)) {
+			client.subscribe("errors", USER_ERROR_DESTINATION, null);
+			subscriptionCollector.await(USER_ERROR_DESTINATION);
+
+			client.subscribe(
+				"private-denied",
+				PUBLIC_DESTINATION,
+				"private-receipt"
+			);
+			assertDeniedError(
+				client.awaitMessage(),
+				PUBLIC_DESTINATION,
+				"private-receipt"
+			);
+			assertThat(subscriptionCollector.wasObserved(PUBLIC_DESTINATION))
+				.isFalse();
+
+			client.subscribe("errors-after-denial", USER_ERROR_DESTINATION, null);
+			subscriptionCollector.await(USER_ERROR_DESTINATION);
+		}
+	}
+
+	@Test
+	void allowsSellerPublicTopicOnPrivateRoom() throws Exception {
+		stubRoomVisibility("PRIVATE");
+		try (TestStompClient client = connect(SELLER_ID)) {
+			client.subscribe("private-seller", PUBLIC_DESTINATION, null);
+			subscriptionCollector.await(PUBLIC_DESTINATION);
+		}
+	}
+
+	private void stubRoomVisibility(String visibility) {
+		when(roomAccessReader.findAccess(AUCTION_ID)).thenReturn(Optional.of(
+			new CatchUpRoomAccess(
+				AUCTION_ID,
+				SELLER_ID,
+				"LIVE",
+				visibility,
+				false,
+				Instant.now().plus(Duration.ofMinutes(10))
+			)
+		));
 	}
 
 	@Test

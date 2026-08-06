@@ -7,6 +7,7 @@ import static com.ssafy.bidlive.common.application.RealtimeAuctionStateResult.Pa
 import static com.ssafy.bidlive.common.application.RealtimeAuctionStateResult.ParticipationType.PREDICTION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -41,6 +42,7 @@ class RealtimeAuctionStateQueryServiceTest {
 
 	private static final long AUCTION_ID = 42L;
 	private static final long MEMBER_ID = 7L;
+	private static final long SELLER_ID = 88L;
 	private static final Instant NOW = Instant.parse("2026-08-02T12:00:00Z");
 	private static final Instant END_AT = Instant.parse("2026-08-02T12:07:11Z");
 
@@ -149,6 +151,48 @@ class RealtimeAuctionStateQueryServiceTest {
 	}
 
 	@Test
+	void hidesPrivateAuctionFromAnonymousViewerAsMissing() {
+		stubRoom("PRIVATE", SELLER_ID);
+
+		assertReason(() -> service.getState(AUCTION_ID, null), AUCTION_NOT_FOUND);
+		verify(stateReader, never()).read(AUCTION_ID);
+		verify(pinnedNoticeQueryService, never()).findPinned(AUCTION_ID);
+	}
+
+	@Test
+	void hidesPrivateAuctionFromNonSellerAsMissing() {
+		stubRoom("PRIVATE", SELLER_ID);
+
+		assertReason(() -> service.getState(AUCTION_ID, MEMBER_ID), AUCTION_NOT_FOUND);
+		verify(stateReader, never()).read(AUCTION_ID);
+	}
+
+	@Test
+	void servesPrivateAuctionToItsSeller() {
+		stubRoom("PRIVATE", MEMBER_ID);
+		when(stateReader.read(AUCTION_ID)).thenReturn(new RealtimeAuctionStateSnapshot(
+			184L,
+			Status.LIVE,
+			END_AT,
+			1,
+			7L,
+			5L
+		));
+		when(viewerCountQueryService.activeViewerCount(AUCTION_ID)).thenReturn(23L);
+		when(pinnedNoticeQueryService.findPinned(AUCTION_ID)).thenReturn(Optional.empty());
+		when(bidQueryPersistence.findMyBid(AUCTION_ID, MEMBER_ID)).thenReturn(Optional.empty());
+		when(predictionPersistence.findByAuctionIdAndMemberId(AUCTION_ID, MEMBER_ID))
+			.thenReturn(Optional.empty());
+		when(chatMuteReader.findMutedUntil(AUCTION_ID, MEMBER_ID))
+			.thenReturn(Optional.empty());
+
+		RealtimeAuctionStateResult result = service.getState(AUCTION_ID, MEMBER_ID);
+
+		assertThat(result.stateVersion()).isEqualTo(184L);
+		assertThat(result.myParticipationType()).isEqualTo(NONE);
+	}
+
+	@Test
 	void rejectsMissingOrDeletedAuctionBeforeReadingRedis() {
 		when(auctionPersistence.findByAuctionId(AUCTION_ID)).thenReturn(Optional.empty());
 
@@ -191,11 +235,7 @@ class RealtimeAuctionStateQueryServiceTest {
 	}
 
 	private void stubPublicState() {
-		AuctionRoomDetailRow auction = mock(AuctionRoomDetailRow.class);
-		when(auction.auctionId()).thenReturn(AUCTION_ID);
-		when(auction.deletedAt()).thenReturn(null);
-		when(auctionPersistence.findByAuctionId(AUCTION_ID))
-			.thenReturn(Optional.of(auction));
+		stubRoom("PUBLIC", SELLER_ID);
 		when(stateReader.read(AUCTION_ID)).thenReturn(new RealtimeAuctionStateSnapshot(
 			184L,
 			Status.LIVE,
@@ -205,6 +245,16 @@ class RealtimeAuctionStateQueryServiceTest {
 			5L
 		));
 		when(viewerCountQueryService.activeViewerCount(AUCTION_ID)).thenReturn(23L);
+	}
+
+	private void stubRoom(String visibility, long sellerId) {
+		AuctionRoomDetailRow auction = mock(AuctionRoomDetailRow.class);
+		when(auction.auctionId()).thenReturn(AUCTION_ID);
+		when(auction.deletedAt()).thenReturn(null);
+		when(auction.visibility()).thenReturn(visibility);
+		lenient().when(auction.sellerId()).thenReturn(sellerId);
+		when(auctionPersistence.findByAuctionId(AUCTION_ID))
+			.thenReturn(Optional.of(auction));
 	}
 
 	private static void assertReason(

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.bidlive.auction.application.AuctionOwnershipReader;
+import com.ssafy.bidlive.auction.application.CatchUpRoomAccessReader;
 import com.ssafy.bidlive.common.observability.RealtimeObservationMetrics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,6 +75,9 @@ class UserWebSocketErrorIntegrationTest {
 
 	@MockitoBean
 	private AuctionOwnershipReader auctionOwnershipReader;
+
+	@MockitoBean
+	private CatchUpRoomAccessReader roomAccessReader;
 
 	@MockitoBean
 	private RealtimeObservationMetrics metrics;

@@ -6,8 +6,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.security.Principal;
+import java.time.Instant;
+import java.util.Optional;
 
 import com.ssafy.bidlive.auction.application.AuctionOwnershipReader;
+import com.ssafy.bidlive.auction.application.CatchUpRoomAccess;
+import com.ssafy.bidlive.auction.application.CatchUpRoomAccessReader;
 import com.ssafy.bidlive.common.security.SecurityPrincipal;
 import com.ssafy.bidlive.member.domain.MemberRole;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,10 +25,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class StompSubscriptionAuthorizationServiceTest {
 
 	private static final Long MEMBER_ID = 25L;
+	private static final Long SELLER_ID = 88L;
 	private static final Long AUCTION_ID = 42L;
 
 	@Mock
 	private AuctionOwnershipReader auctionOwnershipReader;
+	@Mock
+	private CatchUpRoomAccessReader roomAccessReader;
 
 	private StompSubscriptionAuthorizationService authorizationService;
 	private SecurityPrincipal principal;
@@ -33,13 +40,16 @@ class StompSubscriptionAuthorizationServiceTest {
 	void setUp() {
 		authorizationService = new StompSubscriptionAuthorizationService(
 			new StompSubscriptionDestinationResolver(),
-			auctionOwnershipReader
+			auctionOwnershipReader,
+			roomAccessReader
 		);
 		principal = new SecurityPrincipal(MEMBER_ID, MemberRole.USER);
 	}
 
 	@Test
 	void allowsAuthenticatedMemberToSubscribeAuctionPublicTopic() {
+		stubRoom(SELLER_ID, "PUBLIC", false);
+
 		boolean allowed = authorizationService.canSubscribe(
 			principal,
 			"/topic/auctions/42/chat"
@@ -47,6 +57,54 @@ class StompSubscriptionAuthorizationServiceTest {
 
 		assertThat(allowed).isTrue();
 		verifyNoInteractions(auctionOwnershipReader);
+	}
+
+	@Test
+	void deniesNonSellerFromPrivateRoomTopic() {
+		stubRoom(SELLER_ID, "PRIVATE", false);
+
+		boolean allowed = authorizationService.canSubscribe(
+			principal,
+			"/topic/auctions/42/chat"
+		);
+
+		assertThat(allowed).isFalse();
+	}
+
+	@Test
+	void allowsSellerToSubscribePrivateRoomTopic() {
+		stubRoom(MEMBER_ID, "PRIVATE", false);
+
+		boolean allowed = authorizationService.canSubscribe(
+			principal,
+			"/topic/auctions/42"
+		);
+
+		assertThat(allowed).isTrue();
+	}
+
+	@Test
+	void deniesSellerFromDeletedRoomTopic() {
+		stubRoom(MEMBER_ID, "PUBLIC", true);
+
+		boolean allowed = authorizationService.canSubscribe(
+			principal,
+			"/topic/auctions/42/chat"
+		);
+
+		assertThat(allowed).isFalse();
+	}
+
+	@Test
+	void deniesRoomTopicThatDoesNotExist() {
+		when(roomAccessReader.findAccess(AUCTION_ID)).thenReturn(Optional.empty());
+
+		boolean allowed = authorizationService.canSubscribe(
+			principal,
+			"/topic/auctions/42/chat"
+		);
+
+		assertThat(allowed).isFalse();
 	}
 
 	@Test
@@ -121,5 +179,18 @@ class StompSubscriptionAuthorizationServiceTest {
 
 		assertThat(allowed).isFalse();
 		verifyNoInteractions(auctionOwnershipReader);
+	}
+
+	private void stubRoom(Long sellerId, String visibility, boolean deleted) {
+		when(roomAccessReader.findAccess(AUCTION_ID)).thenReturn(Optional.of(
+			new CatchUpRoomAccess(
+				AUCTION_ID,
+				sellerId,
+				"LIVE",
+				visibility,
+				deleted,
+				Instant.parse("2026-08-06T12:00:00Z")
+			)
+		));
 	}
 }

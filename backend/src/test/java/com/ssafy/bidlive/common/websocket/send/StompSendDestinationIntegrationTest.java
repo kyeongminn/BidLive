@@ -21,6 +21,8 @@ import java.util.concurrent.TimeUnit;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ssafy.bidlive.BidliveBackendApplication;
+import com.ssafy.bidlive.auction.application.CatchUpRoomAccess;
+import com.ssafy.bidlive.auction.application.CatchUpRoomAccessReader;
 import com.ssafy.bidlive.common.config.WebSocketProperties;
 import com.ssafy.bidlive.common.security.JwtProperties;
 import com.ssafy.bidlive.member.application.MemberPersistence;
@@ -51,10 +53,11 @@ class StompSendDestinationIntegrationTest {
 
 	private static final long MEMBER_ID = 401L;
 	private static final long OTHER_MEMBER_ID = 402L;
+	private static final long AUCTION_ID = 42L;
 	private static final String ERROR_DESTINATION = "/user/queue/errors";
 	private static final String MODERATION_DESTINATION = "/user/queue/moderation";
 	private static final String CHAT_TOPIC_DESTINATION =
-		"/topic/auctions/42/chat";
+		"/topic/auctions/" + AUCTION_ID + "/chat";
 	private static final String RENEW_DESTINATION = "/app/auth/renew";
 	private static final String FORGED_MARKER = "forged-server-event-marker";
 	private static final String FORGED_BODY =
@@ -78,12 +81,25 @@ class StompSendDestinationIntegrationTest {
 	@MockitoBean
 	private MemberPersistence memberPersistence;
 
+	@MockitoBean
+	private CatchUpRoomAccessReader roomAccessReader;
+
 	@BeforeEach
 	void setUp() {
 		subscriptionCollector.clear();
 		Member member = activeMember();
 		when(memberPersistence.findById(MEMBER_ID))
 			.thenReturn(Optional.of(member));
+		when(roomAccessReader.findAccess(AUCTION_ID)).thenReturn(Optional.of(
+			new CatchUpRoomAccess(
+				AUCTION_ID,
+				OTHER_MEMBER_ID,
+				"LIVE",
+				"PUBLIC",
+				false,
+				Instant.now().plus(Duration.ofMinutes(30))
+			)
+		));
 	}
 
 	@Test
