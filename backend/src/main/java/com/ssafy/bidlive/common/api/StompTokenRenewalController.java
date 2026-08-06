@@ -25,6 +25,9 @@ import org.springframework.stereotype.Controller;
 @Controller
 public class StompTokenRenewalController {
 
+	/** 재인증 경로를 만료 검사에서 제외해야 해서 application destination prefix 없이 공개합니다. */
+	public static final String RENEW_MAPPING = "/auth/renew";
+
 	private final StompTokenRenewalService renewalService;
 	private final StompSessionTokenExpirationUpdater expirationUpdater;
 	private final StompErrorContextResolver errorContextResolver;
@@ -45,7 +48,7 @@ public class StompTokenRenewalController {
 		this.receiptPublisher = receiptPublisher;
 	}
 
-	@MessageMapping("/auth/renew")
+	@MessageMapping(RENEW_MAPPING)
 	public void renew(
 		@Payload StompTokenRenewalRequest request,
 		Message<?> message

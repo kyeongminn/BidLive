@@ -1,5 +1,6 @@
 package com.ssafy.bidlive.common.config;
 
+import java.time.Duration;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -15,6 +16,7 @@ public class WebSocketProperties {
 	private long heartbeatSendInterval = 10_000L;
 	private long heartbeatReceiveInterval = 10_000L;
 	private List<String> allowedOrigins = List.of("http://localhost:5173");
+	private Duration tokenExpiryGrace = Duration.ofSeconds(60);
 
 	public String getEndpoint() {
 		return endpoint;
@@ -94,6 +96,20 @@ public class WebSocketProperties {
 			throw new IllegalArgumentException("allowedOrigins must not contain a wildcard");
 		}
 		this.allowedOrigins = List.copyOf(normalizedOrigins);
+	}
+
+	public Duration getTokenExpiryGrace() {
+		return tokenExpiryGrace;
+	}
+
+	/** JWT를 발급한 시계와 이 서버의 시계가 달라도 정상 세션이 끊기지 않도록 두는 유예입니다. */
+	public void setTokenExpiryGrace(Duration tokenExpiryGrace) {
+		if (tokenExpiryGrace == null || tokenExpiryGrace.isNegative()) {
+			throw new IllegalArgumentException(
+				"tokenExpiryGrace must not be negative"
+			);
+		}
+		this.tokenExpiryGrace = tokenExpiryGrace;
 	}
 
 	private List<String> requireDestinations(List<String> values, String name) {

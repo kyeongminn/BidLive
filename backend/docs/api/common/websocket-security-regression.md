@@ -15,6 +15,8 @@
 - 개인 큐는 `/user/queue/**` 형식만 허용하며 회원 ID가 포함된 임의 사용자 경로는 거부한다.
 - 등록되지 않은 Destination은 기본 거부한다.
 - 구독 거부는 해당 SUBSCRIBE frame만 폐기하고 연결은 유지한다.
+- 세션 토큰 만료 이후의 SEND·SUBSCRIBE는 유예 시간(`app.websocket.token-expiry-grace`)이 지나면
+  거부하고, 재인증 destination만 예외로 통과시켜 같은 세션에서 회복할 수 있게 한다.
 - 인증·구독 오류 응답에는 JWT, memberId, 회원 상태, 내부 예외명을 포함하지 않는다.
 
 ## 자동 검증 매트릭스
@@ -29,13 +31,17 @@
 | 미등록 Destination 구독 | `SUBSCRIPTION_DENIED`, 구독 미등록 | `StompSubscriptionAuthorizationIntegrationTest` |
 | 구독 거부 후 정상 공개 토픽 구독 | 기존 연결에서 정상 구독 | `StompSubscriptionAuthorizationIntegrationTest` |
 | 오류 payload의 민감정보 노출 | JWT·memberId·회원 상태·내부 구현명 미노출 | CONNECT·SUBSCRIBE 통합 테스트 |
+| 토큰 만료 후 SUBSCRIBE·SEND | `AUTH_EXPIRED`, frame 폐기, 연결 유지 | `StompSessionExpiryIntegrationTest` |
+| 유예 시간 안의 SEND·SUBSCRIBE | 정상 처리 | `StompSessionExpiryIntegrationTest` |
+| 만료된 세션의 재인증 SEND | 통과 후 이어지는 정상 frame도 복구 | `StompSessionExpiryIntegrationTest` |
 
 ## 실행 명령
 
 ```powershell
 .\gradlew.bat test `
   --tests "com.ssafy.bidlive.common.security.StompConnectIntegrationTest" `
-  --tests "com.ssafy.bidlive.common.websocket.subscription.StompSubscriptionAuthorizationIntegrationTest"
+  --tests "com.ssafy.bidlive.common.websocket.subscription.StompSubscriptionAuthorizationIntegrationTest" `
+  --tests "com.ssafy.bidlive.common.websocket.expiry.StompSessionExpiryIntegrationTest"
 ```
 
 ```powershell
