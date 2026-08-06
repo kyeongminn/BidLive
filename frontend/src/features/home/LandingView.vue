@@ -9,6 +9,8 @@
 // 마운트 후 JS가 숨김(pre-*)→관찰→리빌을 얹는다. IO는 observe 직후 초기 교차 상태를 반드시
 // 보고하므로 첫 화면 안 요소는 즉시 리빌되고, 만에 하나 IO가 안 돌아도 타임아웃 보험이 되돌린다.
 // prefers-reduced-motion이면 연출 전체를 건너뛰고 최종 상태로 둔다.
+// 예외는 봉투 스테이지다 — 기본값이 "닫힌 봉투"라 편지 본문은 겉면에 가려져 있다.
+// 같은 카피가 비크리 카드 섹션에 실재해 정보 손실은 없고, reduced-motion이 봉투를 걷어낸다.
 import { onBeforeUnmount, onMounted, ref, type Directive } from 'vue'
 import { useRouter, RouterLink } from 'vue-router'
 import { gsap } from 'gsap'
@@ -87,7 +89,8 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
     const letter = stage.querySelector<HTMLElement>('.letter')
     if (!letter) return
 
-    // 연출 전 상태는 CSS가 아니라 여기서 얹는다 — 마크업 기본값은 "열린 봉투 + 본문이 읽히는" 상태다
+    // 연출 전 상태는 CSS가 아니라 여기서 얹는다 — 마크업 기본값은 "펼쳐진 안감 + 본문이 보이는
+    // 편지"고(겉은 닫힌 봉투가 덮는다), reduced-motion 분기가 그 기본값을 그대로 쓴다
     gsap.set('.flap-up', { scaleY: 0 })
     gsap.set('.letter-body', { autoAlpha: 0 })
 
@@ -98,7 +101,8 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
           scroller,
           start: 'top top',
           end: '+=2600',
-          scrub: 1,
+          // 1이면 캐치업 꼬리가 1초라 프레임이 떨어질 때 뭉텅뭉텅 따라잡는 느낌이 난다
+          scrub: 0.5,
           pin: true,
           anticipatePin: 1,
           invalidateOnRefresh: true, // 리사이즈 시 편지 확대 배율을 다시 잰다
@@ -833,7 +837,9 @@ function goSignup() {
 .scene {
   position: relative;
   perspective: 1600px;
-  width: min(580px, 88%);
+  /* 높이가 폭에 종속(16/10)이라, 짧은 뷰포트(랜드스케이프 폰)에선 폭으로 높이 상한을 건다 —
+     세로 여유 72px을 폭으로 환산(×1.6)하지 않으면 씬 바닥이 스테이지 밖으로 잘린다 */
+  width: min(580px, 88%, calc((100dvh - var(--header-h) - 72px) * 1.6));
   aspect-ratio: 16 / 10;
   margin-top: 6vh;
 }
@@ -843,14 +849,15 @@ function goSignup() {
   transform-style: preserve-3d;
 }
 
-/* 종이 질감 — feTurbulence 노이즈를 얇게 얹는다. 데모의 웜 매트릭스를 중성(0.3/0.3/0.3)으로 바꿨다 */
+/* 종이 질감 — feTurbulence 노이즈를 얇게 얹는다. 데모의 웜 매트릭스를 중성(0.3/0.3/0.3)으로 바꿨다.
+   데모의 mix-blend-mode: multiply는 뺐다 — 블렌드가 걸린 레이어는 GPU 캐시가 안 돼서
+   편지 확대 스크럽 매 프레임 재합성된다. 밝은 종이 위 저알파 노이즈라 일반 합성과 차이가 없다 */
 .grain::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   border-radius: inherit;
-  mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.3 0 0 0 0 0.3 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -879,6 +886,7 @@ function goSignup() {
   color: var(--color-ink);
   text-align: center;
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.28);
+  will-change: transform; /* 살아 있는 텍스트를 스크럽으로 확대한다 — 레이어로 승격해 재래스터를 줄인다 */
 }
 .letter::before {
   content: '';
@@ -889,7 +897,9 @@ function goSignup() {
   border: 1px solid color-mix(in srgb, var(--color-terra) 35%, transparent);
   border-radius: 2px;
 }
-/* 표지와 본문은 같은 자리에 겹친다. 배경이 불투명하고 본문이 나중이라 JS가 없으면 본문이 읽힌다 */
+/* 표지와 본문은 같은 자리에 겹친다. 배경이 불투명하고 본문이 나중이라, 봉투를 걷어내는
+   reduced-motion 분기에선 본문이 읽힌다. 닫힌 봉투가 기본값이니 "JS 없이도 읽힌다"는 아니다 —
+   같은 카피가 비크리 카드 섹션에 실재해 정보 손실은 없다. */
 .letter-face {
   position: absolute;
   inset: 0;
@@ -900,6 +910,13 @@ function goSignup() {
   gap: 13px;
   padding: 26px;
   background: var(--color-surface);
+}
+/* 편지 높이는 뷰포트 폭에 종속인데 카피는 고정이라, ~350px 이하에선 여백을 줄여 잘림을 막는다 */
+@media (max-width: 360px) {
+  .letter-face {
+    gap: 8px;
+    padding: 12px;
+  }
 }
 .crest {
   width: 46px;
@@ -1331,10 +1348,12 @@ function goSignup() {
     animation: none;
   }
   /* 봉투 스테이지 — GSAP 타임라인을 아예 만들지 않으므로 여기서 "개봉 완료" 정적 구도를 만든다.
-     봉인·플랩과 편지를 덮는 앞주머니를 걷어내면, 펼쳐진 안감(.flap-up 기본값)과
-     본문이 보이는 편지만 남는다. 스크롤을 재촉하는 안내문도 이 상태에선 거짓이라 뺀다. */
+     봉인·플랩과 편지를 덮는 앞주머니를 걷어내면 본문이 보이는 편지만 남는다.
+     펼쳐진 안감(.flap-up)도 뺀다 — 안 그러면 영구히 떠 있는 캡션 첫 줄이 레드 안감 위에 얹힌다.
+     스크롤을 재촉하는 안내문도 이 상태에선 거짓이라 뺀다. */
   .seal,
   .flap,
+  .flap-up,
   .env-front,
   .env-deco,
   .stage-note {
