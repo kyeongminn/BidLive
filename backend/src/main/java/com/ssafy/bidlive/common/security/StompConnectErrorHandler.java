@@ -17,8 +17,6 @@ import org.springframework.web.socket.messaging.StompSubProtocolErrorHandler;
 public class StompConnectErrorHandler extends StompSubProtocolErrorHandler {
 
 	private static final String ERROR_TYPE = "ERROR";
-	private static final String INVALID_MESSAGE = "인증 정보가 유효하지 않습니다.";
-	private static final String EXPIRED_MESSAGE = "인증 토큰이 만료되었습니다.";
 	private static final byte[] FALLBACK_ERROR_BODY = """
 		{"type":"ERROR","data":{"code":"AUTH_INVALID","message":"인증 정보가 유효하지 않습니다."}}
 		""".strip().getBytes(StandardCharsets.UTF_8);
@@ -53,18 +51,11 @@ public class StompConnectErrorHandler extends StompSubProtocolErrorHandler {
 		try {
 			return objectMapper.writeValueAsBytes(new ErrorEnvelope(
 				ERROR_TYPE,
-				new ErrorData(errorCode.name(), message(errorCode))
+				new ErrorData(errorCode.code(), errorCode.publicMessage())
 			));
 		} catch (JsonProcessingException exception) {
 			return FALLBACK_ERROR_BODY.clone();
 		}
-	}
-
-	private String message(StompAuthenticationErrorCode errorCode) {
-		if (errorCode == StompAuthenticationErrorCode.AUTH_EXPIRED) {
-			return EXPIRED_MESSAGE;
-		}
-		return INVALID_MESSAGE;
 	}
 
 	private StompAuthenticationException findAuthenticationException(Throwable exception) {

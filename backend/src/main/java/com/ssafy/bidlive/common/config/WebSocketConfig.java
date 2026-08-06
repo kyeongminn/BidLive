@@ -1,10 +1,12 @@
 package com.ssafy.bidlive.common.config;
 
+import com.ssafy.bidlive.common.api.StompTokenRenewalController;
 import com.ssafy.bidlive.common.security.StompConnectAuthenticationInterceptor;
 import com.ssafy.bidlive.common.security.StompConnectErrorHandler;
 import com.ssafy.bidlive.common.observability.StompCorrelationInterceptor;
 import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
 import com.ssafy.bidlive.common.websocket.UserWebSocketErrorPublisher;
+import com.ssafy.bidlive.common.websocket.expiry.StompSessionExpiryInterceptor;
 import com.ssafy.bidlive.common.websocket.send.StompSendDestinationInterceptor;
 import com.ssafy.bidlive.common.websocket.subscription.StompSubscriptionAuthorizationInterceptor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -28,6 +30,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	private final WebSocketProperties properties;
 	private final StompCorrelationInterceptor correlationInterceptor;
 	private final StompConnectAuthenticationInterceptor authenticationInterceptor;
+	private final StompSessionExpiryInterceptor sessionExpiryInterceptor;
 	private final StompSubscriptionAuthorizationInterceptor subscriptionInterceptor;
 	private final StompSendDestinationInterceptor sendDestinationInterceptor;
 	private final StompConnectErrorHandler connectErrorHandler;
@@ -45,6 +48,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		this.correlationInterceptor = correlationInterceptor;
 		this.authenticationInterceptor = authenticationInterceptor;
 		this.subscriptionInterceptor = subscriptionInterceptor;
+		this.sessionExpiryInterceptor = new StompSessionExpiryInterceptor(
+			properties,
+			StompTokenRenewalController.RENEW_MAPPING,
+			errorContextResolver,
+			errorPublisher
+		);
 		this.sendDestinationInterceptor = new StompSendDestinationInterceptor(
 			properties,
 			errorContextResolver,
@@ -74,11 +83,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 			.setTaskScheduler(webSocketHeartbeatTaskScheduler());
 	}
 
+	/**
+	 * 세션 만료 검사는 CONNECT 인증 뒤, destination별 인가 앞에 둡니다. 만료된 세션의 구독·전송은
+	 * 권한이 아니라 인증이 끊긴 것이라 {@code SUBSCRIPTION_DENIED}·{@code SEND_DENIED}로 알리면
+	 * 클라이언트가 재인증할 이유를 알 수 없습니다.
+	 */
 	@Override
 	public void configureClientInboundChannel(ChannelRegistration registration) {
 		registration.interceptors(
 			correlationInterceptor,
 			authenticationInterceptor,
+			sessionExpiryInterceptor,
 			subscriptionInterceptor,
 			sendDestinationInterceptor
 		);
