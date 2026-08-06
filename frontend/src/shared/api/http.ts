@@ -76,7 +76,9 @@ export function refreshAccessToken(): Promise<string> {
         if (typeof token !== 'string' || token.length === 0) {
           throw new Error('재발급 응답에 accessToken이 없다')
         }
-        setAccessToken(token)
+        // 만료 시각까지 같이 보관한다 — STOMP 세션은 CONNECT 때 한 번 인증하고 끝이라,
+        // 라이브 소켓이 만료 전에 미리 재인증하려면 `expiresIn`이 필요하다.
+        setAccessToken(token, response.data?.expiresIn)
         return token
       })
       .finally(() => {

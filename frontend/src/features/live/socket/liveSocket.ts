@@ -5,13 +5,13 @@
 // 열린 실 모드에서만 성립한다(목 모드에선 store.connect가 호출되지 않아 이 모듈이 로드조차 되지 않는다).
 //
 // 범위: 연결·Bearer 인증(WS-01)·heart-beat·자동 재연결·토픽 구독→핸들러 라우팅(WS-02)·채팅 SEND·
-//       AUTH_EXPIRED 재인증(WS-01)·에러 큐(WS-04). 연결/재연결 시 WS-03 재접속 재생 절차(receipt 버퍼링 →
+//       토큰 만료 전 선제 재인증 + AUTH_EXPIRED 폴백(WS-01, receipt로 성공 확인)·에러 큐(WS-04). 연결/재연결 시 WS-03 재접속 재생 절차(receipt 버퍼링 →
 //       스냅샷 → stateVersion 정합 재생, S15P11A704-228, snapshotReplay.ts).
 // 후속: 질문 큐 구독(CHAT-06).
 
 import { Client, type IMessage, type StompHeaders } from '@stomp/stompjs'
 import { API_BASE_URL, refreshAccessToken } from '@/shared/api/http'
-import { getAccessToken } from '@/shared/api/authToken'
+import { getAccessToken, getAccessTokenExpiresAt } from '@/shared/api/authToken'
 import { fetchRealtimeState } from './realtimeState'
 import { planReplay } from './snapshotReplay'
 import type { useLiveStore } from '@/stores/live'
@@ -91,6 +91,81 @@ function flushChatQueue(client: Client, roomId: number): void {
  */
 const RECEIPT_TIMEOUT_MS = 3_000
 
+/**
+ * 재인증 RECEIPT 대기(ms). 넘기면 세션 만료 시각이 갱신됐는지 알 수 없어 재연결로 확실히 만든다.
+ * 구독 receipt(3초)보다 넉넉한 이유: 오탐의 대가가 「재생 조기 시작」이 아니라 **전면 재연결**이라
+ * 잠깐 느린 왕복으로 방을 통째로 다시 붙이면 손해가 크다.
+ */
+const RENEW_RECEIPT_TIMEOUT_MS = 10_000
+
+/**
+ * 만료까지 남은 시간 중 재인증을 미룰 비율. 나머지가 여유분이다 — 30분 TTL이면 만료 5분 전에 갱신한다.
+ * 비율로 잡는 이유: TTL이 바뀌어도(BE `application.yml`) 여유가 같이 줄어 만료 뒤에 도는 일이 없다.
+ */
+const RENEW_AT_RATIO = 5 / 6
+
+/** 만료 전 미리 도는 재인증 타이머(연결당 하나). 재연결·퇴장 때 반드시 정리한다 — 방을 나간 뒤 도는 타이머는 유령이다. */
+let renewTimer: ReturnType<typeof setTimeout> | null = null
+
+/** renew SEND의 RECEIPT 대기 타이머. 서버 확인이 안 오면 이 타이머가 재연결을 건다. */
+let renewReceiptTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * 재인증 진행 중 표시. 미리 도는 타이머와 AUTH_EXPIRED 반응 경로가 겹칠 수 있는데,
+ * 겹친 채로 두면 refresh를 두 번 쏘고 renew도 두 번 나가 RECEIPT 짝이 엉킨다(먼저 온 하나로 뒤엣것을 '성공' 처리).
+ */
+let renewInFlight = false
+
+/** renew receipt id 일련번호 — 이전 시도의 늦은 RECEIPT를 지금 시도의 성공으로 오인하지 않게 매번 새로 판다. */
+let renewSeq = 0
+
+function clearRenewTimers(): void {
+  if (renewTimer !== null) {
+    clearTimeout(renewTimer)
+    renewTimer = null
+  }
+  if (renewReceiptTimer !== null) {
+    clearTimeout(renewReceiptTimer)
+    renewReceiptTimer = null
+  }
+}
+
+/**
+ * 만료 전 재인증을 예약한다(onConnect·갱신 성공 직후).
+ * 만료 시각을 모르면 예약하지 않는다 — 그 경우는 AUTH_EXPIRED 반응 경로가 폴백이다.
+ */
+function scheduleRenew(): void {
+  if (renewTimer !== null) {
+    clearTimeout(renewTimer)
+    renewTimer = null
+  }
+  const expiresAt = getAccessTokenExpiresAt()
+  if (expiresAt === null) return
+  const delay = Math.max(0, (expiresAt - Date.now()) * RENEW_AT_RATIO)
+  renewTimer = setTimeout(() => {
+    renewTimer = null
+    void reauth()
+  }, delay)
+}
+
+/**
+ * 재인증이 확인되지 않았다 — 서버는 이 세션을 만료로 보고 발신을 막는데 화면은 「연결됨」 그대로라
+ * 입찰·채팅이 조용히 안 나가는 상태가 된다. 세션을 끊고 새 토큰으로 CONNECT를 다시 태워
+ * 「살아 있다고 믿는 죽은 세션」을 남기지 않는다.
+ */
+function forceReconnect(reason: string): void {
+  const current = active
+  if (!current) return
+  console.warn(`[live/socket] 재인증 미확인(${reason}) — 세션을 다시 연결합니다`)
+  clearRenewTimers()
+  renewInFlight = false
+  const { client } = current
+  void client.deactivate().then(() => {
+    // 그사이 방 전환·퇴장으로 주인이 바뀌었으면 죽은 세션을 되살리지 않는다.
+    if (active?.client === client) client.activate()
+  })
+}
+
 /** 명세 WS-01: CONNECT /ws. API_BASE_URL 오리진 + /ws로 브로커 URL을 만든다(http→ws, https→wss) */
 function resolveBrokerUrl(): string {
   const base = new URL(API_BASE_URL, globalThis.location?.origin ?? 'http://localhost:8080')
@@ -101,6 +176,12 @@ function resolveBrokerUrl(): string {
 function bearerHeaders(): StompHeaders {
   const token = getAccessToken()
   return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+/** CONNECT에 그대로 쓰면 거절당할 토큰인가(없거나 이미 만료). 만료 시각을 모르면 만료로 치지 않는다. */
+function needsFreshToken(): boolean {
+  const expiresAt = getAccessTokenExpiresAt()
+  return getAccessToken() === null || (expiresAt !== null && expiresAt <= Date.now())
 }
 
 /** {type,data} JSON 파싱 — 손상 메시지는 연결을 죽이지 않고 삼킨 뒤 로깅한다 */
@@ -138,22 +219,62 @@ function handleWsError(event: RawEvent): void {
     onChatDropped?.(data.correlationId, data.message ?? undefined)
   }
   if (code === 'AUTH_EXPIRED') void reauth()
+  // 재인증 자체가 거절됐다(WS-01 실패 코드 3종). 서버는 옛 만료 시각을 그대로 두므로 이 세션은 곧
+  // 발신이 막히는데, 가만두면 화면은 끝까지 「연결됨」이다 — 새 토큰으로 CONNECT부터 다시 한다.
+  else if (code.startsWith('AUTH_RENEW_') || code === 'AUTH_PRINCIPAL_MISMATCH')
+    forceReconnect(code)
 }
 
+/**
+ * 토큰을 재발급받아 현재 STOMP 세션의 만료 시각을 갱신한다(WS-01 `/app/auth/renew`).
+ * 미리 도는 타이머(정상 경로)와 AUTH_EXPIRED 수신(폴백) 둘 다 여기로 들어온다.
+ *
+ * `receipt`를 반드시 단다 — 서버는 요청받은 경우에만 RECEIPT를 돌려주므로, 안 달면 갱신됐는지 알 방법이
+ * 없어 만료된 세션 위에서 「연결됨」 화면을 계속 보여주게 된다.
+ */
 async function reauth(): Promise<void> {
+  if (renewInFlight) return
+  renewInFlight = true
+
+  let token: string
   try {
-    const token = await refreshAccessToken()
-    // 현재 세션에 renew를 SEND해 발신을 재개한다(재연결 헤더는 beforeConnect가 매번 최신 토큰으로 재평가).
-    const current = active
-    if (current?.client.connected) {
-      current.client.publish({
-        destination: '/app/auth/renew',
-        body: JSON.stringify({ accessToken: token }),
-      })
-    }
+    token = await refreshAccessToken()
   } catch {
+    renewInFlight = false
+    // 재발급 실패 = 세션 자체가 끝났다. 여기서 재연결을 걸면 죽은 쿠키로 5초마다 CONNECT를 두드릴 뿐이라,
+    // 서버가 세션을 닫아 주기를 기다린다(그 뒤 재연결의 beforeConnect가 같은 실패를 화면에 드러낸다).
     console.warn('[live/socket] 재인증 실패 — 재로그인이 필요합니다')
+    return
   }
+
+  // 재연결 중이면 보낼 세션이 없다 — 어차피 다음 CONNECT가 새 토큰으로 붙는다(beforeConnect).
+  const current = active
+  if (!current?.client.connected) {
+    renewInFlight = false
+    return
+  }
+
+  const { client } = current
+  const receiptId = `auth-renew-${(renewSeq += 1)}`
+  client.watchForReceipt(receiptId, () => {
+    if (active?.client !== client) return // 그사이 방 전환 — 옛 세션의 뒤늦은 확인
+    if (renewReceiptTimer !== null) {
+      clearTimeout(renewReceiptTimer)
+      renewReceiptTimer = null
+    }
+    renewInFlight = false
+    scheduleRenew() // 새 만료 시각 기준으로 다음 갱신을 다시 건다
+  })
+  // RECEIPT가 안 오면 갱신 여부를 모른다 — 모르는 채로 두지 않고 재연결로 확정한다.
+  renewReceiptTimer = setTimeout(() => {
+    renewReceiptTimer = null
+    forceReconnect('RECEIPT 없음')
+  }, RENEW_RECEIPT_TIMEOUT_MS)
+  client.publish({
+    destination: '/app/auth/renew',
+    headers: { receipt: receiptId },
+    body: JSON.stringify({ accessToken: token }),
+  })
 }
 
 /** 구독 옵션 — 인가가 걸린 토픽만 여기서 켠다(기본은 전부 끈 상태) */
@@ -190,13 +311,35 @@ export function connectLiveSocket(
   active = { client, roomId }
 
   // 매 (재)연결 시도마다 최신 토큰으로 CONNECT 헤더를 재평가한다 — 재연결 시 옛 토큰으로 붙는 걸 막는다.
+  // 토큰이 이미 만료됐으면 **여기서 재발급까지** 받는다. 안 그러면 죽은 토큰으로 CONNECT → 서버 거절 →
+  // 5초 뒤 같은 죽은 토큰으로 재시도가 무한 반복돼, 사용자는 「재연결 중」에서 영영 못 벗어난다.
+  // stompjs 7.3.0은 `await this.beforeConnect(this)`로 기다려 준다(client.ts `_connect`) — 재발급이
+  // 끝난 뒤에야 CONNECT 프레임이 나간다. 재발급이 필요 없을 땐 Promise를 만들지 않고 동기로 끝낸다.
   client.beforeConnect = () => {
-    client.connectHeaders = bearerHeaders()
+    if (!needsFreshToken()) {
+      client.connectHeaders = bearerHeaders()
+      return
+    }
+    return refreshAccessToken()
+      .catch(() => {
+        // 재발급도 실패 — 있는 헤더로라도 붙여 서버 판단(거절)에 맡긴다. 여기서 삼키지 않으면
+        // stompjs가 재연결 루프를 멈춰 버려 세션이 되살아날 기회까지 사라진다.
+        console.warn('[live/socket] 재연결 전 토큰 재발급 실패 — 재로그인이 필요합니다')
+      })
+      .then(() => {
+        client.connectHeaders = bearerHeaders()
+      })
   }
 
   client.onConnect = () => {
     store.connectionStatus = 'connected'
     const base = `/topic/auctions/${roomId}`
+
+    // 이 세션의 토큰 만료 전에 미리 재인증을 걸어 둔다(재연결마다 새로). 없으면 경매 도중 만료된 순간부터
+    // 입찰·채팅이 조용히 거절되기 시작하는데 화면은 「연결됨」 그대로다.
+    clearRenewTimers()
+    renewInFlight = false
+    scheduleRenew()
 
     // ── WS-03 재접속 재생 절차 (docs/03 §6-5, S15P11A704-228) ──
     // 메인 토픽만 버퍼링한다: 스냅샷(applySnapshot)이 덮어쓰는 스칼라 상태(bidCount·endsAt 등)가 여기 있어,
@@ -304,6 +447,9 @@ export function connectLiveSocket(
     })
   }
   client.onWebSocketClose = () => {
+    // 끊긴 세션에 renew를 쏴 봐야 갈 곳이 없다 — 재인증 타이머도 함께 접고, 다음 onConnect가 새로 건다.
+    clearRenewTimers()
+    renewInFlight = false
     // 연결이 끊기면 대기 중인 폴백 타이머를 정리한다 — 다음 (재)연결의 onConnect가 새 세션으로 새로 건다.
     if (pendingReplayFallback !== null) {
       clearTimeout(pendingReplayFallback)
@@ -323,6 +469,9 @@ export function connectLiveSocket(
 
 /** 퇴장 — 연결을 끊고 정리한다(구독은 deactivate가 함께 정리) */
 export function disconnectLiveSocket(): void {
+  // 방을 나갔는데 타이머가 살아 있으면, 없는 세션에 renew를 쏘거나 이미 닫은 연결을 되살리려 든다.
+  clearRenewTimers()
+  renewInFlight = false
   if (!active) return
   // 방 전환·퇴장 — 이전 방으로 갈 대기 채팅은 폐기한다(새 방에 누출 금지, S15P11A704-373).
   // 이 폐기도 상한 초과와 똑같이 '다시 시도 안 됨'이라, 비우기 전에 실패 통지한다(S15P11A704-383 리뷰 1).

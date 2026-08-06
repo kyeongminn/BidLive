@@ -80,7 +80,7 @@ export function kakaoLoginStartUrl(): string {
 export async function exchangeLoginCode(loginCode: string): Promise<ExchangeLoginCodeResponse> {
   const body: ExchangeLoginCodeRequest = { loginCode }
   const { data } = await http.post<ExchangeLoginCodeResponse>(AUTH_PATH.exchange, body)
-  setAccessToken(data.accessToken)
+  setAccessToken(data.accessToken, data.expiresIn)
   return data
 }
 
