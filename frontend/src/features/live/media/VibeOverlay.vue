@@ -1,128 +1,310 @@
 <script setup lang="ts">
-// BID-04 Vibe 오버레이 (S15P11A704-357) — 라이브 스테이지 위로 "지금 벌어지는 일"(누군가 베팅 중 등) 칩이
-// 떠올랐다 사라진다. 랜딩이 예고한 연출을 라이브에서 재현한다.
+// BID-04 Vibe 오버레이 (S15P11A704-357) — 입찰이 들어오면 스테이지 위에서 **경매봉이 내려친다.**
 //
-// 데이터는 live 스토어의 vibeFeed(핸들러가 BID_ACCEPTED로 갱신, BID-04). 이 컴포넌트는 #video 슬롯에서
-// LiveStage와 형제로 얹혀 스테이지 컨테이너(LiveLayout, relative·overflow-hidden)에 클리핑된다.
+// 원래는 작은 레드 칩이 4.2초에 걸쳐 26px 떠오르는 연출이었는데, "입찰이 들어온 걸 몰랐다"는 말이
+// 반복해서 나왔다. 영상을 보는 사람의 시선은 화면 중앙에 있고, 구석에서 26px 움직이는 12px 글자는
+// 주변시에 안 잡힌다. 그래서 연출을 세 겹으로 나눈다 — 겹마다 맡는 일이 다르다.
 //
-// 레드는 규칙 1의 "지금 벌어지는 일 — 라이브·입찰" 기능색이라 Vibe에 맞다(랜딩도 빨강 칩). 색·폰트는 토큰만.
-// 클릭을 막지 않도록 pointer-events-none, 스크린리더 스팸 방지로 aria-hidden(집계·상태는 #action이 announce).
+//   ① 알림: 스테이지 흔들림 + 가장자리 섬광 — **위치와 무관**하다. 어디를 보고 있든 걸린다.
+//   ② 정체: 경매봉이 내려치고 「땅!」 — 랜덤 슬롯. 무엇이 일어났는지 알려준다.
+//   ③ 강도: 몰릴수록 세지고 연속 배지가 붙는다.
+//
+// **랜덤 위치가 허용되는 것은 오직 ①이 있기 때문이다.** ①이 없으면 "입찰이 들어왔다"는 사실 자체를
+// 망치를 찾아다녀야 알게 되고, 그건 고정 위치보다 나쁘다. ①을 지우면 ②도 같이 무너진다.
+//
+// 타이밍 규칙(합치기·과열·숨은 탭)은 전부 useBidPulse에 있다. 이 파일은 **펄스를 그리는 일만** 한다.
+//
+// 색·폰트는 토큰만(규칙 1). 클릭을 막지 않도록 pointer-events-none, 스크린리더 스팸 방지로
+// aria-hidden(집계·상태는 #action이 announce).
 import { onUnmounted, ref, watch } from 'vue'
 import { useLiveStore } from '@/stores/live'
+import { useBidPulse, type BidPulse } from './useBidPulse'
 
 const live = useLiveStore()
+const { pulse, hot, streak } = useBidPulse(() => live.vibeFeed)
 
-// 화면엔 최근 몇 개만 겹쳐 띄운다. 각 칩은 애니메이션이 끝나면 스스로 사라진다.
-const MAX_CHIPS = 4
-const CHIP_LIFE_MS = 4200 // .vibe-chip 애니메이션 길이와 맞춘다
-const chips = ref<{ id: number; text: string }[]>([])
-let seq = 0
+/** .gavel-strike / .gavel-pop 길이와 맞춘다 */
+const LIFE_MS = 900
+/** .gavel-shake 길이. **쿨다운(700ms)보다 짧아야 한다** — 아래 shaking 주석 참조. */
+const SHAKE_MS = 380
+
+/**
+ * 경매봉이 설 수 있는 네 자리. 실제 스테이지 점유를 보고 고른 값이라 "각 변의 중점"과는 다르다:
+ * 상단 중앙은 **BID-05 타이머 칩**(top-4, z-[6])과 재연결·오디오 배지(top-16)가 이미 쓰고,
+ * 하단은 prodbar(bottom-0, z-[6], 모바일 상시 노출)와 시청 컨트롤(right-4 bottom-4, z-[7])이 쓴다.
+ * 그래서 위아래를 안쪽으로 당겼다. 좌우 20%는 좌상단 헤더·AI 따라잡기 카드(left-4, w-270px)를 피한 자리다.
+ *
+ * ⚠️ 그래도 좁은 화면에서는 겹친다 — 360px 폭이면 스테이지 높이가 202px뿐이라 안전지대가 남지 않는다.
+ * **z가 그걸 감당한다**: 이 오버레이 루트는 z-[5]에 갇혀 있어(LiveStage 주석 참조) 타이머·prodbar·컨트롤이
+ * 항상 망치 **위에** 그려진다. 즉 겹쳐도 가려지는 쪽은 언제나 장식이다.
+ * 반대로 여기서 z를 올리면 남은 시간이 900ms 동안 망치에 덮인다.
+ */
+const SLOTS = [
+  'top-[26%] left-1/2 -translate-x-1/2',
+  'top-1/2 left-[20%] -translate-x-1/2 -translate-y-1/2',
+  'top-1/2 right-[20%] translate-x-1/2 -translate-y-1/2',
+  'bottom-[24%] left-1/2 -translate-x-1/2',
+] as const
+
+/**
+ * 모션 최소화 선호 — 망치도 흔들림도 없이 섬광과 글자만 남긴다. **정보는 하나도 안 줄어든다**(몇 건인지,
+ * 연속인지 모두 글자로 있다). 사라지는 것은 움직임뿐이다.
+ * jsdom에는 matchMedia가 없어서 존재 확인을 함께 한다 — 없으면 그냥 평소 연출로 둔다.
+ */
+const reducedMotion =
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const active = ref<(BidPulse & { slot: string; slotIndex: number }) | null>(null)
+const shaking = ref(false)
+let slotIndex = -1
 const timers = new Set<ReturnType<typeof setTimeout>>()
 
-// vibeFeed는 새 Vibe마다 **새 배열로 교체**된다(handlers.handleBidAccepted). 길이는 상한(VIBE_KEEP=8)에서 고정되므로
-// 길이 증가만 보면 9번째부터 칩이 안 뜬다 — **참조 변화**를 봐야 한다(리뷰 1). 같은 문구 연속도 참조가 바뀌어 정상 동작.
-watch(
-  () => live.vibeFeed,
-  (next, prev) => {
-    if (next === prev || next.length === 0) return // $reset의 빈 배열도 여기서 걸린다
-    const text = next[next.length - 1]
-    if (!text) return
-    const id = ++seq
-    chips.value = [...chips.value, { id, text }].slice(-MAX_CHIPS)
-    const timer = setTimeout(() => {
-      chips.value = chips.value.filter((c) => c.id !== id)
-      timers.delete(timer)
-    }, CHIP_LIFE_MS)
-    timers.add(timer)
-  },
-)
+function after(ms: number, run: () => void) {
+  const timer = setTimeout(() => {
+    timers.delete(timer)
+    run()
+  }, ms)
+  timers.add(timer)
+}
+
+watch(pulse, (next) => {
+  if (next === null) return
+
+  // 같은 자리 연속 금지 — 두 번 연속이면 "여기 뜨는구나"로 학습돼 셋째 번부터 다시 안 보인다.
+  // 나머지 셋 중에서만 고르므로 구조적으로 반복이 불가능하다(같은 값을 뽑고 다시 뽑는 루프가 아니다).
+  slotIndex = (slotIndex + 1 + Math.floor(Math.random() * (SLOTS.length - 1))) % SLOTS.length
+  active.value = { ...next, slot: SLOTS[slotIndex], slotIndex }
+  after(LIFE_MS, () => {
+    // 다음 펄스가 이미 들어왔으면 그쪽 것을 지우면 안 된다(쿨다운 700ms < 수명 900ms이라 겹친다).
+    if (active.value?.id === next.id) active.value = null
+  })
+
+  // 흔들림을 수명(900ms)이 아니라 따로 끊는 이유: 클래스가 붙어 있는 동안에는 애니메이션이 다시
+  // 시작되지 않는다. 수명에 묶으면 700ms 뒤 두 번째 입찰에서 클래스가 계속 붙어 있어
+  // **두 번째부터 안 흔들린다.** SHAKE_MS < 쿨다운(700ms)이라 다음 펄스 전에 반드시 떨어진다 —
+  // 이 부등호가 깨지면 조용히 그 증상으로 돌아간다. (망치·글자는 :key로 다시 마운트돼 무관하다.)
+  shaking.value = true
+  after(SHAKE_MS, () => (shaking.value = false))
+})
 
 onUnmounted(() => {
-  // 예약된 제거 타이머까지 정리한다(리뷰 3) — 언마운트 뒤 fire되어도 무해하지만 누수 없이 깔끔하게.
+  // 예약된 정리 타이머까지 치운다 — 언마운트 뒤 fire되어도 무해하지만 누수 없이 깔끔하게.
+  // (합치기·과열 타이머는 useBidPulse가 스코프 종료에서 스스로 정리한다.)
   timers.forEach(clearTimeout)
   timers.clear()
-  chips.value = []
+  active.value = null
+  shaking.value = false
 })
 </script>
 
 <template>
-  <div class="pointer-events-none absolute inset-0 z-[5] overflow-hidden" aria-hidden="true">
-    <!-- LiveLayout 하단 타이틀 바(bottom-0, z-[6], 약 90px·모바일 상시 노출)에 가리지 않게 그 위로 올린다(리뷰 2).
-         슬롯 래퍼가 z-auto라 z로는 z-[6]을 못 이겨 위치로 피한다(!46 배지와 같은 처리).
+  <div
+    class="pointer-events-none absolute inset-0 z-[5] overflow-hidden"
+    :class="shaking && !reducedMotion && (hot ? 'gavel-shake-hot' : 'gavel-shake')"
+    aria-hidden="true"
+  >
+    <!-- ⚠️ 주석을 이 루트 **밖**으로 올리지 말 것 — 루트가 둘(주석 + div)이 되어 프래그먼트가 되고,
+         그러면 부모가 준 속성이 어디에도 안 붙는다(테스트에서도 루트 속성이 사라진다).
 
-         **좁은 화면에서는 최근 2개만 보인다**(S15P11A704-478). 스테이지가 `aspect-video`라 세로가 폭에
-         묶여 있어서, 칩 앵커(bottom-24 = 96px) 위로 남는 높이가 모바일에서 100px 정도뿐이다.
-         칩 하나가 30px + gap 6px이고, **거기에 vibe-rise의 -26px을 더해야 한다** — 칩은 수명 끝에 26px
-         위로 올라가므로 시각적 최상단이 layout보다 그만큼 높다(!228 리뷰 1이 잡았다. 처음 표는 이걸
-         빼먹어서 여유를 과대평가했다). 실측 기준(481) + rise 포함 계산:
+         흔드는 대상은 **이 래퍼**다. LiveStage의 <video>에 transform을 걸면 브라우저가 매 프레임
+         비디오 레이어를 다시 합성해 프레임을 떨군다 — 영상이 끊기는 대가로 얻는 흔들림은 손해다.
+         섬광이 스테이지 전체를 덮으므로 래퍼만 흔들어도 "화면이 반응했다"로 읽힌다. -->
 
-           칩 수   layout   +rise    360px(93)   375px(101)   390px(110)
-           2개     66px     92px     여유 1px     여유 9px      여유 18px
-           3개     102px    128px    35px 초과    27px 초과     18px 초과
-           4개     138px    164px    71px 초과    63px 초과     54px 초과
-
-         *3개를 골랐다면 390px에서 뒤집혔다* — rise를 빼면 「여유 8px」로 보이지만 실제로는 18px 초과다.
-
-         *2개는 360px에서 여유가 1px뿐이고, 그게 유예 없는 1px이다*(S15P11A704-510). 「그 순간 칩은
-         사라지는 중이라 안 보인다」고 적었던 것은 틀렸다 — easing이 front-loaded
-         (cubic-bezier(0.23,1,0.32,1))라 이동이 앞쪽에 몰리는데 opacity는 72%까지 1로 유지된다:
-
-           수명 40% → -22.8px (opacity 1)
-           수명 72% → -25.9px (opacity 1)   ← 보이는 최악은 사실상 전체 26px이다
-           수명 100% → -26.0px (opacity 0)
-
-         즉 위 표의 「+rise 26px」이 곧 *보이는* 크기이고, 360px에서 시각 최상단 188px vs 스테이지 189px다.
-         더 줄이면(1개) 연출이 사라지므로 2개에서 멈추지만, *칩 높이 30px은 실측 추정값이라 폰트·패딩이
-         커지면 이 1px이 먼저 뒤집힌다.* 그때는 좁은 화면의 rise를 줄이는 쪽(-26px → -12px)이 개수를
-         더 줄이는 것보다 싸다 — 연출은 남고 여유는 14px 늘어난다.
-
-         그대로 두면 위쪽 칩이 통째로 잘려 「왜 두 개만 보이지」가 된다 — 잘림을 방치하는 대신
-         **의도적으로 최근 2개만 남긴다.** 오래된 것이 위에 쌓이므로 감출 대상은 앞쪽 자식이고,
-         그래서 `nth-child`가 아니라 `nth-last-child(n+3)`(마지막 2개를 뺀 전부)이다.
-         JS 상한(MAX_CHIPS)을 건드리지 않는 이유: resize 리스너 없이 CSS로 끝나고, 데스크톱은 4개가
-         그대로 보인다. -->
+    <!-- ① 알림: 가장자리 섬광. 팔레트에 골드가 없어(규칙 1) 평소는 흰빛, 과열은 레드로 가른다. -->
     <div
-      class="absolute bottom-24 left-4 flex flex-col items-start gap-1.5 max-sm:[&>*:nth-last-child(n+3)]:hidden"
+      v-if="active"
+      :key="`edge-${active.id}`"
+      class="gavel-edge absolute inset-0"
+      :class="active.hot ? 'gavel-edge-hot text-red' : 'text-on-dark'"
+    />
+
+    <!-- ②③ 정체와 강도 -->
+    <div
+      v-if="active"
+      :key="active.id"
+      class="absolute flex flex-col items-center gap-1"
+      :class="active.slot"
+      :data-slot="active.slotIndex"
     >
+      <!-- 망치 회전축은 **자루 끝(손)**이다. 자루 가운데를 축으로 잡으면 팔이 아니라 프로펠러처럼 돌아
+           내려친다는 느낌이 사라진다. 들어올림 35° → 타격 -8°(머리가 실제로 블록에 닿는 각) → 감쇠 바운스. -->
+      <svg
+        v-if="!reducedMotion"
+        class="gavel-strike h-16 w-16 drop-shadow-lg sm:h-24 sm:w-24"
+        :class="active.hot ? 'text-red' : 'text-on-dark'"
+        viewBox="0 0 100 100"
+        fill="currentColor"
+      >
+        <rect x="8" y="76" width="48" height="9" rx="3" opacity="0.85" />
+        <rect x="2" y="86" width="60" height="7" rx="3" opacity="0.6" />
+        <g transform="translate(72,56)">
+          <g class="gavel-mallet">
+            <rect x="-32" y="-4" width="34" height="8" rx="4" />
+            <rect x="-58" y="-16" width="28" height="32" rx="8" />
+            <circle cx="0" cy="0" r="5" opacity="0.85" />
+          </g>
+        </g>
+      </svg>
+
+      <div class="gavel-pop flex items-center gap-1.5">
+        <span class="text-on-dark text-[22px] font-black drop-shadow-lg sm:text-[28px]">땅!</span>
+        <!-- 합쳐진 건수. 1건이면 숫자가 오히려 노이즈라 안 붙인다. -->
+        <span
+          v-if="active.count > 1"
+          class="bg-red text-on-dark rounded-full px-2 py-0.5 text-[13px] font-bold tabular-nums shadow-lg"
+          >+{{ active.count }}</span
+        >
+      </div>
+
       <span
-        v-for="c in chips"
-        :key="c.id"
-        class="vibe-chip bg-red/90 text-on-dark max-w-[80%] truncate rounded-full px-3 py-1.5 text-[12px] font-semibold shadow-lg backdrop-blur-sm"
-        >{{ c.text }}</span
+        v-if="active.hot"
+        class="gavel-pop bg-red/90 text-on-dark rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap shadow-lg"
+        >🔥 입찰 <span class="tabular-nums">{{ streak }}</span
+        >연속!</span
       >
     </div>
   </div>
 </template>
 
 <style scoped>
-.vibe-chip {
-  animation: vibe-rise 4.2s cubic-bezier(0.23, 1, 0.32, 1) forwards;
+/* 들어올릴 때는 감속(팔이 준비하는 느낌), 내려칠 때는 가속.
+   등속으로 내려치면 무게가 없는 물건처럼 보여서 "내려쳤다"가 아니라 "지나갔다"로 읽힌다. */
+.gavel-mallet {
+  transform-origin: 0 0; /* 부모 <g>가 축(자루 끝)으로 이미 옮겨 놨다 */
+  animation: gavel-swing 900ms both;
 }
-@keyframes vibe-rise {
+@keyframes gavel-swing {
   0% {
-    transform: translateY(10px);
-    opacity: 0;
+    transform: rotate(0deg);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  10% {
-    transform: translateY(0);
-    opacity: 1;
+  22% {
+    transform: rotate(35deg);
+    animation-timing-function: cubic-bezier(0.7, 0, 0.9, 0.35);
+  }
+  42% {
+    transform: rotate(-8deg);
+  }
+  58% {
+    transform: rotate(6deg);
   }
   72% {
+    transform: rotate(-3deg);
+  }
+  86% {
+    transform: rotate(1.5deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+/* 「땅!」은 타격 순간(=수명의 42%, 약 378ms)에 맞춰 튀어나온다. 먼저 뜨면 소리가 앞서는 꼴이 된다. */
+.gavel-pop {
+  animation: gavel-pop 560ms 340ms both;
+}
+@keyframes gavel-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  18% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  32% {
+    transform: scale(1);
+  }
+  78% {
     opacity: 1;
   }
   100% {
-    transform: translateY(-26px);
     opacity: 0;
   }
 }
-/* 모션 최소화 선호 시 이동 없이 페이드만 (규칙: reduced-motion 대안) */
-@media (prefers-reduced-motion: reduce) {
-  .vibe-chip {
-    animation: vibe-fade 4.2s ease forwards;
+
+.gavel-edge {
+  box-shadow: inset 0 0 70px 14px currentColor;
+  animation: gavel-edge 900ms ease-out both;
+}
+.gavel-edge-hot {
+  box-shadow: inset 0 0 110px 24px currentColor;
+}
+@keyframes gavel-edge {
+  0% {
+    opacity: 0;
   }
-  @keyframes vibe-fade {
-    0%,
-    85% {
+  12% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 흔들림은 translate만 쓴다 — 회전·확대는 둥근 모서리 밖을 드러내거나 영상을 잘라 먹는다. */
+.gavel-shake {
+  animation: gavel-shake 380ms ease-out;
+}
+.gavel-shake-hot {
+  animation: gavel-shake-hot 380ms ease-out;
+}
+@keyframes gavel-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-3px, 2px, 0);
+  }
+  32% {
+    transform: translate3d(3px, -2px, 0);
+  }
+  52% {
+    transform: translate3d(-2px, -1px, 0);
+  }
+  74% {
+    transform: translate3d(2px, 1px, 0);
+  }
+}
+@keyframes gavel-shake-hot {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  15% {
+    transform: translate3d(-7px, 4px, 0);
+  }
+  32% {
+    transform: translate3d(7px, -5px, 0);
+  }
+  52% {
+    transform: translate3d(-5px, -3px, 0);
+  }
+  74% {
+    transform: translate3d(4px, 3px, 0);
+  }
+}
+
+/* 모션 최소화 선호 — 움직임만 걷어낸다. 섬광은 opacity 페이드라 그대로 두고, 글자는 튀지 않고 뜬다.
+   (망치 SVG와 흔들림 클래스는 스크립트 쪽 reducedMotion이 이미 뺀다. 흔들림을 여기서 한 번 더 끄는
+   이유는 그 값이 setup 시점에 한 번만 읽히기 때문이다 — 화면을 열어 둔 채 OS 설정을 바꾼 사람에게는
+   이 미디어쿼리만 남는다.) */
+@media (prefers-reduced-motion: reduce) {
+  .gavel-shake,
+  .gavel-shake-hot {
+    animation: none;
+  }
+  .gavel-pop {
+    animation: gavel-fade 900ms ease both;
+  }
+  @keyframes gavel-fade {
+    0% {
+      opacity: 0;
+    }
+    10%,
+    80% {
       opacity: 1;
     }
     100% {
