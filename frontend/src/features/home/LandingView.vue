@@ -848,6 +848,15 @@ function goSignup() {
   inset: 0;
   transform-style: preserve-3d;
 }
+/* 겉면 네 파트는 회전·이동·페이드만 한다(확대는 .letter뿐이라 여기엔 블러 대가가 없다).
+   비싼 페인트를 안고 있어서 — .flap은 drop-shadow SVG, .env-deco는 소인 feTurbulence 마스크와
+   우표 drop-shadow, .env-back은 70px 블러 그림자 — 승격 안 하면 매 프레임 그걸 다시 그린다 */
+.env-back,
+.env-front,
+.env-deco,
+.flap {
+  will-change: transform, opacity;
+}
 
 /* 종이 질감 — feTurbulence 노이즈를 얇게 얹는다. 데모의 웜 매트릭스를 중성(0.3/0.3/0.3)으로 바꿨다.
    데모의 mix-blend-mode: multiply는 뺐다 — 블렌드가 걸린 레이어는 GPU 캐시가 안 돼서
