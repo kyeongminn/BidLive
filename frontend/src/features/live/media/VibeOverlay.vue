@@ -111,12 +111,14 @@ onUnmounted(() => {
          비디오 레이어를 다시 합성해 프레임을 떨군다 — 영상이 끊기는 대가로 얻는 흔들림은 손해다.
          섬광이 스테이지 전체를 덮으므로 래퍼만 흔들어도 "화면이 반응했다"로 읽힌다. -->
 
-    <!-- ① 알림: 가장자리 섬광. 팔레트에 골드가 없어(규칙 1) 평소는 흰빛, 과열은 레드로 가른다. -->
+    <!-- ① 알림: 가장자리 섬광. **레드 고정**이다 — 규칙 1의 기능색이 「레드 = 라이브·입찰」이라
+         입찰 연출이 다른 색을 쓸 이유가 없다. 흰빛으로 두면 밝은 영상 위에서 씻겨나가 아무것도 안 보인다.
+         과열은 색을 바꾸지 않고 **번지는 범위와 밝기**로만 가른다. -->
     <div
       v-if="active"
       :key="`edge-${active.id}`"
-      class="gavel-edge absolute inset-0"
-      :class="active.hot ? 'gavel-edge-hot text-red' : 'text-on-dark'"
+      class="gavel-edge text-red absolute inset-0"
+      :class="active.hot && 'gavel-edge-hot'"
     />
 
     <!-- ②③ 정체와 강도 -->
@@ -131,8 +133,7 @@ onUnmounted(() => {
            내려친다는 느낌이 사라진다. 들어올림 35° → 타격 -8°(머리가 실제로 블록에 닿는 각) → 감쇠 바운스. -->
       <svg
         v-if="!reducedMotion"
-        class="gavel-strike h-16 w-16 drop-shadow-lg sm:h-24 sm:w-24"
-        :class="active.hot ? 'text-red' : 'text-on-dark'"
+        class="gavel-strike text-red h-16 w-16 drop-shadow-lg sm:h-24 sm:w-24"
         viewBox="0 0 100 100"
         fill="currentColor"
       >
@@ -148,7 +149,7 @@ onUnmounted(() => {
       </svg>
 
       <div class="gavel-pop flex items-center gap-1.5">
-        <span class="text-on-dark text-[22px] font-black drop-shadow-lg sm:text-[28px]">땅!</span>
+        <span class="text-red text-[22px] font-black drop-shadow-lg sm:text-[28px]">땅!</span>
         <!-- 합쳐진 건수. 1건이면 숫자가 오히려 노이즈라 안 붙인다. -->
         <span
           v-if="active.count > 1"
@@ -228,15 +229,30 @@ onUnmounted(() => {
   box-shadow: inset 0 0 70px 14px currentColor;
   animation: gavel-edge 900ms ease-out both;
 }
+/* 과열은 색을 바꾸지 않는다 — 같은 레드를 더 넓게·더 밝게·더 오래 태운다.
+   색을 바꾸면 "다른 종류의 일이 일어났다"로 읽혀서 강도 차이가 전달되지 않는다. */
 .gavel-edge-hot {
   box-shadow: inset 0 0 110px 24px currentColor;
+  animation-name: gavel-edge-hot;
+  animation-duration: 1100ms;
 }
 @keyframes gavel-edge {
   0% {
     opacity: 0;
   }
   12% {
-    opacity: 0.45;
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes gavel-edge-hot {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
   }
   100% {
     opacity: 0;
