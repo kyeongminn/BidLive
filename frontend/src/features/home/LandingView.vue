@@ -123,7 +123,7 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
       // 열린 플랩(안감)이 힌지에서 위로 펼쳐진다 — 회전의 연속으로 읽힌다
       .fromTo('.flap-up', { scaleY: 0 }, { scaleY: 1, duration: 0.7, ease: 'power1.out' }, 1.1)
       .to('.stage-cap, .stage-note', { autoAlpha: 0, duration: 0.6 }, 1.4)
-      .to('.letter', { yPercent: -66, duration: 1.6, ease: 'power1.inOut' }, 1.5)
+      .to('.letter', { yPercent: -66, force3D: false, duration: 1.6, ease: 'power1.inOut' }, 1.5)
       .set('.letter', { zIndex: 6 }, 2.6)
       .to('.envelope > :not(.letter)', { yPercent: 35, autoAlpha: 0, duration: 1.2 }, 2.9)
       .to(
@@ -143,6 +143,9 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
               scroller.clientWidth / letter.offsetWidth,
               scroller.clientHeight / letter.offsetHeight,
             ) * 0.92,
+          // 3D 합성 레이어로 확대하면 1배 래스터 캐시가 늘어나 글자가 뭉개진다(사진처럼 보인 원인).
+          // 2D 변환은 배율마다 재래스터라 페인트는 비싸지만 텍스트가 끝까지 선명하다.
+          force3D: false,
           duration: 2,
           ease: 'power1.inOut',
         },
@@ -276,12 +279,15 @@ function goSignup() {
 <template>
   <!-- 전역 헤더(--header-h) 아래 한 화면을 스크롤러로 쓴다. 이 요소가 ScrollTrigger의 scroller다.
        CSS 스크롤 스냅은 쓰지 않는다 — ②의 핀 스페이서와 충돌한다. -->
-  <main ref="scrollerEl" class="landing bg-cream h-[calc(100dvh-var(--header-h))] overflow-y-auto">
+  <main
+    ref="scrollerEl"
+    class="landing bg-cream h-[calc(100dvh-var(--header-h))] overflow-y-auto lg:snap-y lg:snap-proximity"
+  >
     <!-- ① 히어로 — 어두운 무대. 부유하는 라이브 UI 조각 + 마스크 슬라이드업 타이틀 -->
     <section
       ref="heroEl"
       :class="{ hplay: heroPlay, 'parallax-rest': parallaxResting }"
-      class="bg-stage relative flex min-h-full flex-col items-center justify-center overflow-hidden px-6 text-center text-white"
+      class="bg-stage relative flex min-h-full flex-col items-center justify-center overflow-hidden px-6 text-center text-white lg:snap-start"
       @mousemove="onHeroMove"
       @mouseleave="onHeroLeave"
     >
@@ -520,7 +526,7 @@ function goSignup() {
     <section
       ref="vickEl"
       :class="{ s1: vickStage >= 1, s2: vickStage >= 2, s3: vickStage >= 3, s4: vickStage >= 4 }"
-      class="mx-auto grid min-h-full w-full max-w-[1060px] grid-cols-1 content-center items-center gap-10 px-6 py-14 lg:grid-cols-2 lg:gap-16 lg:py-0"
+      class="mx-auto grid min-h-full w-full max-w-[1060px] grid-cols-1 content-center items-center gap-10 px-6 py-14 lg:snap-start lg:grid-cols-2 lg:gap-16 lg:py-0"
     >
       <div>
         <div class="text-terra text-[12.5px] font-bold tracking-[0.08em]">비공개 비크리 경매</div>
@@ -564,7 +570,7 @@ function goSignup() {
 
     <!-- ④ 라이브 — 보면서, 물어보면서. 스테이지 목업 위로 Vibe 칩이 떠오른다 -->
     <section
-      class="mx-auto flex min-h-full w-full max-w-[1060px] flex-col items-center justify-center px-6 py-14 text-center lg:py-5"
+      class="mx-auto flex min-h-full w-full max-w-[1060px] flex-col items-center justify-center px-6 py-14 text-center lg:snap-start lg:py-5"
     >
       <h2
         v-reveal
@@ -608,7 +614,7 @@ function goSignup() {
 
     <!-- ⑤ 예측 베팅 — 구경만 해도 게임은 계속된다. 오차율 고정 배당 (규칙 7: 금액 입력 + ×5/×3/×1.5) -->
     <section
-      class="mx-auto flex min-h-full w-full max-w-[1060px] flex-col justify-center px-6 py-14 lg:py-5"
+      class="mx-auto flex min-h-full w-full max-w-[1060px] flex-col justify-center px-6 py-14 lg:snap-start lg:py-5"
     >
       <div class="grid grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-16">
         <div v-reveal>
@@ -671,7 +677,7 @@ function goSignup() {
 
     <!-- ⑥ 피날레 — 테라 드렌치. 브랜드 색 위 반투명 검정, 워터마크 "2등가" -->
     <section
-      class="lx-final relative flex min-h-full flex-col items-center justify-center overflow-hidden px-6 text-center text-white"
+      class="lx-final relative flex min-h-full flex-col items-center justify-center overflow-hidden px-6 text-center text-white lg:snap-start"
     >
       <div class="final-water" aria-hidden="true">2등가</div>
       <h2
@@ -910,7 +916,8 @@ function goSignup() {
   color: var(--color-ink);
   text-align: center;
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.28);
-  will-change: transform; /* 살아 있는 텍스트를 스크럽으로 확대한다 — 레이어로 승격해 재래스터를 줄인다 */
+  /* will-change 승격 금지 — 승격하면 1배 크기로 래스터된 캐시를 2배로 늘려 그려서 글자가 뭉개진다.
+     편지 트윈이 force3D: false라 2D 변환으로 남고, 배율이 바뀔 때마다 선명하게 재래스터된다. */
 }
 .letter::before {
   content: '';
