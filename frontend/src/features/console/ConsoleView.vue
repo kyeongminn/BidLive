@@ -98,8 +98,12 @@ const actionError = ref<string | null>(null)
  *
  * 예전에는 질문 큐 조회가 호스트 전용이라는 **성질에 얹어** 403으로 우회 판정했다.
  * 그 API의 권한 정책이 바뀌면 콘솔 가드가 조용히 풀리는 구조라 서버 플래그로 바꿨다.
- * 상세를 못 불러온 동안(null)은 잠그지 않는다 — 로딩 중을 "판매자 아님"으로 단정하면
- * 판매자에게 안내 카드가 깜빡인다. 서버는 어차피 액션마다 다시 검증한다.
+ *
+ * ⚠️ 상세를 못 불러온 동안(`room === null`)은 **여기서 판정하지 않는다** — 로딩 중을
+ * "판매자 아님"으로 단정하면 판매자에게 안내 카드가 깜빡인다. 대신 **템플릿이 그 상태를
+ * 따로 그린다**(S15P11A704-714): 모르는 동안 콘솔을 그리면 「방송 종료」가 달린 화면이
+ * 비판매자에게 먼저 뜨고, 상세 조회가 실패하면 그대로 남는다. 서버가 액션마다 다시
+ * 검증하므로 실제로 종료되지는 않지만, 누를 수 있는 버튼을 보여 줄 이유가 없다.
  */
 /**
  * 서버가 판매자 전용 요청을 거절했다 — `isSeller`가 true인데도 403이 오는 경우.
@@ -438,6 +442,18 @@ onUnmounted(() => {
       </RouterLink>
     </div>
 
+    <!-- 판매자인지 **아직 모른다** (S15P11A704-714) — 방 상세 응답 전이거나 조회가 실패했다.
+         모르는 동안 콘솔을 그리면 비판매자에게도 「방송 종료」가 달린 화면이 먼저 뜨고,
+         실패하면 `room`이 계속 null이라 그 화면이 그대로 남는다. 여기서 멈춘다.
+         조회 실패 문구도 이 자리다 — 콘솔 안에 두면 콘솔을 그려야만 보인다. -->
+    <div v-else-if="room === null" class="mx-auto w-full max-w-[560px] py-20 text-center">
+      <template v-if="loadError">
+        <p class="text-ink text-lg font-bold" role="alert">방 정보를 불러오지 못했어요</p>
+        <p class="text-dim mt-2 text-[13px]">{{ loadError }}</p>
+      </template>
+      <p v-else class="text-faint text-[13px]">불러오는 중이에요…</p>
+    </div>
+
     <div v-else class="mx-auto w-full max-w-[1180px]">
       <h1 class="text-ink mb-3 text-[22px] font-bold tracking-tight">진행 콘솔</h1>
 
@@ -447,7 +463,6 @@ onUnmounted(() => {
       >
         {{ consoleNotice }}
       </p>
-      <p v-if="loadError" class="text-red mb-4 text-[13px]" role="alert">{{ loadError }}</p>
 
       <!--
         열 구성 (S15P11A704-690): 왼쪽은 **카메라 → 지표·액션·질문** 세로, 오른쪽은 채팅 한 장이
