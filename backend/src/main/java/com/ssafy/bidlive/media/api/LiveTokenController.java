@@ -31,9 +31,15 @@ public class LiveTokenController {
 		));
 	}
 
-	/** TODO(LIVE-01): 인증 사용자 검증이 붙기 전까지는 인증 사용자 정보를 전달하지 않는다. */
+	/** 시청 자격도 방 공개 범위에 따라 갈리므로 인증 회원 식별자를 함께 전달한다. */
 	@PostMapping("/subscriber")
-	public LiveTokenResponse issueSubscriberToken(@PathVariable String roomId) {
-		return LiveTokenResponse.from(liveSessionService.issueSubscriberToken(roomId));
+	public LiveTokenResponse issueSubscriberToken(
+		@PathVariable String roomId,
+		Authentication authentication
+	) {
+		return LiveTokenResponse.from(liveSessionService.issueSubscriberToken(
+			roomId,
+			LiveRequestAuthentication.memberId(authentication)
+		));
 	}
 }
