@@ -12,12 +12,28 @@ import { useRoute, useRouter } from 'vue-router'
 import { getAdminReports, type ReportedAuctionItem } from '@/shared/api/admin'
 import { getAuctionRooms, type AuctionRoomSummary, type AuctionStatus } from '@/shared/api/rooms'
 import { extractApiErrorStatus } from '@/shared/lib/apiError'
+import { useAuthStore } from '@/stores/auth'
 import ReportedAuctionRow from './ReportedAuctionRow.vue'
 import { useAdminForceEnd } from './useAdminForceEnd'
 import type { Id } from '@/shared/api/types'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+
+/**
+ * 운영자인가 (S15P11A704-714).
+ *
+ * **서버 403에만 기대면 「전체 방」 탭이 안 막힌다.** 그 탭이 부르는 방 목록은 운영자 API가
+ * 아니라 공개 API(`GET /auction-rooms`, `SecurityConfig`에서 GET은 permitAll)라 누구에게나
+ * 200이 온다 — 비운영자가 진행 중인 방 전체를 「강제 종료」 버튼과 함께 보게 된다.
+ * 서버가 판정을 주지 않는 경로라 화면이 그릴 근거가 아예 없다.
+ *
+ * 라우터 가드를 두지 않는 것(`app/router.ts`)은 그대로다 — 판정을 여기 한 곳에만 둔다.
+ * 강제 종료 자체는 서버가 `hasRole("ADMIN")`으로 막으므로 이건 노출 차단이지 인가가 아니다.
+ * `restoreSession()`을 라우터 가드가 이미 기다리므로 마운트 시점엔 값이 서 있다.
+ */
+const isAdmin = computed(() => auth.user?.role === 'ADMIN')
 
 type AdminTab = 'reports' | 'rooms'
 
@@ -120,6 +136,10 @@ async function fetchPage(append: boolean) {
 let seq = 0
 
 async function load(append = false) {
+  // 운영자가 아니면 아무것도 부르지 않는다 — 「전체 방」 탭의 공개 API가 200을 주기 때문에
+  // 응답이 오면 그대로 목록이 그려진다 (S15P11A704-714). `onMounted`와 탭·필터 watch가
+  // 모두 이 함수를 거치므로 가드도 여기 하나면 된다.
+  if (!isAdmin.value) return
   // 서버가 `hasNext: true`인데 `nextCursor: null`을 주면 커서 없이 1페이지를 다시 받아 뒤에 붙인다 —
   // 같은 `auctionId`가 중복 `:key`로 들어가고 `hasNext`가 계속 true라 무한 반복이다.
   // (`stores/room.ts`의 `loadMoreRooms`와 같은 가드. 나머지 조건은 버튼의 `v-if`·`disabled`가 이미 본다.)
@@ -207,7 +227,16 @@ const detachedError = computed(() => (errorId.value === null ? error.value : nul
         </p>
       </header>
 
+      <!-- 운영자가 아니면 탭도 목록도 그리지 않는다 (S15P11A704-714).
+           탭 바만 남겨 두면 기본 탭의 403 카드 옆에서 「전체 방」을 눌러 공개 API 목록을
+           띄울 수 있다 — 「권한이 없어요」와 강제 종료 버튼이 한 화면에 공존하게 된다. -->
+      <div v-if="!isAdmin" class="py-10 text-center">
+        <p class="text-ink text-[14px] font-semibold" role="alert">권한이 없어요.</p>
+        <p class="text-faint mt-1 text-[12.5px]">운영자 계정으로 로그인해 주세요.</p>
+      </div>
+
       <div
+        v-if="isAdmin"
         class="bg-line inline-flex gap-1 rounded-xl p-1"
         role="tablist"
         aria-label="운영자 콘솔 탭"
@@ -231,6 +260,7 @@ const detachedError = computed(() => (errorId.value === null ? error.value : nul
       </div>
 
       <div
+        v-if="isAdmin"
         id="admin-panel"
         role="tabpanel"
         :aria-labelledby="`admin-tab-${activeTab}`"
