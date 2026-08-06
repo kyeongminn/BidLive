@@ -3,10 +3,14 @@ package com.ssafy.bidlive.common.config;
 import com.ssafy.bidlive.common.security.StompConnectAuthenticationInterceptor;
 import com.ssafy.bidlive.common.security.StompConnectErrorHandler;
 import com.ssafy.bidlive.common.observability.StompCorrelationInterceptor;
+import com.ssafy.bidlive.common.websocket.StompErrorContextResolver;
+import com.ssafy.bidlive.common.websocket.UserWebSocketErrorPublisher;
+import com.ssafy.bidlive.common.websocket.send.StompSendDestinationInterceptor;
 import com.ssafy.bidlive.common.websocket.subscription.StompSubscriptionAuthorizationInterceptor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.scheduling.TaskScheduler;
@@ -25,6 +29,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 	private final StompCorrelationInterceptor correlationInterceptor;
 	private final StompConnectAuthenticationInterceptor authenticationInterceptor;
 	private final StompSubscriptionAuthorizationInterceptor subscriptionInterceptor;
+	private final StompSendDestinationInterceptor sendDestinationInterceptor;
 	private final StompConnectErrorHandler connectErrorHandler;
 
 	public WebSocketConfig(
@@ -32,12 +37,19 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		StompCorrelationInterceptor correlationInterceptor,
 		StompConnectAuthenticationInterceptor authenticationInterceptor,
 		StompSubscriptionAuthorizationInterceptor subscriptionInterceptor,
+		StompErrorContextResolver errorContextResolver,
+		@Lazy UserWebSocketErrorPublisher errorPublisher,
 		StompConnectErrorHandler connectErrorHandler
 	) {
 		this.properties = properties;
 		this.correlationInterceptor = correlationInterceptor;
 		this.authenticationInterceptor = authenticationInterceptor;
 		this.subscriptionInterceptor = subscriptionInterceptor;
+		this.sendDestinationInterceptor = new StompSendDestinationInterceptor(
+			properties,
+			errorContextResolver,
+			errorPublisher
+		);
 		this.connectErrorHandler = connectErrorHandler;
 	}
 
@@ -67,7 +79,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 		registration.interceptors(
 			correlationInterceptor,
 			authenticationInterceptor,
-			subscriptionInterceptor
+			subscriptionInterceptor,
+			sendDestinationInterceptor
 		);
 	}
 

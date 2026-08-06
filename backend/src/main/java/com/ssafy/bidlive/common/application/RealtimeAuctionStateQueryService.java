@@ -14,6 +14,7 @@ import java.util.Optional;
 import com.ssafy.bidlive.auction.application.AuctionResultQueryPersistence;
 import com.ssafy.bidlive.auction.application.AuctionRoomDetailPersistence;
 import com.ssafy.bidlive.auction.application.MyBidRow;
+import com.ssafy.bidlive.auction.domain.AuctionRoomVisibility;
 import com.ssafy.bidlive.chat.application.ChatMuteReader;
 import com.ssafy.bidlive.chat.application.PinnedNoticeQueryService;
 import com.ssafy.bidlive.common.application.RealtimeAuctionStateResult.ParticipationType;
@@ -94,6 +95,12 @@ public class RealtimeAuctionStateQueryService {
 		this.clock = Objects.requireNonNull(clock, "clock");
 	}
 
+	/**
+	 * 이 엔드포인트는 공개 방을 익명 시청자에게도 그대로 내주므로 인증을 요구하지 않는다.
+	 * 그래서 방 공개 여부를 여기서 걸러내지 않으면, 토큰 없는 호출만으로 비공개 방의 존재와
+	 * 고정 공지·입찰 수 같은 내용까지 드러난다. 익명 호출자는 결코 판매자일 수 없으므로
+	 * 비공개 방은 익명과 비판매자 모두에게 없는 방과 같은 404로 감춘다(S15P11A704-482).
+	 */
 	public RealtimeAuctionStateResult getState(long auctionId, Long memberId) {
 		if (auctionId <= 0) {
 			throw new RealtimeAuctionStateQueryException(AUCTION_NOT_FOUND);
@@ -106,6 +113,10 @@ public class RealtimeAuctionStateQueryService {
 					AUCTION_NOT_FOUND
 				));
 			if (auction.auctionId() != auctionId) {
+				throw new RealtimeAuctionStateQueryException(AUCTION_NOT_FOUND);
+			}
+			if (!AuctionRoomVisibility.isPublic(auction.visibility())
+				&& (memberId == null || auction.sellerId() != memberId)) {
 				throw new RealtimeAuctionStateQueryException(AUCTION_NOT_FOUND);
 			}
 

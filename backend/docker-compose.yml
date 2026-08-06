@@ -78,8 +78,13 @@ services:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+    # 루프백만 연다. nginx가 같은 호스트에서 `proxy_pass http://127.0.0.1:8080`으로
+    # 받아 443(TLS)로 서비스하므로 이 바인딩으로 충분하다.
+    # `8080:8080`이면 컨테이너가 0.0.0.0에 붙어 **API 전체가 평문 HTTP로 인터넷에 열린다** —
+    # nginx·TLS를 우회하므로 Authorization 헤더가 그대로 흐르고 엣지 설정도 적용되지 않는다.
+    # postgres·redis·minio는 이미 루프백 바인딩이고 backend만 빠져 있었다.
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     env_file:
       - .env
     environment:

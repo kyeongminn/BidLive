@@ -140,6 +140,9 @@ public class SecurityConfig {
 				.requestMatchers(
 					HttpMethod.POST,
 					"/api/v1/rooms/*/live/publisher",
+					// LIVE-01 시청 토큰. 빠뜨리면 `anyRequest().permitAll()`로 새어
+					// **인증 없이** 비공개 방의 OpenVidu 토큰까지 발급된다.
+					"/api/v1/rooms/*/live/subscriber",
 					"/api/v1/rooms/*/live/end",
 					"/api/v1/rooms/*/live/snapshot"
 				).authenticated()
