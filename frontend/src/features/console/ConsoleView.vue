@@ -224,7 +224,21 @@ async function endBroadcast() {
     //
     // 송출부터 끊는 이유: 경매가 먼저 닫히면 그 사이 시청자는 「끝난 경매의 살아 있는 방송」을
     // 본다. 반대 순서면 잠깐 소리 없는 화면일 뿐이라 덜 나쁘다.
-    await endLiveStream(auctionId.value)
+    //
+    // 다만 **송출이 실패했다고 경매까지 못 닫으면 안 된다**(S15P11A704-714 후속). `live_broadcast` 행은
+    // `POST /live/publisher`가 성공해야 생기는데, 프리뷰가 준비되기 전이면 `PublisherPreview`가
+    // 조용히 빠져나가 그 행이 없다 — 카메라가 안 잡힌 채로 진행한 방이 그렇다. 그 상태로 「방송 종료」를
+    // 누르면 404 `LIVE_NOT_FOUND`만 뜨고 아래 두 줄이 안 돌아, **판매자가 자기 경매를 콘솔에서
+    // 닫을 방법이 아예 없다.** 홈 목록에 계속 뜨고 입찰도 계속 받는다.
+    //
+    // 끊을 방송이 없는 것은 경매를 열어 둘 이유가 아니므로 그것만 삼킨다. 나머지 실패
+    // (미디어 서버·권한·상태·네트워크)는 그대로 던진다 — 송출이 아직 살아 있을 수 있고,
+    // 그 위에서 경매만 닫으면 위에 적은 「끝난 경매의 살아 있는 방송」을 직접 만드는 셈이다.
+    try {
+      await endLiveStream(auctionId.value)
+    } catch (error) {
+      if (!hasErrorCode(error, API_ERROR_CODE.LIVE_NOT_FOUND)) throw error
+    }
     await endAuctionAsSeller(auctionId.value)
     if (isMockApi()) {
       leavingConsole = false
@@ -255,6 +269,7 @@ async function endBroadcast() {
  * · 운영자 강제 종료 (DEAL-09)
  * · 「방송 종료」를 눌렀는데 `endLiveStream`이 먼저 실패 — catch로 빠져 `endAuctionAsSeller`도
  *   `router.replace`도 안 돈다. **송출만 끊기고 경매는 안 닫힌 채 대기로 보인다.**
+ *   (끊을 방송이 없었던 `LIVE_NOT_FOUND`만 위에서 삼키고 지나간다 — 나머지 실패는 여전히 여기 남는다.)
  *
  * 조용히 결과 화면으로 밀어내는 대신 `LiveView`와 **같은 오버레이**를 띄운다 — 자기 물건이 얼마에
  * 팔렸는지가 판매자에게 가장 중요한 순간인데, 그동안 그 자리가 통째로 비어 있었다.
