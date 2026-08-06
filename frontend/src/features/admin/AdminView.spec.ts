@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 
 // 운영자 콘솔 화면 (S15P11A704-525).
@@ -39,6 +40,7 @@ vi.mock('vue-router', async () => {
 
 import { forceEndAuction, getAdminReports } from '@/shared/api/admin'
 import { getAuctionRooms } from '@/shared/api/rooms'
+import { useAuthStore } from '@/stores/auth'
 import AdminView from './AdminView.vue'
 
 const reportsMock = vi.mocked(getAdminReports)
@@ -99,6 +101,17 @@ function deferReject(mock: { mockReturnValue: (value: Promise<never>) => unknown
   return fail
 }
 
+/** 로그인한 회원을 세운다 — 화면이 `role`로 노출을 가른다 (S15P11A704-714) */
+function signIn(role: 'USER' | 'ADMIN') {
+  useAuthStore().user = {
+    id: 1,
+    nickname: '운영자',
+    role,
+    status: 'ACTIVE',
+    withdrawnAt: null,
+  }
+}
+
 async function mountAdmin() {
   const wrapper = mount(AdminView)
   await flushPromises()
@@ -113,6 +126,8 @@ function forceEndButtons(wrapper: Awaited<ReturnType<typeof mountAdmin>>) {
 describe('AdminView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setActivePinia(createPinia())
+    signIn('ADMIN')
     currentQuery.value = {}
     reportsMock.mockResolvedValue({
       items: [reported(1, '빈티지 카메라'), reported(2, '기계식 키보드')],
@@ -120,6 +135,28 @@ describe('AdminView', () => {
       hasNext: false,
     })
     roomsMock.mockResolvedValue(roomPage([]))
+  })
+
+  // 「전체 방」 탭이 부르는 방 목록은 운영자 API가 아니라 **공개 API**라 비운영자에게도 200이 온다
+  // (S15P11A704-714). 403에만 기대면 이 탭은 안 막히고, 진행 중인 방 전체가 강제 종료 버튼과
+  // 함께 그려진다. `?tab=rooms`로 바로 들어오는 경로가 실제 사고 경로였다.
+  it('운영자가 아니면 「전체 방」 탭으로 바로 들어와도 목록을 부르지 않는다', async () => {
+    signIn('USER')
+    currentQuery.value = { tab: 'rooms' }
+    const wrapper = await mountAdmin()
+
+    expect(roomsMock).not.toHaveBeenCalled()
+    expect(reportsMock).not.toHaveBeenCalled()
+    expect(forceEndButtons(wrapper)).toHaveLength(0)
+    expect(wrapper.text()).toContain('권한이 없어요')
+  })
+
+  it('비로그인도 같다 — 탭 자체가 없어야 눌러서 목록을 띄우지 못한다', async () => {
+    useAuthStore().user = null
+    const wrapper = await mountAdmin()
+
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    expect(roomsMock).not.toHaveBeenCalled()
   })
 
   it('신고 사유가 보이는 행에서도 서버로는 고정값만 나간다', async () => {
