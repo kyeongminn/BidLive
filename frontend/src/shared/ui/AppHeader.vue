@@ -113,8 +113,8 @@ const chipStatusNote = computed(() => {
   <header
     class="border-line bg-cream sticky top-0 z-40 flex h-[var(--header-h)] items-center gap-6 border-b px-6"
   >
-    <RouterLink to="/" class="text-ink text-lg font-bold">
-      Bid<span class="text-terra">Live</span>
+    <RouterLink to="/">
+      <img src="/logo.png" alt="BidLive" class="h-9 w-auto" />
     </RouterLink>
 
     <!-- 와이어프레임 nav의 '진행 콘솔'·'낙찰 결과'는 방 단위 경로(/rooms/:id/...)라
