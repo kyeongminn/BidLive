@@ -21,6 +21,12 @@
 let accessToken: string | null = null
 
 /**
+ * 현재 토큰의 만료 시각(epoch ms). 발급 응답의 `expiresIn`(초)을 받은 경우에만 채워진다.
+ * 없으면 null = **모름**이지 만료가 아니다 — 모른다고 만료로 취급하면 멀쩡한 세션을 매번 재발급하게 된다.
+ */
+let accessTokenExpiresAt: number | null = null
+
+/**
  * 223 이전 버전이 토큰을 넣어 두던 자리. **한 번은 지워 줘야 한다** —
  * 새 코드가 쓰지도 읽지도 않으니 그냥 두면 예전에 받은 토큰이 스토리지에 **영구히 남는다.**
  * 보관을 메모리로 옮긴 이유가 통째로 무효가 되는 구멍이라 마이그레이션이 필요하다.
@@ -42,9 +48,27 @@ export function getAccessToken(): string | null {
   return accessToken
 }
 
-/** 로그인·재발급 성공 시 저장. null을 넣으면 삭제와 같다. */
-export function setAccessToken(token: string | null): void {
+/**
+ * 현재 Access Token의 만료 시각(epoch ms). 만료 정보 없이 저장된 토큰이면 null.
+ *
+ * STOMP는 CONNECT 때 한 번 인증한 세션을 계속 쓰기 때문에, 토큰이 만료되면 화면은 「연결됨」인 채
+ * 발신만 조용히 막힌다. 라이브 소켓이 만료 **전에** 미리 재인증하려면 만료 시각을 알아야 한다
+ * (`features/live/socket/liveSocket.ts`).
+ */
+export function getAccessTokenExpiresAt(): number | null {
+  return accessTokenExpiresAt
+}
+
+/**
+ * 로그인·재발급 성공 시 저장. null을 넣으면 삭제와 같다.
+ * @param expiresInSeconds 발급 응답의 `expiresIn`(초). 생략하면 만료 시각을 「모름」으로 둔다.
+ */
+export function setAccessToken(token: string | null, expiresInSeconds?: number): void {
   accessToken = token
+  accessTokenExpiresAt =
+    token !== null && typeof expiresInSeconds === 'number' && expiresInSeconds > 0
+      ? Date.now() + expiresInSeconds * 1000
+      : null
 }
 
 export function clearAccessToken(): void {
