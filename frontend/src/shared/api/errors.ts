@@ -93,6 +93,14 @@ export const API_ERROR_CODE = {
   ROOM_ACCESS_DENIED: 'ROOM_ACCESS_DENIED',
   AUCTION_STATE_UNAVAILABLE: 'AUCTION_STATE_UNAVAILABLE',
 
+  // ── 방송 (LIVE-02) ──
+  /**
+   * 404 — 종료할 방송 기록(`live_broadcast`)이 없다. 카메라가 안 잡혀 송출을 **시작조차 못 한** 방이
+   * 이 코드를 받는다. 나머지 셋(`NOT_BROADCAST_OWNER`·`LIVE_NOT_ACTIVE`·`MEDIA_SERVER_ERROR`)은
+   * 화면이 분기하지 않고 서버 문구를 그대로 보여 주므로 여기 올리지 않았다.
+   */
+  LIVE_NOT_FOUND: 'LIVE_NOT_FOUND',
+
   // ── 입찰 (BID-06·BID-03) ──
   INVALID_BID_AMOUNT: 'INVALID_BID_AMOUNT',
   SELLER_CANNOT_BID: 'SELLER_CANNOT_BID',
