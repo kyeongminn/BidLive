@@ -10,7 +10,7 @@
 // 보고하므로 첫 화면 안 요소는 즉시 리빌되고, 만에 하나 IO가 안 돌아도 타임아웃 보험이 되돌린다.
 // prefers-reduced-motion이면 연출 전체를 건너뛰고 최종 상태로 둔다.
 // 예외는 봉투 스테이지다 — 기본값이 "닫힌 봉투"라 편지 본문은 겉면에 가려져 있다.
-// 같은 카피가 비크리 카드 섹션에 실재해 정보 손실은 없고, reduced-motion이 봉투를 걷어낸다.
+// 편지는 초대 카피(장식)라 가려져도 정보 손실이 없고, reduced-motion이 봉투를 걷어낸다.
 import { onBeforeUnmount, onMounted, ref, type Directive } from 'vue'
 import { useRouter, RouterLink } from 'vue-router'
 import { gsap } from 'gsap'
@@ -109,6 +109,18 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
           pin: true,
           anticipatePin: 1,
           invalidateOnRefresh: true, // 리사이즈 시 편지 확대 배율을 다시 잰다
+          // 초대장을 다 읽고 핀을 빠져나가면 다음 화면으로 스르륵 이어 보낸다.
+          // 핀 해제 직후는 화면 전환의 어중간한 중간 상태라, 여기서만 한 번 밀어준다 —
+          // 빠른 플링으로 이미 반 화면 이상 지나쳤으면 사용자가 이긴 것이니 개입하지 않는다.
+          onLeave: (self) => {
+            if (scroller.scrollTop - self.end > scroller.clientHeight * 0.5) return
+            gsap.to(scroller, {
+              scrollTop: self.end + scroller.clientHeight,
+              duration: 0.6,
+              ease: 'power2.out',
+              overwrite: true,
+            })
+          },
         },
         defaults: { ease: 'none' },
       })
@@ -409,18 +421,18 @@ function goSignup() {
             <div class="letter-face letter-head">
               <div class="crest" aria-hidden="true">B</div>
               <h3 class="text-[clamp(17px,2.6vw,23px)] leading-[1.5] font-bold tracking-[-0.02em]">
-                봉인된 입찰 봉투
+                BidLive 초대장
               </h3>
-              <div class="letter-cap">SEALED-BID · 마감 후 동시 개봉</div>
+              <div class="letter-cap">INVITATION · LIVE AUCTION</div>
             </div>
             <div class="letter-face letter-body">
               <span class="rule" aria-hidden="true"></span>
               <h3 class="text-[clamp(19px,3vw,30px)] leading-[1.5] font-bold tracking-[-0.02em]">
-                진행 중엔<br />입찰 건수만 보입니다
+                라이브 경매에<br />초대합니다
               </h3>
               <p class="text-dim max-w-[36em] text-[clamp(12.5px,1.7vw,15px)] leading-[1.9]">
-                종료되는 순간 전원의 화면에서 동시에 개봉 —<br />최고가를 쓴 사람이 낙찰되고,<br />내는
-                돈은 <b class="text-ink">2등 가격</b>입니다.
+                실물을 보면서, 물어보면서,<br />아무도 모르게 소신껏 지르는 경매 —<br />당신의
+                자리가 준비되어 있습니다.
               </p>
               <span class="rule" aria-hidden="true"></span>
             </div>
@@ -930,7 +942,7 @@ function goSignup() {
 }
 /* 표지와 본문은 같은 자리에 겹친다. 배경이 불투명하고 본문이 나중이라, 봉투를 걷어내는
    reduced-motion 분기에선 본문이 읽힌다. 닫힌 봉투가 기본값이니 "JS 없이도 읽힌다"는 아니다 —
-   같은 카피가 비크리 카드 섹션에 실재해 정보 손실은 없다. */
+   편지는 초대 카피(장식)라 가려져도 잃는 정보가 없다. */
 .letter-face {
   position: absolute;
   inset: 0;
