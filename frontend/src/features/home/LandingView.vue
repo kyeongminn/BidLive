@@ -100,7 +100,10 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
           trigger: stage,
           scroller,
           start: 'top top',
-          end: '+=2600',
+          // 핀 길이는 화면 높이에 비례해야 한다 — 고정 px이면 화면이 짧을수록 "안 내려가는" 구간이
+          // 길어진다(2600px은 615px 화면에서 4.2화면, 랜드스케이프 폰에선 7.9화면이었다).
+          // 2.2화면이 상한이다. 더 늘리면 스크롤이 막힌 것처럼 읽힌다.
+          end: () => '+=' + scroller.clientHeight * 2.2,
           // 1이면 캐치업 꼬리가 1초라 프레임이 떨어질 때 뭉텅뭉텅 따라잡는 느낌이 난다
           scrub: 0.5,
           pin: true,
@@ -126,7 +129,15 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
       .to(
         '.letter',
         {
-          yPercent: -6,
+          // 확대 종점은 스크롤러 정중앙 — 씬이 캡션 아래로 밀려 있어 고정 오프셋으론 어긋난다.
+          // offset* 기반이라 transform과 무관하고, invalidateOnRefresh가 리사이즈마다 다시 잰다.
+          yPercent: 0,
+          y: () => {
+            const scene = stage.querySelector<HTMLElement>('.scene')
+            const naturalCenter =
+              (scene?.offsetTop ?? 0) + letter.offsetTop + letter.offsetHeight / 2
+            return scroller.clientHeight / 2 - naturalCenter
+          },
           scale: () =>
             Math.min(
               scroller.clientWidth / letter.offsetWidth,
@@ -139,8 +150,8 @@ function buildEnvelopeStage(stage: HTMLElement, scroller: HTMLElement) {
       )
       .to('.letter-head', { autoAlpha: 0, duration: 0.6 }, 4.4)
       .to('.letter-body', { autoAlpha: 1, duration: 0.8 }, 4.7)
-      // 본문을 읽을 여유 구간
-      .to({}, { duration: 0.8 })
+      // 본문을 읽을 여유 구간 — 스크롤이 먹히는데 아무것도 안 움직이는 구간이라 짧게만 둔다
+      .to({}, { duration: 0.3 })
   }, stage)
 }
 
@@ -366,13 +377,15 @@ function goSignup() {
 
     <!-- ② 봉투 스테이지 — 핀 고정. 스크롤 진행에 비례해 봉인이 풀리고 편지가 나와 확대된다.
          봉투 지오메트리는 데모 원본 그대로, 색만 중성 토큰(종이)/레드(왁스·안감·우표)로 매핑했다. -->
+    <!-- 캡션은 absolute가 아니라 플로우에 둔다 — 615px 스크롤러에선 겹침이 표준 상태라서,
+         겹친 흰 글자가 흰 봉투 위에 얹히면 안 보인다. 캡션이 공간을 소유하고 씬은 남은 공간에 뜬다. -->
     <section
       ref="stageEl"
-      class="env-stage bg-stage relative flex min-h-full items-center justify-center overflow-hidden"
+      class="env-stage bg-stage relative flex min-h-full flex-col items-center overflow-hidden"
     >
       <div class="stage-vignette" aria-hidden="true"></div>
 
-      <div class="stage-cap absolute inset-x-0 top-[9%] px-6 text-center">
+      <div class="stage-cap relative w-full px-6 pt-[7vh] text-center">
         <div class="stage-tag text-[12.5px] font-bold tracking-[0.08em]">비공개 비크리 경매</div>
         <h2
           class="mt-2.5 text-[clamp(24px,3.4vw,38px)] leading-[1.3] font-bold tracking-[-0.028em] [text-wrap:balance] text-white"
@@ -836,17 +849,28 @@ function goSignup() {
 }
 .scene {
   position: relative;
-  perspective: 1600px;
   /* 높이가 폭에 종속(16/10)이라, 짧은 뷰포트(랜드스케이프 폰)에선 폭으로 높이 상한을 건다 —
-     세로 여유 72px을 폭으로 환산(×1.6)하지 않으면 씬 바닥이 스테이지 밖으로 잘린다 */
-  width: min(580px, 88%, calc((100dvh - var(--header-h) - 72px) * 1.6));
+     인플로우 캡션 몫 190px을 폭으로 환산(×1.6)하지 않으면 씬 바닥이 스테이지 밖으로 잘린다 */
+  width: min(580px, 88%, calc((100dvh - var(--header-h) - 190px) * 1.6));
   aspect-ratio: 16 / 10;
-  margin-top: 6vh;
+  margin-block: auto; /* 캡션이 차지하고 남은 세로 공간의 중앙 */
 }
+/* perspective는 여기(.envelope)에 둔다 — 3D가 필요한 건 직계 자식 .flap의 rotateX뿐이다.
+   데모처럼 .scene에 perspective + 여기에 preserve-3d를 주면 3D 렌더링 컨텍스트가 생겨
+   바깥 .stage-cap의 z-index가 안 먹는다(캡션 둘째 줄이 봉투에 먹힌 원인). 평면 스태킹 유지. */
 .envelope {
   position: absolute;
   inset: 0;
-  transform-style: preserve-3d;
+  perspective: 1600px;
+}
+/* 겉면 네 파트는 회전·이동·페이드만 한다(확대는 .letter뿐이라 여기엔 블러 대가가 없다).
+   비싼 페인트를 안고 있어서 — .flap은 drop-shadow SVG, .env-deco는 소인 feTurbulence 마스크와
+   우표 drop-shadow, .env-back은 70px 블러 그림자 — 승격 안 하면 매 프레임 그걸 다시 그린다 */
+.env-back,
+.env-front,
+.env-deco,
+.flap {
+  will-change: transform, opacity;
 }
 
 /* 종이 질감 — feTurbulence 노이즈를 얇게 얹는다. 데모의 웜 매트릭스를 중성(0.3/0.3/0.3)으로 바꿨다.
