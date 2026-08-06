@@ -114,7 +114,9 @@ const chipStatusNote = computed(() => {
     class="border-line bg-cream sticky top-0 z-40 flex h-[var(--header-h)] items-center gap-6 border-b px-6"
   >
     <RouterLink to="/">
-      <img src="/logo.png" alt="BidLive" class="h-9 w-auto" />
+      <!-- 정적 src면 plugin-vue가 vitest(SSR 트랜스폼)에서 `file:///logo.png` 임포트로 바꾸다
+           스위트 로드째 깨진다. public/ 자산은 변환을 안 타도록 동적 바인딩으로 둔다. -->
+      <img :src="'/logo.png'" alt="BidLive" class="h-9 w-auto" />
     </RouterLink>
 
     <!-- 와이어프레임 nav의 '진행 콘솔'·'낙찰 결과'는 방 단위 경로(/rooms/:id/...)라
