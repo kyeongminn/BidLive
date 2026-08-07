@@ -17,10 +17,11 @@ import com.ssafy.bidlive.wallet.application.BettingPointBetException;
 import com.ssafy.bidlive.wallet.application.BettingPointBetService;
 import com.ssafy.bidlive.wallet.application.BettingWalletRealtimeInitializationService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** BETTING 지갑을 Redis에 적재한 뒤 승인 예측을 PostgreSQL 원장에 반영한다. */
+/** 승인 예측을 원장에 반영하고 신규 참여의 공개 집계 이벤트를 발행한다. */
 @Service
 public class PredictionCommandService {
 
@@ -31,6 +32,7 @@ public class PredictionCommandService {
 	private final BettingPointBetService bettingPointBetService;
 	private final BettingWalletRealtimeInitializationService
 		bettingWalletRealtimeInitializationService;
+	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
@@ -39,13 +41,15 @@ public class PredictionCommandService {
 		PredictionParticipationPersistence persistence,
 		BettingPointBetService bettingPointBetService,
 		BettingWalletRealtimeInitializationService
-			bettingWalletRealtimeInitializationService
+			bettingWalletRealtimeInitializationService,
+		ApplicationEventPublisher eventPublisher
 	) {
 		this(
 			participationProcessor,
 			persistence,
 			bettingPointBetService,
 			bettingWalletRealtimeInitializationService,
+			eventPublisher,
 			Clock.systemDefaultZone()
 		);
 	}
@@ -56,6 +60,7 @@ public class PredictionCommandService {
 		BettingPointBetService bettingPointBetService,
 		BettingWalletRealtimeInitializationService
 			bettingWalletRealtimeInitializationService,
+		ApplicationEventPublisher eventPublisher,
 		Clock clock
 	) {
 		this.participationProcessor = participationProcessor;
@@ -63,6 +68,7 @@ public class PredictionCommandService {
 		this.bettingPointBetService = bettingPointBetService;
 		this.bettingWalletRealtimeInitializationService =
 			bettingWalletRealtimeInitializationService;
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 	}
 
@@ -130,6 +136,10 @@ public class PredictionCommandService {
 			participation.submittedAt()
 		));
 		deductBettingPoints(command, stored);
+		eventPublisher.publishEvent(new PredictionAcceptedEvent(
+			command.auctionId(),
+			participation.participantCount()
+		));
 		return result(stored);
 	}
 

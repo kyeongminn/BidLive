@@ -16,6 +16,7 @@
 
 | 연관 기능 ID | Event Type | Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
+| `PRED-01` | `PREDICTION_ACCEPTED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/prediction-accepted.md) |
 | `PRED-03` | `PREDICTION_SETTLED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](./events/prediction-settled.md) |
 
 ## 출처

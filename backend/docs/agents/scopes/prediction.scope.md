@@ -33,6 +33,7 @@
 
 | 연관 기능 ID | Event Type | Destination | 상태 | 명세 |
 | --- | --- | --- | --- | --- |
+| `PRED-01` | `PREDICTION_ACCEPTED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/prediction/events/prediction-accepted.md) |
 | `PRED-03` | `PREDICTION_SETTLED` | `/topic/auctions/{auctionId}` | 확정 | [이벤트 명세](../../api/prediction/events/prediction-settled.md) |
 
 소유 목록에 있어도 상태가 `확정`이 아닌 계약은 확정된 것으로 가정해 구현하지 않는다.

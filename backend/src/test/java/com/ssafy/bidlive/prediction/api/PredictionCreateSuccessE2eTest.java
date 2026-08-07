@@ -1,7 +1,10 @@
 package com.ssafy.bidlive.prediction.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -25,13 +28,16 @@ import java.util.concurrent.TimeUnit;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ssafy.bidlive.common.event.WsEvent;
 import com.ssafy.bidlive.common.security.JwtTokenProvider;
 import com.ssafy.bidlive.common.support.redis.RealtimeAuctionRedisKey;
 import com.ssafy.bidlive.media.application.ViewerSessionTrackingService;
 import com.ssafy.bidlive.member.domain.Member;
 import com.ssafy.bidlive.member.domain.MemberRole;
+import com.ssafy.bidlive.prediction.api.dto.PredictionAcceptedData;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +46,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -47,7 +54,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 실제 Redis와 PostgreSQL에서 PRED-01의 지갑 초기화·저장·동시성을 검증한다. */
+/** 실제 PRED-01 요청의 저장·동시성과 신규 참여 브로드캐스트를 검증한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class PredictionCreateSuccessE2eTest {
@@ -74,6 +81,9 @@ class PredictionCreateSuccessE2eTest {
 
 	@MockitoBean
 	private ViewerSessionTrackingService viewerSessionTrackingService;
+
+	@MockitoBean
+	private SimpMessagingTemplate messagingTemplate;
 
 	@DynamicPropertySource
 	static void redisProperties(DynamicPropertyRegistry registry) {
@@ -152,6 +162,7 @@ class PredictionCreateSuccessE2eTest {
 				STAKE_AMOUNT
 			)
 		);
+		assertPredictionAcceptedBroadcast(fixture.auctionId(), 1L);
 	}
 
 	@Test
@@ -200,6 +211,7 @@ class PredictionCreateSuccessE2eTest {
 		assertThat(redisValue(redisKeys.get(0), "version")).isEqualTo("1");
 		assertThat(redisValue(redisKeys.get(3), fixture.predictorId().toString()))
 			.isEqualTo(Long.toString(INITIAL_BALANCE - STAKE_AMOUNT));
+		assertPredictionAcceptedBroadcast(fixture.auctionId(), 1L);
 	}
 
 	@Test
@@ -268,6 +280,26 @@ class PredictionCreateSuccessE2eTest {
 		assertThat(redisValue(redisKeys.get(0), "version")).isEqualTo("1");
 		assertThat(redisValue(redisKeys.get(3), fixture.predictorId().toString()))
 			.isEqualTo(Long.toString(INITIAL_BALANCE - STAKE_AMOUNT));
+		assertPredictionAcceptedBroadcast(fixture.auctionId(), 1L);
+	}
+
+	private void assertPredictionAcceptedBroadcast(
+		Long auctionId,
+		long participantCount
+	) {
+		ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+		verify(messagingTemplate, times(1)).convertAndSend(
+			eq("/topic/auctions/%d".formatted(auctionId)),
+			payload.capture()
+		);
+
+		assertThat(payload.getValue()).isInstanceOf(WsEvent.class);
+		WsEvent<?> event = (WsEvent<?>) payload.getValue();
+		assertThat(event.type()).isEqualTo("PREDICTION_ACCEPTED");
+		assertThat(event.data()).isEqualTo(new PredictionAcceptedData(
+			participantCount,
+			"누군가 예측에 참여했습니다!"
+		));
 	}
 
 	private ResultActions performPrediction(

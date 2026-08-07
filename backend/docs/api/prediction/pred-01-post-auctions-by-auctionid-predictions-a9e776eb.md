@@ -126,6 +126,13 @@
 - `clientRequestId`로 중복 요청을 방지한다.
 - 진행 중에는 다른 사용자의 예측 정보나 분포를 반환하지 않는다.
 
+## 연계 WebSocket 이벤트
+
+신규 예측 접수 트랜잭션이 커밋되면 경매방 전체에
+[`PREDICTION_ACCEPTED`](./events/prediction-accepted.md)를 발행한다. 이벤트에는 입찰·예측 전체
+고유 참여자 수와 고정 안내 문구만 포함하며, 동일한 `clientRequestId`의
+멱등 재시도에는 다시 발행하지 않는다.
+
 ## 출처
 
 - [최종(종합) 명세서](https://app.notion.com/p/679776ebfd68834c9cc801883e05e8c7)

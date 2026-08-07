@@ -34,8 +34,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
-/** PRED-01의 Redis 지갑 초기화, DB 저장과 BET 차감 순서를 검증한다. */
+/** PRED-01의 저장·BET 차감과 신규 참여 이벤트 발행 경계를 검증한다. */
 @ExtendWith(MockitoExtension.class)
 class PredictionCommandServiceTest {
 
@@ -57,6 +58,9 @@ class PredictionCommandServiceTest {
 	private BettingWalletRealtimeInitializationService
 		bettingWalletRealtimeInitializationService;
 
+	@Mock
+	private ApplicationEventPublisher eventPublisher;
+
 	private PredictionCommandService service;
 
 	@BeforeEach
@@ -70,6 +74,7 @@ class PredictionCommandServiceTest {
 			persistence,
 			bettingPointBetService,
 			bettingWalletRealtimeInitializationService,
+			eventPublisher,
 			clock
 		);
 	}
@@ -135,6 +140,9 @@ class PredictionCommandServiceTest {
 		order.verify(bettingWalletRealtimeInitializationService)
 			.initializeIfAbsent(25L);
 		order.verify(participationProcessor).process(any());
+		verify(eventPublisher).publishEvent(
+			new PredictionAcceptedEvent(100L, 3L)
+		);
 	}
 
 	@Test
@@ -150,6 +158,7 @@ class PredictionCommandServiceTest {
 			.initializeIfAbsent(any());
 		verify(persistence, never()).save(any());
 		verify(bettingPointBetService, never()).deduct(any());
+		verify(eventPublisher, never()).publishEvent(any());
 	}
 
 	@Test
@@ -222,6 +231,7 @@ class PredictionCommandServiceTest {
 			));
 
 		assertRejected(() -> create(), INSUFFICIENT_BETTING_POINTS);
+		verify(eventPublisher, never()).publishEvent(any());
 	}
 
 	private PredictionCreateResult create() {
