@@ -375,7 +375,7 @@ export const useLiveStore = defineStore('live', {
     vibeFeed: [] as string[], // "누군가 베팅 중...🔥". 상한 유지는 핸들러(202)가 한다 — 실소켓이면 무한 증가 주의
     /**
      * 예측 참여 피드 (PRED-01). **`vibeFeed`와 합치지 않는다** — 그 배열은 경매봉을 내려치는
-     * 입력이라(`media/useBidPulse.ts`) 섞이면 레드 망치가 예측에 울린다. 자세한 이유는 핸들러 주석.
+     * 입력이라(`media/useBidPulse.ts`) 섞이면 입찰 연출이 통째로 예측에 울린다. 이유는 핸들러 주석.
      */
     predictionFeed: [] as string[],
 

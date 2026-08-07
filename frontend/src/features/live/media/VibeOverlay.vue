@@ -14,7 +14,19 @@
 //
 // 타이밍 규칙(합치기·과열·숨은 탭)은 전부 useBidPulse에 있다. 이 파일은 **펄스를 그리는 일만** 한다.
 //
-// 색·폰트는 토큰만(규칙 1). 클릭을 막지 않도록 pointer-events-none, 스크린리더 스팸 방지로
+// **세 겹 모두 금색이다(`--color-gold`).** 원래 레드였는데 「땅!」이 경고로 읽혔다 —
+// 규칙 1의 레드는 마감 임박에도 쓰는 색이라, 같은 스테이지에서 남은 시간과 같은 값으로 겹친다.
+// 입찰이 들어왔다는 좋은 소식인데 화면이 "뭔가 잘못됐다"고 말하고 있었다.
+//
+// ⚠️ 그 대가로 **이 연출에는 규칙 1의 기능색이 하나도 안 남았다.** 「레드 = 라이브·입찰」 대응이
+// 여기서만 끊긴다 — 색으로 입찰을 알아보던 단서가 없어졌으니, 남은 단서는 형태(경매봉)와 문구뿐이다.
+// 되돌린다면 ①(가장자리 섬광)부터다: 글자가 없어 "경고 문구"로 오해될 일이 없는 유일한 겹이라
+// 기능색을 지기에 가장 적합하다.
+//
+// 겹마다 색을 섞지 않는 이유는 따로 있다 — 한 번의 입찰이 세 겹으로 나뉘어 보이는 연출이라
+// 색이 갈리면 **한 사건이 아니라 여러 사건으로 읽힌다.** 글자만 무채색인 건 대비 때문이다.
+//
+// 폰트도 토큰만(규칙 1). 클릭을 막지 않도록 pointer-events-none, 스크린리더 스팸 방지로
 // aria-hidden(집계·상태는 #action이 announce).
 import { onUnmounted, ref, watch } from 'vue'
 import { useLiveStore } from '@/stores/live'
@@ -112,13 +124,14 @@ onUnmounted(() => {
          비디오 레이어를 다시 합성해 프레임을 떨군다 — 영상이 끊기는 대가로 얻는 흔들림은 손해다.
          섬광이 스테이지 전체를 덮으므로 래퍼만 흔들어도 "화면이 반응했다"로 읽힌다. -->
 
-    <!-- ① 알림: 가장자리 섬광. **레드 고정**이다 — 규칙 1의 기능색이 「레드 = 라이브·입찰」이라
-         입찰 연출이 다른 색을 쓸 이유가 없다. 흰빛으로 두면 밝은 영상 위에서 씻겨나가 아무것도 안 보인다.
+    <!-- ① 알림: 가장자리 섬광. 망치와 같은 금색이다 — 한 번의 입찰이 세 겹으로 나뉘어 보이는 연출이라
+         겹마다 색이 다르면 **한 사건이 아니라 여러 사건으로 읽힌다.**
+         흰빛은 밝은 영상 위에서 씻겨나가 아무것도 안 보이므로 여기서만은 무채색을 못 쓴다.
          과열은 색을 바꾸지 않고 **번지는 범위와 밝기**로만 가른다. -->
     <div
       v-if="active"
       :key="`edge-${active.id}`"
-      class="gavel-edge text-red absolute inset-0"
+      class="gavel-edge text-gold absolute inset-0"
       :class="active.hot && 'gavel-edge-hot'"
     />
 
@@ -134,7 +147,7 @@ onUnmounted(() => {
            내려친다는 느낌이 사라진다. 들어올림 35° → 타격 -8°(머리가 실제로 블록에 닿는 각) → 감쇠 바운스. -->
       <svg
         v-if="!reducedMotion"
-        class="gavel-strike text-red h-24 w-24 drop-shadow-lg sm:h-48 sm:w-48"
+        class="gavel-strike text-gold h-24 w-24 drop-shadow-lg sm:h-48 sm:w-48"
         viewBox="0 0 100 100"
         fill="currentColor"
       >
@@ -150,18 +163,20 @@ onUnmounted(() => {
       </svg>
 
       <div class="gavel-pop flex items-center gap-1.5">
-        <span class="text-red text-[28px] font-black drop-shadow-lg sm:text-[40px]">땅!</span>
+        <!-- 글자만 무채색이다. 금색은 **도구(망치)에만** 남긴다 — 놋쇠 낙찰봉이라 재질로 읽히는데,
+             글자까지 금색이면 어두운 스테이지에서 장식으로 보이고 대비도 떨어진다. -->
+        <span class="text-on-dark text-[28px] font-black drop-shadow-lg sm:text-[40px]">땅!</span>
         <!-- 합쳐진 건수. 1건이면 숫자가 오히려 노이즈라 안 붙인다. -->
         <span
           v-if="active.count > 1"
-          class="bg-red text-on-dark rounded-full px-2 py-0.5 text-[13px] font-bold tabular-nums shadow-lg"
+          class="bg-gold text-ink rounded-full px-2 py-0.5 text-[13px] font-bold tabular-nums shadow-lg"
           >+{{ active.count }}</span
         >
       </div>
 
       <span
         v-if="active.hot"
-        class="gavel-pop bg-red/90 text-on-dark rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap shadow-lg"
+        class="gavel-pop bg-gold/90 text-ink rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap shadow-lg"
         >🔥 입찰 <span class="tabular-nums">{{ streak }}</span
         >연속!</span
       >
@@ -253,7 +268,7 @@ onUnmounted(() => {
   box-shadow: inset 0 0 70px 14px currentColor;
   animation: gavel-edge 900ms ease-out both;
 }
-/* 과열은 색을 바꾸지 않는다 — 같은 레드를 더 넓게·더 밝게·더 오래 태운다.
+/* 과열은 색을 바꾸지 않는다 — 같은 금색을 더 넓게·더 밝게·더 오래 태운다.
    색을 바꾸면 "다른 종류의 일이 일어났다"로 읽혀서 강도 차이가 전달되지 않는다. */
 .gavel-edge-hot {
   box-shadow: inset 0 0 110px 24px currentColor;
