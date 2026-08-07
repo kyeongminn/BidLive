@@ -2,7 +2,7 @@
 // LIVE 라이브 화면 슬롯 프레임 — 소유 FE1 (docs/03-역할-경계-합의.md §4)
 // 슬롯 계약: #video(FE2 WebRTC 스트림) · #chat(FE2 ChatPanel) · #action(FE1 입찰↔예측 패널).
 // 레이아웃·반응형·영역 크기 배분은 이 프레임 책임 — 슬롯 컴포넌트는 부모를 100% 채운다고 가정한다.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 
@@ -34,9 +34,22 @@ const emit = defineEmits<{
 // 오프셋은 목록·상세의 serverTime(S15P11A704-265). 둘 중 하나만 채워도 칩은 `--:--`다.
 // (「이 방에서 얻은 값」의 출처는 소켓만이 아니다 — 쓰기 경로는 stores/live.ts의 두 필드 주석에 있다.)
 const live = useLiveStore()
-const { display, urgent } = useCountdown(() => live.deadlineAt, {
+const { display, urgent, remainingMs } = useCountdown(() => live.deadlineAt, {
   serverOffset: () => live.clockOffset,
 })
+
+/**
+ * 마지막 5초 — 칩이 커진다. `urgent`(60초, 색)와 **다른 겹이다**: 60초는 "슬슬 끝난다",
+ * 5초는 "지금 안 넣으면 끝난다"라 같은 강조로 묶으면 60초 동안 화면이 계속 소리치게 된다.
+ *
+ * `useCountdown`에 옵션으로 넣지 않고 여기서 센다 — 이 임계값이 필요한 곳은 이 칩뿐인데
+ * 공유 컴포저블을 건드리면 카운트다운 8곳이 전부 영향권에 들어온다.
+ *
+ * 5초는 **서버 기준으로도 5초다**(규칙 5) — `remainingMs`가 이미 endsAt·serverOffset으로만
+ * 계산된 값이고, 여기서 다시 시각을 재지 않는다.
+ */
+const CRITICAL_MS = 5_000
+const critical = computed(() => remainingMs.value !== null && remainingMs.value <= CRITICAL_MS)
 </script>
 
 <template>
@@ -134,15 +147,27 @@ const { display, urgent } = useCountdown(() => live.deadlineAt, {
             <slot name="header-action" />
           </div>
 
-          <!-- 타이머 칩(상단 중앙) — BID-05 서버 권위, 값 없으면 '--:--' -->
+          <!-- 타이머 칩(상단 중앙) — BID-05 서버 권위, 값 없으면 '--:--'
+               강조는 두 겹이다: 60초(`urgent`)는 **색**만, 마지막 5초(`critical`)는 **크기**까지.
+               같은 겹으로 묶으면 60초 내내 화면이 소리치게 된다.
+               커지는 방향으로 잡은 이유는 자리 때문이다 — `left-1/2 -translate-x-1/2`라 중앙에서
+               양옆으로 자라고, `absolute`라 아래 요소를 밀지 않는다. 스테이지 위 z-[6]이라
+               경매봉(z-[5])에 가려질 일도 없다.
+               5초 구간에서는 「남은 시간」 라벨을 뺀다 — 그 시점에 필요한 건 숫자뿐이고,
+               라벨을 남기면 칩이 가로로 길어져 스테이지를 가로지른다. -->
           <div
-            class="text-on-dark absolute top-4 left-1/2 z-[6] flex -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-2 text-[13px] whitespace-nowrap shadow-lg backdrop-blur-md"
-            :class="urgent ? 'border-red/60 bg-ink/80' : 'bg-ink/80 border-white/10'"
+            class="text-on-dark ease-out-quint absolute top-4 left-1/2 z-[6] flex -translate-x-1/2 items-center rounded-full border whitespace-nowrap shadow-lg backdrop-blur-md transition-all duration-200 motion-reduce:transition-none"
+            :class="[
+              urgent ? 'border-red/60 bg-ink/80' : 'bg-ink/80 border-white/10',
+              critical ? 'gap-0 px-6 py-3' : 'gap-2.5 px-4 py-2 text-[13px]',
+            ]"
           >
-            <span class="text-on-dark-dim">남은 시간</span>
-            <span class="text-[17px] font-bold tabular-nums" :class="urgent && 'text-red'">{{
-              display
-            }}</span>
+            <span v-if="!critical" class="text-on-dark-dim">남은 시간</span>
+            <span
+              class="font-bold tabular-nums"
+              :class="[urgent && 'text-red', critical ? 'text-[34px] leading-none' : 'text-[17px]']"
+              >{{ display }}</span
+            >
           </div>
 
           <!-- 제품 타이틀 바(하단) — 디자인 prodbar: hover 시 slide-in, 모바일은 상시 노출 -->
