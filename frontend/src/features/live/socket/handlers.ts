@@ -17,6 +17,7 @@ import type {
   AuctionStartedData,
   AuctionExtendedData,
   BidAcceptedData,
+  PredictionAcceptedData,
   AuctionEndEvent,
   AuctionEndedData,
   AuctionEndedEvent,
@@ -100,6 +101,22 @@ function handleBidAccepted(store: LiveStore, data: BidAcceptedData): void {
 }
 
 /**
+ * 예측 참여 브로드캐스트 (PRED-01).
+ *
+ * **`vibeFeed`에 넣으면 안 된다.** 그 배열은 `useBidPulse`가 참조 변화를 세어 경매봉을 내려치는
+ * 입력이라(`media/useBidPulse.ts`), 예측이 섞이면 **레드 망치가 예측에 울린다** — 규칙 1의
+ * 기능색 구분(레드=입찰·라이브, 슬레이트=베팅)이 화면에서 무너진다. 피드를 따로 두는 이유가 이것뿐이라
+ * 합치고 싶어지면 먼저 useBidPulse의 "1 = 1" 전제부터 다시 읽어야 한다.
+ *
+ * `participantCount`는 `BID_ACCEPTED`와 같은 카운터라(types.ts 주석) 같은 필드에 그대로 쓴다.
+ */
+function handlePredictionAccepted(store: LiveStore, data: PredictionAcceptedData): void {
+  store.participantCount = data.participantCount
+  if (data.vibeMessage)
+    store.predictionFeed = [...store.predictionFeed, data.vibeMessage].slice(-VIBE_KEEP)
+}
+
+/**
  * 종료 계열 4종(BID-07·DEAL-09)의 공통 처리.
  *
  * **상태 문자열만 남기고 payload를 버리면 안 된다.** 오버레이(BID-10 집계→공개)가 낙찰자·최종가·
@@ -139,6 +156,8 @@ export function dispatchAuctionTopic(store: LiveStore, event: RawEvent): void {
       return handleAuctionExtended(store, event.data as AuctionExtendedData)
     case 'BID_ACCEPTED':
       return handleBidAccepted(store, event.data as BidAcceptedData)
+    case 'PREDICTION_ACCEPTED':
+      return handlePredictionAccepted(store, event.data as PredictionAcceptedData)
     case 'AUCTION_ENDED':
       // 마감 상태 문자열만 서버 값을 그대로 쓴다(없으면 'SETTLING'). 나머지 셋은 이벤트가 곧 상태다.
       return handleAuctionEnd(

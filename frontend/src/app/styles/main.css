@@ -32,6 +32,17 @@
   --color-success: #157a4a;
   --color-success-tint: #e8f3ed;
 
+  /* 예측 참여 연출(PRED-01) 전용 — 카지노 칩 액면가 색.
+     ⚠️ 아래 넷은 기획 팔레트(`비드라이브 인터랙티브.html` :root · DESIGN.md v0.5)에 **없는 신규색**이고
+     합의 전이다. 칩 연출(features/live/media/PredictionChips.vue) 밖에서는 쓰지 않는다.
+     화이트·그린·블랙은 새로 만들지 않고 on-dark·success·ink를 그대로 쓴다.
+     레드를 terra(#EB0000)로 재사용하지 않은 이유는 규칙 1이다 — terra는 "지금 벌어지는 일"(입찰)을
+     뜻하는 기능색이라, 액면가를 뜻할 뿐인 칩에 같은 값을 쓰면 그 구분이 무너진다. */
+  --color-chip-red: #d22b2b;
+  --color-chip-blue: #1f5faf;
+  --color-chip-purple: #6b3fa0;
+  --color-chip-yellow: #e8b70e;
+
   /* 브랜드색 — 카카오 로그인 버튼 전용 (MEM) */
   --color-kakao: #fee500;
   --color-on-kakao: #191600;

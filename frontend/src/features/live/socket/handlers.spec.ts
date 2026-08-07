@@ -372,6 +372,28 @@ describe('dispatchAuctionTopic — 라우팅', () => {
     expect(store.participantCount).toBe(3)
   })
 
+  /**
+   * PRED-01. **이 테스트가 지키는 것은 `vibeFeed`가 안 늘어난다는 쪽이다.**
+   *
+   * 그 배열은 `useBidPulse`가 참조 변화를 세어 경매봉을 내려치는 입력이라, 예측 문구가 섞이면
+   * 레드 망치가 예측에 울린다 — 규칙 1의 기능색 구분이 화면에서 무너진다.
+   * 핸들러를 `handleBidAccepted`로 합치는 "정리"가 정확히 이걸 깨뜨리는데,
+   * 렌더만 보면 멀쩡해 보여서 눈으로는 안 잡힌다.
+   */
+  it('PREDICTION_ACCEPTED — 예측 피드에만 쌓고 vibeFeed(=망치)는 건드리지 않는다', () => {
+    const store = useLiveStore()
+
+    dispatchAuctionTopic(store, {
+      type: 'PREDICTION_ACCEPTED',
+      data: { participantCount: 9, vibeMessage: '누군가 예측에 참여했습니다!' },
+    })
+
+    expect(store.predictionFeed).toEqual(['누군가 예측에 참여했습니다!'])
+    expect(store.vibeFeed).toEqual([])
+    // participantCount는 BID_ACCEPTED와 같은 카운터라 그대로 반영한다
+    expect(store.participantCount).toBe(9)
+  })
+
   // PRED-03 신호를 스토어에 남긴다 (S15P11A704-543). 화면(결과)이 이걸 watch해 PRED-02를 재조회하므로,
   // 여기가 no-op으로 되돌아가면 재조회 계기가 통째로 사라지고 화면은 "집계 중"에 굳는다.
   it('PREDICTION_SETTLED — 수신 사실을 남긴다 (다른 상태는 그대로)', () => {

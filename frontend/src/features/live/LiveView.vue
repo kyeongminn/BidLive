@@ -29,6 +29,7 @@ import { isMockApi } from '@/shared/api/mock'
 import { getCatchUpSummary, type CatchUpSummary } from '@/shared/api/rooms'
 import LiveStage from '@/features/live/media/LiveStage.vue'
 import VibeOverlay from '@/features/live/media/VibeOverlay.vue'
+import PredictionChips from '@/features/live/media/PredictionChips.vue'
 import ChatPanel from '@/features/chat/ChatPanel.vue'
 import ReportModal from '@/features/report/ReportModal.vue'
 import { useAuctionReport } from '@/features/report/useAuctionReport'
@@ -416,6 +417,8 @@ function onBack() {
       <LiveStage :room-id="auctionId" :fullscreen-target="fullscreenTarget" />
       <!-- FE2 — BID-04 Vibe 오버레이. 스테이지 위로 "지금 벌어지는 일" 칩이 떠오른다(S15P11A704-357) -->
       <VibeOverlay />
+      <!-- PRED-01 예측 참여 연출. 입찰 망치와 색·형태·방향을 전부 갈라 겹쳐도 구분된다 -->
+      <PredictionChips />
       <!-- AI-03 따라잡기 요약. 와이어프레임 `.catchup`이 원래 스테이지 오버레이다(S15P11A704-706) —
            레일에 있던 동안에는 이 카드가 레일 높이를 먹어 데스크톱 채팅 패널이 잘렸다.
            등장 지연 700ms·0.35s 페이드는 와이어프레임 그대로. 모션 최소화 선호 시 트랜지션 없이 즉시 뜬다. -->
