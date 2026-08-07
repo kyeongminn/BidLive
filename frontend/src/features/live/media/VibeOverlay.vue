@@ -29,21 +29,22 @@ const LIFE_MS = 900
 const SHAKE_MS = 380
 
 /**
- * 경매봉이 설 수 있는 네 자리. 실제 스테이지 점유를 보고 고른 값이라 "각 변의 중점"과는 다르다:
- * 상단 중앙은 **BID-05 타이머 칩**(top-4, z-[6])과 재연결·오디오 배지(top-16)가 이미 쓰고,
- * 하단은 prodbar(bottom-0, z-[6], 모바일 상시 노출)와 시청 컨트롤(right-4 bottom-4, z-[7])이 쓴다.
- * 그래서 위아래를 안쪽으로 당겼다. 좌우 20%는 좌상단 헤더·AI 따라잡기 카드(left-4, w-270px)를 피한 자리다.
+ * 경매봉이 설 수 있는 네 자리. 원래는 UI를 피해 바깥으로 밀어 둔 값이었는데,
+ * **영상을 가려도 좋으니 화면 안쪽에서 크게 보이는 편이 낫다**는 결정으로 전부 중앙 쪽으로 당겼다.
+ * 즉 지금 이 좌표들이 피하는 것은 UI가 아니라 **스테이지 밖으로 잘리는 것**뿐이다.
  *
- * ⚠️ 그래도 좁은 화면에서는 겹친다 — 360px 폭이면 스테이지 높이가 202px뿐이라 안전지대가 남지 않는다.
- * **z가 그걸 감당한다**: 이 오버레이 루트는 z-[5]에 갇혀 있어(LiveStage 주석 참조) 타이머·prodbar·컨트롤이
- * 항상 망치 **위에** 그려진다. 즉 겹쳐도 가려지는 쪽은 언제나 장식이다.
- * 반대로 여기서 z를 올리면 남은 시간이 900ms 동안 망치에 덮인다.
+ * 자리를 넷으로 유지하는 이유는 크기와 무관하다 — 같은 자리에 두 번 연속 뜨면 시선이 그 자리를
+ * 학습해서 셋째 번부터 다시 안 보인다. 커져도 이건 그대로다.
+ *
+ * ⚠️ **z는 올리지 않는다**(루트는 z-[5]). 타이머·prodbar·컨트롤이 항상 망치 위에 그려져야
+ * 겹칠 때 가려지는 쪽이 언제나 장식이 된다. 올리면 마감 임박 30초 동안 남은 시간(규칙 5, 서버 권위)이
+ * 900ms씩 망치에 덮인다 — 가려도 되는 건 영상이지 타이머가 아니다.
  */
 const SLOTS = [
-  'top-[26%] left-1/2 -translate-x-1/2',
-  'top-1/2 left-[20%] -translate-x-1/2 -translate-y-1/2',
-  'top-1/2 right-[20%] translate-x-1/2 -translate-y-1/2',
-  'bottom-[24%] left-1/2 -translate-x-1/2',
+  'top-[32%] left-1/2 -translate-x-1/2 -translate-y-1/2',
+  'top-1/2 left-[34%] -translate-x-1/2 -translate-y-1/2',
+  'top-1/2 right-[34%] translate-x-1/2 -translate-y-1/2',
+  'top-[68%] left-1/2 -translate-x-1/2 -translate-y-1/2',
 ] as const
 
 /**
@@ -133,7 +134,7 @@ onUnmounted(() => {
            내려친다는 느낌이 사라진다. 들어올림 35° → 타격 -8°(머리가 실제로 블록에 닿는 각) → 감쇠 바운스. -->
       <svg
         v-if="!reducedMotion"
-        class="gavel-strike text-red h-16 w-16 drop-shadow-lg sm:h-24 sm:w-24"
+        class="gavel-strike text-red h-24 w-24 drop-shadow-lg sm:h-48 sm:w-48"
         viewBox="0 0 100 100"
         fill="currentColor"
       >
@@ -149,7 +150,7 @@ onUnmounted(() => {
       </svg>
 
       <div class="gavel-pop flex items-center gap-1.5">
-        <span class="text-red text-[22px] font-black drop-shadow-lg sm:text-[28px]">땅!</span>
+        <span class="text-red text-[28px] font-black drop-shadow-lg sm:text-[40px]">땅!</span>
         <!-- 합쳐진 건수. 1건이면 숫자가 오히려 노이즈라 안 붙인다. -->
         <span
           v-if="active.count > 1"
@@ -201,7 +202,30 @@ onUnmounted(() => {
   }
 }
 
-/* 「땅!」은 타격 순간(=수명의 42%, 약 378ms)에 맞춰 튀어나온다. 먼저 뜨면 소리가 앞서는 꼴이 된다. */
+/* 퇴장. 망치에는 원래 페이드가 없었다 — 회전이 끝나는 순간(900ms) v-if가 노드를 걷어내서 **뚝 사라졌다.**
+   64px일 때는 눈에 안 띄었지만 화면 안쪽에서 두 배 크기로 키운 뒤로는 한 프레임에 화면 절반이
+   없어지는 꼴이 된다. 그래서 스스로 지워지고 나간다.
+   꼬리를 마지막 잔바운스(스윙의 72% 이후)와 겹치는 것이 핵심이다 — 다 멈추고 나서 사라지면
+   "멈췄다가 없어졌다"로 끊기고, 겹쳐야 여운을 남기며 빠지는 걸로 읽힌다.
+   회전은 안쪽 <g>(.gavel-mallet)가 맡고 여기는 <svg>라, 같은 요소에서 transform이 부딪히지 않는다. */
+.gavel-strike {
+  animation: gavel-vanish 900ms both;
+}
+@keyframes gavel-vanish {
+  0%,
+  62% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* 「땅!」은 타격 순간(=수명의 42%, 약 378ms)에 맞춰 튀어나온다. 먼저 뜨면 소리가 앞서는 꼴이 된다.
+   퇴장은 62%(≈687ms)부터 — 원래 78%였는데 그러면 123ms 만에 툭 꺼져서 망치만 스르륵 빠지고
+   글자는 끊기는 짝짝이가 된다. 둘이 같이 사라져야 한 덩어리로 읽힌다. */
 .gavel-pop {
   animation: gavel-pop 560ms 340ms both;
 }
@@ -217,7 +241,7 @@ onUnmounted(() => {
   32% {
     transform: scale(1);
   }
-  78% {
+  62% {
     opacity: 1;
   }
   100% {
