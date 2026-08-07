@@ -66,6 +66,24 @@ export interface BidAcceptedData {
 }
 export type BidAcceptedEvent = SocketEvent<'BID_ACCEPTED', BidAcceptedData>
 
+/**
+ * PREDICTION_ACCEPTED (PRED-01) — 신규 예측 참여의 공개 집계.
+ *
+ * `BID_ACCEPTED`에서 `bidCount`만 빠진 모양이고, `participantCount`는 **같은 값**이다 —
+ * BE의 입찰·예측 두 Lua가 동일한 경매 상태 Hash의 `participantCount` 필드를 각각 HINCRBY 한다
+ * (`bid-process.lua` · `prediction-participation-process.lua`). 입찰과 예측은 배타적이라(규칙 7)
+ * 중복 계수도 없다. 그래서 두 이벤트가 같은 스토어 필드를 갱신해도 숫자가 튀지 않는다.
+ *
+ * `predictedPrice`·`stakeAmount`·실시간 분포는 **오지 않는다**(규칙 7, 비공개 예측 정책).
+ * 없어서 못 쓰는 게 아니라 있으면 안 되는 값이다 — 연출도 이 값들에 기대지 않는다.
+ */
+export interface PredictionAcceptedData {
+  participantCount: number
+  /** `누군가 예측에 참여했습니다!` 고정 문구 (BE가 상수로 발행) */
+  vibeMessage: string
+}
+export type PredictionAcceptedEvent = SocketEvent<'PREDICTION_ACCEPTED', PredictionAcceptedData>
+
 /** AUCTION_ENDED (BID-07) — 서버 기준 마감. 신규 입찰·예측 차단 + 집계(비크리 정산) 시작 */
 export interface AuctionEndedData {
   endedAt: IsoDateTime
