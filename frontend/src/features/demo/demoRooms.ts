@@ -32,17 +32,34 @@ function inMinutes(minutes: number): string {
 }
 
 /**
- * 카드 썸네일. **와이어프레임과 같은 소스를 쓴다** — 원문 `roomCard`도
- * `url('https://picsum.photos/seed/bidlive{i}/720/460')`이다.
- *
- * ⚠️ 알아 둘 것 둘.
- *   · **외부 호스트다.** 네트워크가 막힌 자리에서 시연하면 사진이 안 뜨고 카드가 다시 빈다.
- *     그때는 카테고리 그라데이션으로 떨어지므로(사진 없는 카드와 같은 모습) 깨지지는 않는다.
- *   · **씨앗만 고정이라 상품과 사진이 맞지 않는다.** 레고 카드에 풍경이 나올 수 있다.
- *     품목에 맞는 사진이 필요하면 이미지를 레포에 넣거나 실제 상품 이미지 API로 올려야 한다.
+ * 시연용 상품 이미지는 `public/demo/rooms`에서 정적으로 제공한다.
+ * 음수 ID를 키로 고정해 제목과 사진이 어긋나지 않게 하고, 외부 이미지 호스트에도 의존하지 않는다.
  */
-function demoThumbnail(seed: string): string {
-  return `https://picsum.photos/seed/${seed}/720/460`
+const DEMO_THUMBNAIL_BY_ID: Record<number, string> = {
+  [-21]: '/demo/rooms/rolex-submariner-126610ln.webp',
+  [-22]: '/demo/rooms/nintendo-switch-2.webp',
+  [-23]: '/demo/rooms/asics-gel-kayano-31.webp',
+  [-1]: '/demo/rooms/keychron-q1-pro.webp',
+  [-2]: '/demo/rooms/leica-m6.webp',
+  [-3]: '/demo/rooms/nike-sacai-ldwaffle.webp',
+  [-4]: '/demo/rooms/herman-miller-aeron.webp',
+  [-5]: '/demo/rooms/toji-book-collection.webp',
+  [-6]: '/demo/rooms/scott-addict-rc.webp',
+  [-7]: '/demo/rooms/sony-wh1000xm5.webp',
+  [-8]: '/demo/rooms/lego-10307-eiffel.webp',
+  [-24]: '/demo/rooms/dyson-airwrap-long.webp',
+  [-25]: '/demo/rooms/fender-american-pro-ii.webp',
+  [-26]: '/demo/rooms/murakami-haruki-books.webp',
+  [-27]: '/demo/rooms/balmuda-toaster-k05a.webp',
+  [-28]: '/demo/rooms/callaway-paradym-irons.webp',
+  [-11]: '/demo/rooms/ipad-pro-11-m4.webp',
+  [-12]: '/demo/rooms/takashi-murakami-print.webp',
+  [-13]: '/demo/rooms/margiela-german-trainer.webp',
+  [-14]: '/demo/rooms/wilson-pro-staff-97-v14.webp',
+}
+
+function demoThumbnail(auctionId: number): string | null {
+  return DEMO_THUMBNAIL_BY_ID[auctionId] ?? null
 }
 
 /**
@@ -232,8 +249,7 @@ function live(
   return {
     auctionId,
     title,
-    // 씨앗을 id로 고정한다 — 새로고침마다 사진이 바뀌면 시연 중에 화면이 딴 데로 보인다
-    thumbnailUrl: demoThumbnail(`bidlive${Math.abs(auctionId)}`),
+    thumbnailUrl: demoThumbnail(auctionId),
     categoryCode,
     sellerNickname,
     reservePrice: over.reservePrice,
@@ -258,8 +274,7 @@ function waiting(
   return {
     auctionId,
     title,
-    // 씨앗을 id로 고정한다 — 새로고침마다 사진이 바뀌면 시연 중에 화면이 딴 데로 보인다
-    thumbnailUrl: demoThumbnail(`bidlive${Math.abs(auctionId)}`),
+    thumbnailUrl: demoThumbnail(auctionId),
     categoryCode,
     sellerNickname,
     reservePrice: over.reservePrice,
