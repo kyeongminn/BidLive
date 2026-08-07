@@ -45,6 +45,51 @@ describe('LiveLayout LIVE 배지', () => {
   })
 })
 
+// BID-05 마감 5초 강조. 60초(색)와 5초(크기)는 **다른 겹**이고, 둘을 한 조건으로 묶는 "정리"가
+// 이걸 조용히 깨뜨린다 — 60초 내내 칩이 커져 있어도 화면은 고장 나 보이지 않는다.
+// 시간에만 반응하는 분기라 손으로 재현하려면 마감 5초 전 방이 필요하다.
+describe('LiveLayout 타이머 칩', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  /**
+   * 남은 시간을 초 단위로 세팅한다. 규칙 5대로 endsAt + serverOffset만 쓴다.
+   * ⚠️ 칩이 읽는 `deadlineAt`·`clockOffset`은 **게터라 대입이 안 먹는다** — 실제 소스인
+   * state 필드를 채워야 한다(게터가 룸 스토어 폴백까지 합치는 구조라 그렇다).
+   */
+  function mountWithRemaining(seconds: number) {
+    const live = useLiveStore()
+    live.endsAt = Date.now() + seconds * 1000
+    live.serverOffset = 0
+    return mount(LiveLayout, { props: { title: '기계식 키보드' } })
+  }
+
+  function timer(wrapper: ReturnType<typeof mountWithRemaining>) {
+    return wrapper.get('.tabular-nums')
+  }
+
+  it('5초 이하면 숫자가 커지고 라벨이 빠진다', () => {
+    const wrapper = mountWithRemaining(4)
+    expect(timer(wrapper).classes()).toContain('text-[34px]')
+    expect(wrapper.text()).not.toContain('남은 시간')
+  })
+
+  it('6초면 아직 평소 크기다 — 5초는 60초 임박과 다른 겹이다', () => {
+    const wrapper = mountWithRemaining(6)
+    expect(timer(wrapper).classes()).toContain('text-[17px]')
+    // 60초 임박(색)은 이미 걸려 있다. 크기만 아직 안 커진 상태다.
+    expect(timer(wrapper).classes()).toContain('text-red')
+    expect(wrapper.text()).toContain('남은 시간')
+  })
+
+  it('마감 시각이 없으면 커지지 않는다 — 0을 임박으로 착각하지 않는다', () => {
+    const live = useLiveStore()
+    live.endsAt = null
+    const wrapper = mount(LiveLayout, { props: { title: '기계식 키보드' } })
+    expect(timer(wrapper).classes()).toContain('text-[17px]')
+    expect(wrapper.text()).toContain('--:--')
+  })
+})
+
 // 전체화면 대상 훅 (S15P11A704-433). #video 슬롯에 **어떤 엘리먼트를 넘기느냐**가 계약의 전부다.
 // 잘못된 엘리먼트를 넘겨도(예: 슬롯을 감싼 absolute 래퍼) 화면은 똑같이 보이고,
 // 전체화면에 들어가야만 타이머 칩이 빠진 것을 알 수 있다 — 눈으로는 안 잡히는 종류다.
