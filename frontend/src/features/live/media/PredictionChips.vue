@@ -5,10 +5,15 @@
 // 겹쳤을 때 "무슨 일이 일어났는지"가 구분되지 않으면 둘 다 무의미해진다:
 //
 //   축      입찰(VibeOverlay)          예측(여기)
-//   색      레드(기능색, 규칙 1)        카지노 칩 다색 — 레드 계열은 terra와 다른 값을 쓴다
+//   색      금색 망치 + 레드 섬광        카지노 칩 다색 — 레드 계열은 terra와 다른 값을 쓴다
 //   형태    망치 1개, 96~192px          칩 5장, 22~38px
 //   방향    위에서 **내려친다**          아래에서 **솟구쳤다 떨어진다**
 //   길이    900ms                       1.15~1.43초
+//
+// ⚠️ 망치가 금색이 되면서 **색 축은 더 이상 완전히 갈리지 않는다** — 칩 7티어 중 하나가 같은
+// `--color-gold`다. 구분은 나머지 세 축(형태·방향·길이)이 진다. 칩에서 금색을 빼는 것도 방법이지만,
+// 액면가 1000이 금색인 게 카지노 칩의 관례라 남겼다. 헷갈린다는 말이 나오면 **여기서 빼는 쪽**이
+// 맞다 — 망치는 놋쇠라 금색일 이유가 있고 칩은 없다.
 //
 // 개수는 **항상 5장 고정**이다. 스테이크에 비례시키면 칩을 세는 것만으로 남의 베팅 규모가 읽혀
 // 규칙 7(베팅 분포 라이브 중 노출 금지)에 걸린다. 고정이라 내 예측·남의 예측을 구분할 필요도 없고,
@@ -42,7 +47,7 @@ const TIERS = [
   { fill: 'var(--color-success)', edge: 'var(--color-surface)' },
   { fill: 'var(--color-chip-blue)', edge: 'var(--color-surface)' },
   { fill: 'var(--color-chip-purple)', edge: 'var(--color-surface)' },
-  { fill: 'var(--color-chip-yellow)', edge: 'var(--color-ink)' },
+  { fill: 'var(--color-gold)', edge: 'var(--color-ink)' },
   { fill: 'var(--color-ink)', edge: 'var(--color-on-dark)' },
 ] as const
 

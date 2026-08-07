@@ -14,7 +14,12 @@
 //
 // 타이밍 규칙(합치기·과열·숨은 탭)은 전부 useBidPulse에 있다. 이 파일은 **펄스를 그리는 일만** 한다.
 //
-// 색·폰트는 토큰만(규칙 1). 클릭을 막지 않도록 pointer-events-none, 스크린리더 스팸 방지로
+// **색은 겹마다 다르다.** ①은 레드, ②③은 금색이다. 셋 다 레드였을 때 「땅!」이 마감 임박 경고와
+// 같은 값이라 "경고"로 읽혔다 — 규칙 1의 레드는 마감 임박에도 쓰는 색이라 그 자리에서 겹친다.
+// 그렇다고 전부 금색으로 밀면 입찰과 기능색의 대응이 통째로 끊기므로, **글자가 없어 경고로 오해될 일이
+// 없는 ①만 레드로 남겼다.** 금색은 놋쇠 낙찰봉이라 도구 재질로 읽히는 자리에만 쓴다.
+//
+// 폰트도 토큰만(규칙 1). 클릭을 막지 않도록 pointer-events-none, 스크린리더 스팸 방지로
 // aria-hidden(집계·상태는 #action이 announce).
 import { onUnmounted, ref, watch } from 'vue'
 import { useLiveStore } from '@/stores/live'
@@ -112,8 +117,10 @@ onUnmounted(() => {
          비디오 레이어를 다시 합성해 프레임을 떨군다 — 영상이 끊기는 대가로 얻는 흔들림은 손해다.
          섬광이 스테이지 전체를 덮으므로 래퍼만 흔들어도 "화면이 반응했다"로 읽힌다. -->
 
-    <!-- ① 알림: 가장자리 섬광. **레드 고정**이다 — 규칙 1의 기능색이 「레드 = 라이브·입찰」이라
-         입찰 연출이 다른 색을 쓸 이유가 없다. 흰빛으로 두면 밝은 영상 위에서 씻겨나가 아무것도 안 보인다.
+    <!-- ① 알림: 가장자리 섬광. **레드 고정**이다 — 망치가 금색으로 바뀐 뒤에도 여기는 안 바꿨다.
+         규칙 1의 기능색이 「레드 = 라이브·입찰」이라, 이 한 겹이라도 레드로 남아야 입찰과 기능색의
+         대응이 끊기지 않는다. 망치와 달리 섬광은 글자가 없어서 "경고 문구"로 읽힐 일도 없다.
+         흰빛으로 두면 밝은 영상 위에서 씻겨나가 아무것도 안 보이기도 한다.
          과열은 색을 바꾸지 않고 **번지는 범위와 밝기**로만 가른다. -->
     <div
       v-if="active"
@@ -134,7 +141,7 @@ onUnmounted(() => {
            내려친다는 느낌이 사라진다. 들어올림 35° → 타격 -8°(머리가 실제로 블록에 닿는 각) → 감쇠 바운스. -->
       <svg
         v-if="!reducedMotion"
-        class="gavel-strike text-red h-24 w-24 drop-shadow-lg sm:h-48 sm:w-48"
+        class="gavel-strike text-gold h-24 w-24 drop-shadow-lg sm:h-48 sm:w-48"
         viewBox="0 0 100 100"
         fill="currentColor"
       >
@@ -150,18 +157,20 @@ onUnmounted(() => {
       </svg>
 
       <div class="gavel-pop flex items-center gap-1.5">
-        <span class="text-red text-[28px] font-black drop-shadow-lg sm:text-[40px]">땅!</span>
+        <!-- 글자만 무채색이다. 금색은 **도구(망치)에만** 남긴다 — 놋쇠 낙찰봉이라 재질로 읽히는데,
+             글자까지 금색이면 어두운 스테이지에서 장식으로 보이고 대비도 떨어진다. -->
+        <span class="text-on-dark text-[28px] font-black drop-shadow-lg sm:text-[40px]">땅!</span>
         <!-- 합쳐진 건수. 1건이면 숫자가 오히려 노이즈라 안 붙인다. -->
         <span
           v-if="active.count > 1"
-          class="bg-red text-on-dark rounded-full px-2 py-0.5 text-[13px] font-bold tabular-nums shadow-lg"
+          class="bg-gold text-ink rounded-full px-2 py-0.5 text-[13px] font-bold tabular-nums shadow-lg"
           >+{{ active.count }}</span
         >
       </div>
 
       <span
         v-if="active.hot"
-        class="gavel-pop bg-red/90 text-on-dark rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap shadow-lg"
+        class="gavel-pop bg-gold/90 text-ink rounded-full px-2.5 py-1 text-[11px] font-bold whitespace-nowrap shadow-lg"
         >🔥 입찰 <span class="tabular-nums">{{ streak }}</span
         >연속!</span
       >
