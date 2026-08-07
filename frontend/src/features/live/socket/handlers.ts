@@ -104,8 +104,8 @@ function handleBidAccepted(store: LiveStore, data: BidAcceptedData): void {
  * 예측 참여 브로드캐스트 (PRED-01).
  *
  * **`vibeFeed`에 넣으면 안 된다.** 그 배열은 `useBidPulse`가 참조 변화를 세어 경매봉을 내려치는
- * 입력이라(`media/useBidPulse.ts`), 예측이 섞이면 **입찰 망치가 예측에 울린다** — 가장자리 섬광까지
- * 레드로 같이 터져서 규칙 1의 기능색 구분(레드=입찰·라이브, 슬레이트=베팅)이 화면에서 무너진다.
+ * 입력이라(`media/useBidPulse.ts`), 예측이 섞이면 **입찰 망치가 예측에 울린다** — 스테이지 흔들림과
+ * 가장자리 섬광까지 같이 터져서, 예측 참여가 입찰과 구분되지 않는다(규칙 1: 슬레이트=베팅).
  * 피드를 따로 두는 이유가 이것뿐이라
  * 합치고 싶어지면 먼저 useBidPulse의 "1 = 1" 전제부터 다시 읽어야 한다.
  *
