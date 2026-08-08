@@ -2,7 +2,7 @@
 // LIVE 라이브 화면 슬롯 프레임 — 소유 FE1 (docs/03-역할-경계-합의.md §4)
 // 슬롯 계약: #video(FE2 WebRTC 스트림) · #chat(FE2 ChatPanel) · #action(FE1 입찰↔예측 패널).
 // 레이아웃·반응형·영역 크기 배분은 이 프레임 책임 — 슬롯 컴포넌트는 부모를 100% 채운다고 가정한다.
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useCountdown } from '@/shared/lib/useCountdown'
 import { useLiveStore } from '@/stores/live'
 
@@ -50,6 +50,47 @@ const { display, urgent, remainingMs } = useCountdown(() => live.deadlineAt, {
  */
 const CRITICAL_MS = 5_000
 const critical = computed(() => remainingMs.value !== null && remainingMs.value <= CRITICAL_MS)
+
+/**
+ * 입찰 폭주 배너 — 짧은 시간에 입찰이 몰리면 스테이지 위에 띄운다.
+ *
+ * 판정은 **한 창(window)의 증가분**뿐이다: 5초마다 `bidCount`를 재고, 직전보다 3건 이상 늘었으면
+ * 그 창 동안 배너가 뜬다. 타임스탬프 배열·감쇠 곡선 없이 정수 둘만 들고 있는다.
+ *
+ * **쿨다운이 임계값만큼 중요하다.** 임계값만 두면 붐비는 방에서는 매 창이 조건을 만족해 배너가
+ * 계속 켜져 있고, 그러면 「지금 몰리고 있다」가 아니라 화면의 벽지가 된다 — 뜨는 것 자체가 신호인
+ * 연출이라 상시 노출은 그 신호를 없앤다. 한 번 뜨면 30초 동안은 다시 뜨지 않는다.
+ * (반대로 조용한 방에서 안 뜨는 것은 고장이 아니다 — 실제로 안 몰리고 있다.)
+ *
+ * ponytail: 세 상수가 연출의 전부다 — 창 길이(=노출 시간), 임계값(민감도), 쿨다운(빈도).
+ * 참여자 수 대비 비율·감쇠 평균은 안 쓴다. 사람 수를 분모로 넣으면 방마다 기준이 달라져
+ * 「왜 저 방은 뜨는데 여긴 안 뜨나」를 설명할 수 없고, 계산도 화면에서 검증이 안 된다.
+ *
+ * 규칙 5(서버 권위 타이머)와 무관하다 — 남은 시간이 아니라 **우리 화면에서 센 이벤트 밀도**라
+ * 서버 시각이 기준일 이유가 없다.
+ */
+const SURGE_WINDOW_MS = 5_000
+const SURGE_THRESHOLD = 3
+/** 쿨다운 30초 = 창 6개. 창 단위로 세서 별도 타이머·시각 계산을 만들지 않는다 */
+const SURGE_COOLDOWN_WINDOWS = 6
+const surging = ref(false)
+let previousBidCount: number | null = null
+let cooldownWindows = 0
+const surgeTimer = window.setInterval(() => {
+  const current = live.bidCount ?? 0
+  // 끊긴 동안의 집계는 멈춰 있다 — 재연결 직후 한꺼번에 따라잡은 증가분을 폭주로 읽지 않는다.
+  const measurable = previousBidCount !== null && live.connectionStatus === 'connected'
+  const surged = measurable && current - previousBidCount! >= SURGE_THRESHOLD
+  if (surged && cooldownWindows === 0) {
+    surging.value = true
+    cooldownWindows = SURGE_COOLDOWN_WINDOWS
+  } else {
+    surging.value = false
+    if (cooldownWindows > 0) cooldownWindows -= 1
+  }
+  previousBidCount = current
+}, SURGE_WINDOW_MS)
+onUnmounted(() => clearInterval(surgeTimer))
 </script>
 
 <template>
@@ -168,6 +209,53 @@ const critical = computed(() => remainingMs.value !== null && remainingMs.value 
               :class="[urgent && 'text-red', critical ? 'text-[34px] leading-none' : 'text-[17px]']"
               >{{ display }}</span
             >
+          </div>
+
+          <!-- 입찰 폭주 배너 — 타이머 칩 아래에서 **스테이지를 가로지르는 띠**로 깐다.
+               레드는 「지금 벌어지는 일」 기능색이라 이 연출이 정확히 그 뜻이다(규칙 1).
+               ⚠️ 같은 행을 `LiveStage`의 재연결 배지·자동재생 안내가 쓴다. 재연결과는 조건이
+               배타적이라(연결됐을 때만 폭주로 친다) 겹치지 않지만, **자동재생 안내와는 겹칠 수 있다** —
+               둘 다 잠깐 뜨는 연출이라 자리를 더 만들지 않고 그대로 둔다. -->
+          <Transition
+            enter-active-class="transition duration-200"
+            leave-active-class="transition duration-200"
+            enter-from-class="-translate-y-3 opacity-0"
+            leave-to-class="-translate-y-3 opacity-0"
+          >
+            <div
+              v-if="surging"
+              class="bg-red absolute inset-x-0 top-14 z-[6] flex items-center justify-center gap-2.5 py-3 text-white shadow-lg"
+              role="status"
+            >
+              <span class="bg-surface h-2 w-2 rounded-full motion-safe:animate-pulse" />
+              <span class="text-[17px] font-bold tracking-tight">입찰 폭주 중!</span>
+              <span class="hidden text-[13px] opacity-80 sm:inline">지금 경쟁이 몰리고 있어요</span>
+            </div>
+          </Transition>
+
+          <!-- 입찰·참여 집계(좌하단) — 공개 가능한 값은 건수·참여자 수뿐이다(규칙 6).
+               예전에는 `#action` 레일 안에만 있어 스테이지를 보는 동안 눈에 안 들어왔다.
+               ponytail: prodbar 본문(하단 16~52px) 위 `bottom-16`에 고정한다 — 좌측에는 우측 컨트롤 같은
+               여백 예약이 없어서, 겹치지 않는 유일한 방법이 이 자리다. prodbar 높이가 바뀌면 함께 본다. -->
+          <div
+            class="text-on-dark bg-ink/70 absolute bottom-16 left-4 z-[6] flex items-center gap-3.5 rounded-2xl border border-white/15 px-4 py-2.5 shadow-lg backdrop-blur-md"
+            aria-live="polite"
+          >
+            <div class="flex flex-col gap-1 leading-none">
+              <span class="text-on-dark-dim text-[11px]">입찰</span>
+              <span class="text-[17px] font-bold tabular-nums">
+                {{ live.bidCount ?? '—'
+                }}<span class="text-on-dark-dim ml-0.5 text-[12px]">건</span>
+              </span>
+            </div>
+            <span class="h-7 w-px flex-none bg-white/15" aria-hidden="true" />
+            <div class="flex flex-col gap-1 leading-none">
+              <span class="text-on-dark-dim text-[11px]">참여</span>
+              <span class="text-[17px] font-bold tabular-nums">
+                {{ live.participantCount ?? '—'
+                }}<span class="text-on-dark-dim ml-0.5 text-[12px]">명</span>
+              </span>
+            </div>
           </div>
 
           <!-- 제품 타이틀 바(하단) — 디자인 prodbar: hover 시 slide-in, 모바일은 상시 노출 -->
