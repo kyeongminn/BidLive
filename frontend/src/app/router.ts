@@ -104,7 +104,12 @@ const router = createRouter({
       // 충전과 같은 이유로 헤더를 띄우지 않는다 — 진입 직전 경로로 복귀하는 전체 화면이다
       meta: { chrome: false },
     },
-    { path: '/me', name: 'my-page', component: () => import('@/features/auth/MyPageView.vue') },
+    {
+      path: '/me',
+      name: 'my-page',
+      component: () => import('@/features/auth/MyPageView.vue'),
+      meta: { requiresAuth: true },
+    },
     {
       // 운영자 콘솔. **라우터 가드를 두지 않는다** — 서버가 403을 주므로 화면이 그걸 그린다.
       // 가드를 두면 role 판정이 서버와 라우터 두 곳에 생기고, 둘이 어긋나면 조용히 갈린다.
@@ -138,6 +143,12 @@ router.beforeEach(async (to) => {
   // 더 끼우면 그만큼 늦어지고, 애초에 되살릴 세션이 없어서 401 한 번을 버리는 셈이다.
   if (to.path !== '/oauth/callback') {
     await auth.restoreSession()
+  }
+  // 본인 데이터만 있는 화면은 비로그인이면 홈으로 돌려보낸다.
+  // 로그아웃 직후 **뒤로가기**가 이 경로를 되살리는 것을 막는 것이 주목적이다 —
+  // 컴포넌트는 다시 마운트되지만 껍데기(빈 닉네임 + 조회 401)라 "로그인된 것처럼" 보인다.
+  if (to.meta.requiresAuth && !auth.isLoggedIn) {
+    return { name: 'home' }
   }
   if (to.path === '/onboarding' && !auth.isLoggedIn) {
     return { path: '/login', query: { redirect: to.query.redirect ?? '/' } }

@@ -179,7 +179,10 @@ async function logout() {
   // 서버가 Refresh 쿠키를 지울 때까지 기다린다. 먼저 이동하면 화면만 로그아웃처럼 보이고
   // 새로고침 시 부팅 refresh가 도로 로그인시킨다 (S15P11A704-223).
   await auth.logout()
-  void router.push({ name: 'login' })
+  // 로그인 화면이 아니라 홈으로 보낸다 — 로그아웃은 "나가기"지 "다시 로그인하기"가 아니다.
+  // `replace`인 이유: `push`면 히스토리에 /me가 남아 뒤로가기로 되돌아온다(가드가 튕겨 내긴 하지만
+  // 뒤로가기가 제자리를 맴돌게 된다).
+  void router.replace({ name: 'home' })
 }
 </script>
 
