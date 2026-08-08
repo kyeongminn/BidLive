@@ -17,7 +17,6 @@ import DemoRoomNotice from '@/features/demo/DemoRoomNotice.vue'
 import RoomCard from '@/features/room/RoomCard.vue'
 import { otherLiveRooms } from './otherLiveRooms'
 import { usePredictionStore } from '@/stores/prediction'
-import { formatAmount } from '@/shared/lib/point'
 import BidDock from '@/features/bid/BidDock.vue'
 import PredictionDock from '@/features/prediction/PredictionDock.vue'
 import LockNote from '@/shared/ui/LockNote.vue'
@@ -119,7 +118,6 @@ watch(
 // 스토어가 null을 남긴 이유가 "0건 0명"을 사실처럼 렌더하지 않기 위함이다(stores/live.ts, 리뷰 2).
 // Vibe는 #action 단일 라인 대신 스테이지 오버레이(VibeOverlay, #video)로 렌더한다(S15P11A704-357).
 const bidCount = computed(() => live.bidCount)
-const participantCount = computed(() => live.participantCount)
 
 const bidLocked = computed(() => live.myParticipationType === 'PREDICTION')
 const predictionLocked = computed(() => live.myParticipationType === 'BID')
@@ -461,17 +459,8 @@ function onBack() {
           </button>
         </div>
 
-        <!-- BID_ACCEPTED 집계. 공개 가능한 값은 건수·참여자 수뿐이다 (규칙 6). Vibe는 스테이지 오버레이로 이관(357). -->
-        <div class="text-dim flex flex-none items-center px-1 text-[11.5px]" aria-live="polite">
-          <span class="tabular-nums">
-            입찰 <b class="text-ink">{{ bidCount === null ? '—' : formatAmount(bidCount) }}</b
-            >건 · 참여
-            <b class="text-ink">{{
-              participantCount === null ? '—' : formatAmount(participantCount)
-            }}</b
-            >명
-          </span>
-        </div>
+        <!-- BID_ACCEPTED 집계는 **스테이지 좌하단 배지**로 옮겼다(LiveLayout) — 영상을 보는 동안
+             레일 안의 한 줄은 눈에 안 들어온다는 요청. 같은 수치를 두 곳에 두지는 않는다. -->
 
         <!-- 마감되면 제출 경로를 통째로 막는다.
              `pointer-events-none`만으로는 키보드로 우회되므로 `inert`를 함께 건다. -->

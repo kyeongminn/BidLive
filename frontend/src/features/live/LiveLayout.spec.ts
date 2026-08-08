@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -164,5 +164,70 @@ describe('LiveLayout #video 슬롯의 fullscreen-target', () => {
     // px-5와 섞으면 어느 쪽이 이기는지 정렬 순서에 달린다 — 갈라 쓴 상태를 고정한다
     expect(cls).toContain('pl-5')
     expect(cls).not.toContain('px-5')
+  })
+})
+
+// 입찰 폭주 배너. 5초 창의 증가분만 보는 판정이라 손으로 재현하려면 실제로 5초 동안 입찰이 몰려야 한다.
+// 임계값·창 길이는 물론 "끊긴 동안은 세지 않는다"까지 조용히 깨질 수 있는 분기다.
+describe('LiveLayout 입찰 폭주 배너', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  /** 창 하나를 흘려보낸다 — bidCount를 세팅한 뒤 5초를 넘긴다 */
+  async function advanceWindow(live: ReturnType<typeof useLiveStore>, bidCount: number) {
+    live.bidCount = bidCount
+    vi.advanceTimersByTime(5_000)
+    await nextTick()
+  }
+
+  function mountLive() {
+    const live = useLiveStore()
+    live.connectionStatus = 'connected'
+    const wrapper = mount(LiveLayout, { props: { title: '기계식 키보드' } })
+    return { live, wrapper }
+  }
+
+  it('한 창에 3건 이상 늘면 배너가 뜨고, 잠잠해지면 사라진다', async () => {
+    const { live, wrapper } = mountLive()
+    await advanceWindow(live, 1) // 기준선
+    expect(wrapper.text()).not.toContain('입찰 폭주 중')
+
+    await advanceWindow(live, 4) // +3
+    expect(wrapper.text()).toContain('입찰 폭주 중')
+
+    await advanceWindow(live, 5) // +1
+    expect(wrapper.text()).not.toContain('입찰 폭주 중')
+  })
+
+  it('연결이 끊긴 동안의 증가는 폭주로 치지 않는다 — 재연결 후 따라잡은 값이다', async () => {
+    const { live, wrapper } = mountLive()
+    await advanceWindow(live, 1)
+    live.connectionStatus = 'reconnecting'
+    await advanceWindow(live, 20)
+    expect(wrapper.text()).not.toContain('입찰 폭주 중')
+  })
+
+  // 쿨다운이 없으면 붐비는 방에서는 매 창이 조건을 만족해 배너가 상시 노출된다 — 뜨는 것 자체가
+  // 신호인 연출이라 그러면 벽지가 된다. 화면상으로는 "잘 뜬다"로 보여 눈에 안 걸린다.
+  it('연속으로 몰려도 쿨다운(30초) 동안은 다시 뜨지 않는다', async () => {
+    const { live, wrapper } = mountLive()
+    await advanceWindow(live, 1)
+    await advanceWindow(live, 4) // +3 → 뜬다
+    expect(wrapper.text()).toContain('입찰 폭주 중')
+
+    // 계속 몰리는 6개 창(30초)은 침묵
+    let bids = 4
+    for (let i = 0; i < 6; i++) {
+      bids += 3
+      await advanceWindow(live, bids)
+      expect(wrapper.text()).not.toContain('입찰 폭주 중')
+    }
+
+    // 쿨다운이 끝난 다음 창에서 다시 뜬다
+    await advanceWindow(live, bids + 3)
+    expect(wrapper.text()).toContain('입찰 폭주 중')
   })
 })
