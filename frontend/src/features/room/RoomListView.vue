@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { AUCTION_STATUS_BY_ROOM_STATE } from '@/shared/api/rooms'
 import { useAuthStore } from '@/stores/auth'
-import { roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
+import { endAtMs, roomStateOf, useRoomStore, type AuctionRoomSummary } from '@/stores/room'
 import type { RoomState } from '@/mocks/rooms'
 import { useCategoryStore } from '@/stores/category'
 import { cssUrl } from '@/shared/lib/cssUrl'
@@ -203,9 +203,24 @@ watch(
  * 검색·카테고리 필터가 걸려 있으면 붙이지 않는다 — 「asdf」로 검색해도 더미가 나오면 필터가
  * 고장 난 것처럼 보이고, 그때는 「결과가 없어요」가 정확한 화면이다.
  */
+/**
+ * ⚠️ 시연용 임시 필터 — **시연이 끝나면 이 상수와 함수, 아래 분기를 통째로 지운다.**
+ * 종료 탭에 그 전 며칠간의 테스트 방이 쌓여 있어 이 시각 이후에 끝난 것만 남긴다.
+ * 굴러가는 "오늘"이 아니라 **고정 날짜**다 — 시연 다음 날에도 같은 목록이 나와야 한다.
+ * `endAt`이 없으면 남긴다 — 판정할 수 없는 방을 감추면 시연할 방이 사라질 수 있다.
+ */
+const DEMO_ENDED_AFTER = new Date('2026-08-10T00:00:00+09:00').getTime()
+
+function isEndedAfterCutoff(room: AuctionRoomSummary): boolean {
+  const ms = endAtMs(room)
+  return ms === undefined || ms >= DEMO_ENDED_AFTER
+}
+
 const visibleRooms = computed(() => {
-  if (activeKeyword.value !== '' || activeCategory.value !== '') return roomStore.rooms
-  return withDemoRooms(roomStore.rooms, AUCTION_STATUS_BY_ROOM_STATE[activeState.value])
+  const rooms =
+    activeState.value === 'ended' ? roomStore.rooms.filter(isEndedAfterCutoff) : roomStore.rooms
+  if (activeKeyword.value !== '' || activeCategory.value !== '') return rooms
+  return withDemoRooms(rooms, AUCTION_STATUS_BY_ROOM_STATE[activeState.value])
 })
 
 // ── ROOM-08 「곧 시작해요」 스트립 ──
