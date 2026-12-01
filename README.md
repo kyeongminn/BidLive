@@ -5,6 +5,12 @@
 > SSAFY 15기 2학기 공통 프로젝트 · 2026.07.06 ~ 2026.08.14 · 6명
 > 팀 저장소는 SSAFY GitLab에 있으며, 이 저장소는 `dev` 브랜치를 공개용으로 옮긴 사본입니다.
 
+| 상향 입찰 | 낙찰가 예측 |
+| --- | --- |
+| ![라이브 방송 중 비공개 상향 입찰과 실시간 채팅](docs/images/live-bid.png) | ![같은 방송에서 낙찰가 예측 베팅 탭](docs/images/live-prediction.png) |
+
+진행 중에는 입찰 건수와 참여자 수만 보이고, 다른 사람의 금액과 순위는 보이지 않습니다.
+
 ## 서비스 소개
 
 공개 호가 경매에서는 다른 사람의 가격을 보고 따라 올리게 됩니다. BidLive는 라이브 방송으로 상품 상태를 충분히 보여 주면서, 입찰은 각자가 생각하는 최대 금액으로만 하도록 설계했습니다.
@@ -86,6 +92,8 @@ PostgreSQL · Redis · OpenVidu · MinIO · SSAFY GMS
 
 실시간 채팅과 공통 WebSocket 기반을 맡았습니다. 비크리의 비공개 원칙이 실시간 환경에서도 지켜지도록 하는 부분입니다.
 
+![담당 구간 구조도: STOMP 인증·구독 권한, 실시간 채팅, 재접속 복원·관측 지표, 검열 워커](docs/images/my-part-architecture.png)
+
 - **STOMP 연결 인증**: `CONNECT` 헤더의 JWT를 검증해 세션 Principal을 만들고, 만료·위조·정지 회원을 구분해 거절
 - **목적지별 구독 인가**: 방 공개 범위, 판매자 전용 채널, 개인 채널 소유 여부를 서버에서 확인하고, 실패는 요청자 개인 오류 채널로 반환
 - **연결을 끊지 않는 토큰 재인증**: `/app/auth/renew`로 Principal과 세션 만료 시각을 원자적으로 갱신하고 기존 구독은 유지
@@ -95,6 +103,14 @@ PostgreSQL · Redis · OpenVidu · MinIO · SSAFY GMS
 - **재접속 상태 복원**: 경매 상태·`stateVersion`·입찰/참여자 수·시청자 수·본인 참여·공지·뮤트를 REST 스냅샷 하나로 복원
 - **시청 세션 집계**: Redis ZSET + TTL로 구독 기준 시청자 수 집계, Redis 장애 시 방어 처리
 - **실시간 관측성**: REST·STOMP 공통 `correlationId`, 구조화 로그, Micrometer 지표(JWT·채팅 원문·회원 ID는 태그에서 제외)
+
+**채팅 메시지 처리 순서**: 같은 `clientMessageId`는 한 번만 저장하고, 트랜잭션이 커밋된 뒤에만 이벤트를 보냅니다.
+
+![채팅 메시지 처리 순서: 멱등 키 확인 → 저장 → 커밋 → 이벤트 발행](docs/images/chat-message-flow.png)
+
+**비동기 검열**: 채팅은 먼저 화면에 보이고, LLM이 정책 위반으로 판단하면 작성자에게 경고를 보냅니다.
+
+<img src="docs/images/chat-moderation.png" alt="LLM 검열 결과로 작성자에게 표시된 경고" width="360">
 
 ## 실행 방법
 
